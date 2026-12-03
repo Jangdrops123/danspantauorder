@@ -1,0 +1,290 @@
+// Kepegawaian > Kasbon dan Penggajian.
+//   Kasbon     : diajukan karyawan, diputuskan pengelola. Yang disetujui menjadi piutang "kasbon" di menu
+//                Hutang & Piutang (uangnya keluar dari akun Kas & Bank), lalu dicicil lewat potongan gaji.
+//   Penggajian : satu periode per bulan. Draf dihitung dari data karyawan, absensi, lembur, dan kasbon;
+//                pengelola bisa menambah bonus / potongan lain. Saat difinalkan:
+//                  - beban gaji dicatat di menu Pengeluaran (kategori "Gaji & upah"),
+//                  - gaji bersih keluar dari akun Kas & Bank,
+//                  - potongan kasbon melunasi piutang kasbonnya,
+//                  - BPJS dan PPh 21 yang dipotong tetap menjadi sisa hutang biaya sampai disetorkan.
+// Fungsi yang mengubah data TIDAK membuka transaksi sendiri: pemanggil yang membungkusnya.
+const { sekarang, hariIni } = require('./waktu');
+const karyawan = require('./layanan-karyawan');
+const biaya = require('./layanan-pengeluaran');
+const hp = require('./layanan-hutang-piutang');
+const lunas = require('./layanan-pelunasan');
+const { ambilPajak } = require('./pajak');
+
+const { teks, uang, tanggalSah } = karyawan;
+const STATUS_AJUAN = { diajukan: 'Menunggu', disetujui: 'Disetujui', ditolak: 'Ditolak', batal: 'Dibatalkan' };
+const KATEGORI_GAJI = 'Gaji & upah';
+const NAMA_BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+const namaBulan = (b) => `${NAMA_BULAN[Number(b.slice(5)) - 1]} ${b.slice(0, 4)}`;
+const bulanSah = (b) => { if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(b || ''))) throw new Error('Pilih bulan gajinya.'); return String(b); };
+const akhirBulan = (b) => `${b}-${String(new Date(Date.UTC(Number(b.slice(0, 4)), Number(b.slice(5)), 0)).getUTCDate()).padStart(2, '0')}`;
+
+// ---------- Kasbon ----------
+const SQL_KASBON = `SELECT h.id, h.nomor, h.tanggal, h.jumlah, h.cicilan, h.keterangan, h.karyawan_id, k.nama, k.nip,
+    ${lunas.sqlDibayar('hp', 'h')} AS dibayar FROM hutang_piutang h JOIN karyawan k ON k.id = h.karyawan_id
+  WHERE h.batal = 0 AND h.jenis = 'piutang' AND h.kategori = 'kasbon'`;
+
+/** Kasbon yang masih punya sisa, paling lama dulu. `karyawanId` kosong = semua karyawan. */
+function kasbonBerjalan(db, karyawanId = 0) {
+  const id = parseInt(karyawanId, 10) || 0;
+  return db.prepare(`${SQL_KASBON} AND (? = 0 OR h.karyawan_id = ?) ORDER BY h.tanggal, h.id`).all(id, id)
+    .map((h) => ({ ...h, sisa: Math.max(0, h.jumlah - h.dibayar) })).filter((h) => h.sisa > 0);
+}
+
+function ajukanKasbon(db, karyawanId, { jumlah, cicilan, alasan = '' }, oleh = '') {
+  const k = karyawan.ambil(db, karyawanId);
+  const n = uang(jumlah, 'Jumlah kasbon');
+  if (n <= 0) throw new Error('Jumlah kasbon harus lebih dari 0.');
+  const c = uang(cicilan, 'Cicilan per gajian');
+  if (c > n) throw new Error('Cicilan per gajian tidak boleh lebih besar dari jumlah kasbon.');
+  if (teks(alasan, 200).length < 3) throw new Error('Isi keperluannya.');
+  if (db.prepare("SELECT 1 AS x FROM kasbon_ajuan WHERE karyawan_id = ? AND status = 'diajukan'").get(k.id)) throw new Error('Masih ada pengajuan kasbon yang menunggu keputusan.');
+  return Number(db.prepare('INSERT INTO kasbon_ajuan (karyawan_id, tanggal, jumlah, cicilan, alasan, dibuat_oleh, dibuat) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(k.id, hariIni(), n, c, teks(alasan, 200), oleh, sekarang()).lastInsertRowid);
+}
+
+/** Setujui / tolak. Disetujui: dibuat piutang kasbon; kalau `akun_id` diisi, uangnya keluar dari akun itu. */
+function putuskanKasbon(db, id, { setuju, akun_id, catatan = '' }, oleh = '') {
+  const a = db.prepare('SELECT * FROM kasbon_ajuan WHERE id = ?').get(parseInt(id, 10) || 0);
+  if (!a) throw new Error('Pengajuan kasbon tidak ditemukan.');
+  if (a.status !== 'diajukan') throw new Error('Pengajuan ini sudah diputuskan.');
+  let idHp = null;
+  if (setuju) {
+    const k = karyawan.ambil(db, a.karyawan_id);
+    // Kasbon dicatat atas perusahaan karyawannya (karyawan bersama: perusahaan dengan porsi terbesar).
+    const porsi = require('./layanan-bagi').ambil(db, 'karyawan', k.id).slice().sort((x, y) => y.persen - x.persen)[0];
+    idHp = hp.buat(db, { jenis: 'piutang', kategori: 'kasbon', pihak: k.nama, tanggal: hariIni(), jumlah: a.jumlah, akun_id, keterangan: `Kasbon ${k.nip}: ${a.alasan}`, perusahaan_id: porsi.perusahaan_id }, oleh);
+    db.prepare('UPDATE hutang_piutang SET karyawan_id = ?, cicilan = ? WHERE id = ?').run(k.id, a.cicilan, idHp);
+  }
+  db.prepare('UPDATE kasbon_ajuan SET status = ?, hp_id = ?, diputus_oleh = ?, diputus_pada = ?, catatan_putus = ? WHERE id = ?')
+    .run(setuju ? 'disetujui' : 'ditolak', idHp, oleh, sekarang(), teks(catatan, 200), a.id);
+  return idHp;
+}
+
+function batalkanAjuanKasbon(db, id) {
+  const a = db.prepare('SELECT * FROM kasbon_ajuan WHERE id = ?').get(parseInt(id, 10) || 0);
+  if (!a) throw new Error('Pengajuan kasbon tidak ditemukan.');
+  if (a.status !== 'diajukan') throw new Error('Hanya pengajuan yang masih menunggu yang bisa dibatalkan. Kasbon yang sudah cair dibatalkan dari menu Hutang & Piutang.');
+  db.prepare("UPDATE kasbon_ajuan SET status = 'batal' WHERE id = ?").run(a.id);
+  return a;
+}
+
+function daftarKasbon(db, { karyawanId = 0 } = {}) {
+  const id = parseInt(karyawanId, 10) || 0;
+  const ajuan = db.prepare(`SELECT a.*, k.nama, k.nip FROM kasbon_ajuan a JOIN karyawan k ON k.id = a.karyawan_id
+    WHERE (? = 0 OR a.karyawan_id = ?) ORDER BY a.status = 'diajukan' DESC, a.id DESC LIMIT 300`).all(id, id).map((a) => ({ ...a, nama_status: STATUS_AJUAN[a.status] }));
+  const berjalan = kasbonBerjalan(db, id);
+  return { ajuan, berjalan, totalSisa: berjalan.reduce((s, h) => s + h.sisa, 0) };
+}
+
+// ---------- PPh 21 ----------
+const PTKP_DASAR = 54000000;
+const PTKP_TAMBAH = 4500000; // kawin, dan tiap tanggungan (maksimal 3)
+const LAPIS = [[60000000, 0.05], [190000000, 0.15], [250000000, 0.25], [4500000000, 0.30], [Infinity, 0.35]];
+
+function ptkpSetahun(status) {
+  const [kawin, tanggungan] = String(status || 'TK/0').split('/');
+  return PTKP_DASAR + (kawin === 'K' ? PTKP_TAMBAH : 0) + Math.min(3, Math.max(0, parseInt(tanggungan, 10) || 0)) * PTKP_TAMBAH;
+}
+
+/**
+ * Perkiraan PPh 21 sebulan dengan cara disetahunkan: penghasilan sebulan x 12, dikurangi biaya jabatan
+ * (5%, maksimal 6 juta setahun), iuran pensiun yang dibayar karyawan, dan PTKP; dikenai tarif berlapis; dibagi 12.
+ * Ini PERKIRAAN: potongan resmi tiap bulan memakai tabel tarif efektif (TER) dan dihitung ulang di akhir tahun.
+ */
+function pph21Bulanan({ bruto, iuranPensiun = 0, ptkp = 'TK/0' }) {
+  const setahun = Math.max(0, bruto) * 12;
+  const biayaJabatan = Math.min(setahun * 0.05, 6000000);
+  let kena = Math.floor(Math.max(0, setahun - biayaJabatan - iuranPensiun * 12 - ptkpSetahun(ptkp)) / 1000) * 1000;
+  let pajak = 0;
+  for (const [lebar, tarif] of LAPIS) {
+    const bagian = Math.min(kena, lebar);
+    pajak += bagian * tarif;
+    kena -= bagian;
+    if (kena <= 0) break;
+  }
+  return Math.round(pajak / 12);
+}
+
+// ---------- Penggajian ----------
+/** Angka turunan satu slip. Potongan kasbon dibatasi supaya gaji bersih tidak minus. */
+function lengkapiSlip(s) {
+  s.bruto = Math.max(0, s.gaji_pokok + s.tunjangan + s.lembur + s.bonus - s.pot_absen - s.pot_lain);
+  s.pot_kasbon = Math.max(0, Math.min(s.pot_kasbon, s.bruto - s.pot_bpjs - s.pph21));
+  s.bersih = s.bruto - s.pot_kasbon - s.pot_bpjs - s.pph21;
+  return s;
+}
+
+/** Hitung isi slip satu karyawan untuk satu bulan dari data yang ada. `lama` = slip draf sebelumnya (isian manualnya dipertahankan). */
+function hitungSlip(db, k, bulan, lama = null) {
+  const a = karyawan.ambilAturan(db);
+  const absen = db.prepare("SELECT COALESCE(SUM(status = 'hadir'), 0) AS hadir, COALESCE(SUM(status = 'alpha'), 0) AS alpha FROM absensi WHERE karyawan_id = ? AND tanggal LIKE ?").get(k.id, `${bulan}%`);
+  const lembur = db.prepare("SELECT COALESCE(SUM(jam), 0) AS jam, COALESCE(SUM(upah), 0) AS upah FROM lembur WHERE karyawan_id = ? AND status = 'disetujui' AND tanggal LIKE ?").get(k.id, `${bulan}%`);
+  const s = {
+    karyawan_id: k.id, hadir: absen.hadir, alpha: absen.alpha, jam_lembur: lembur.jam,
+    gaji_pokok: k.gaji_pokok, tunjangan: k.tunjangan, lembur: Math.round(lembur.upah),
+    bonus: lama ? lama.bonus : 0, pot_lain: lama ? lama.pot_lain : 0, catatan: lama ? lama.catatan : '',
+    // Tidak hadir tanpa keterangan dipotong sehari gaji pokok.
+    pot_absen: Math.round((k.gaji_pokok / a.hari_kerja) * absen.alpha),
+    pot_kasbon: kasbonBerjalan(db, k.id).reduce((x, h) => x + Math.min(h.cicilan > 0 ? h.cicilan : h.sisa, h.sisa), 0),
+    pph21_manual: lama ? lama.pph21_manual : 0,
+  };
+  const dasar = k.gaji_pokok + k.tunjangan;
+  const iuranPensiun = k.bpjs ? Math.round((dasar * (a.bpjs_jht + a.bpjs_jp)) / 100) : 0;
+  s.pot_bpjs = k.bpjs ? iuranPensiun + Math.round((dasar * a.bpjs_kes) / 100) : 0;
+  const bruto = Math.max(0, s.gaji_pokok + s.tunjangan + s.lembur + s.bonus - s.pot_absen - s.pot_lain);
+  // PPh 21 hanya dihitung kalau usaha sudah menjalankan pajak. Angka yang diisi manual tidak ditimpa.
+  if (s.pph21_manual) s.pph21 = lama.pph21;
+  // Pengaturan pajak perusahaan karyawannya (karyawan bersama: perusahaan dengan porsi terbesar).
+  else s.pph21 = ambilPajak(db, require('./layanan-bagi').ambil(db, 'karyawan', k.id).slice().sort((x, y) => y.persen - x.persen)[0].perusahaan_id).aktif ? pph21Bulanan({ bruto, iuranPensiun, ptkp: k.ptkp }) : 0;
+  return lengkapiSlip(s);
+}
+
+const KOLOM_SLIP = ['hadir', 'alpha', 'jam_lembur', 'gaji_pokok', 'tunjangan', 'lembur', 'bonus', 'pot_absen', 'pot_lain', 'pot_kasbon', 'pot_bpjs', 'pph21', 'pph21_manual', 'catatan'];
+
+function tulisSlip(db, periodeId, s) {
+  db.prepare(`INSERT INTO gaji_slip (periode_id, karyawan_id, ${KOLOM_SLIP.join(', ')}) VALUES (?, ?, ${KOLOM_SLIP.map(() => '?').join(', ')})
+    ON CONFLICT(periode_id, karyawan_id) DO UPDATE SET ${KOLOM_SLIP.map((k) => `${k} = excluded.${k}`).join(', ')}`).run(periodeId, s.karyawan_id, ...KOLOM_SLIP.map((k) => s[k]));
+}
+
+function ambilPeriode(db, id) {
+  const p = db.prepare('SELECT * FROM gaji_periode WHERE id = ?').get(parseInt(id, 10) || 0);
+  if (!p) throw new Error('Periode gaji tidak ditemukan.');
+  return p;
+}
+
+/** Buat periode gaji satu bulan, atau hitung ulang drafnya (bonus, potongan lain, dan catatan dipertahankan). */
+function siapkanPeriode(db, bulan, oleh = '') {
+  const bln = bulanSah(bulan);
+  let p = db.prepare('SELECT * FROM gaji_periode WHERE bulan = ?').get(bln);
+  if (p && p.status !== 'draf') throw new Error(`Gaji ${namaBulan(bln)} sudah difinalkan.`);
+  if (!p) p = ambilPeriode(db, db.prepare('INSERT INTO gaji_periode (bulan, dibuat_oleh, dibuat) VALUES (?, ?, ?)').run(bln, oleh, sekarang()).lastInsertRowid);
+  // Yang digaji: sudah masuk sebelum bulan itu berakhir, dan belum keluar sebelum bulan itu mulai.
+  const orang = db.prepare("SELECT * FROM karyawan WHERE tanggal_masuk <= ? AND (tanggal_keluar IS NULL OR tanggal_keluar >= ?) AND (aktif = 1 OR tanggal_keluar IS NOT NULL)").all(akhirBulan(bln), `${bln}-01`);
+  if (!orang.length) throw new Error('Belum ada karyawan yang bisa digaji pada bulan itu.');
+  const lama = new Map(db.prepare('SELECT * FROM gaji_slip WHERE periode_id = ?').all(p.id).map((s) => [s.karyawan_id, s]));
+  for (const k of orang) tulisSlip(db, p.id, hitungSlip(db, k, bln, lama.get(k.id)));
+  const masih = orang.map((k) => k.id);
+  db.prepare(`DELETE FROM gaji_slip WHERE periode_id = ? AND karyawan_id NOT IN (${masih.map(() => '?').join(',')})`).run(p.id, ...masih);
+  return p.id;
+}
+
+/** Ubah isian manual satu slip draf: bonus, potongan lain, catatan, dan PPh 21 (kosong = dihitung otomatis lagi). */
+function ubahSlip(db, slipId, isian) {
+  const s = db.prepare('SELECT * FROM gaji_slip WHERE id = ?').get(parseInt(slipId, 10) || 0);
+  if (!s) throw new Error('Slip tidak ditemukan.');
+  const p = ambilPeriode(db, s.periode_id);
+  if (p.status !== 'draf') throw new Error('Gaji bulan ini sudah difinalkan, slipnya tidak bisa diubah.');
+  const lama = { ...s };
+  if (isian.bonus !== undefined) lama.bonus = uang(isian.bonus, 'Bonus');
+  if (isian.pot_lain !== undefined) lama.pot_lain = uang(isian.pot_lain, 'Potongan lain');
+  if (isian.catatan !== undefined) lama.catatan = teks(isian.catatan, 200);
+  if (isian.pph21 !== undefined) {
+    if (isian.pph21 === '' || isian.pph21 === null) lama.pph21_manual = 0;
+    else { lama.pph21 = uang(isian.pph21, 'PPh 21'); lama.pph21_manual = 1; }
+  }
+  tulisSlip(db, p.id, hitungSlip(db, karyawan.ambil(db, s.karyawan_id), p.bulan, lama));
+  return p.id;
+}
+
+function jumlahkan(slip) {
+  const t = { bruto: 0, bersih: 0, pot_kasbon: 0, pot_bpjs: 0, pph21: 0, lembur: 0, bonus: 0 };
+  for (const s of slip) for (const k of Object.keys(t)) t[k] += s[k];
+  return t;
+}
+
+function detail(db, periodeId) {
+  const p = ambilPeriode(db, periodeId);
+  const slip = db.prepare(`SELECT s.*, k.nama, k.nip, k.jabatan, k.rekening, k.ptkp FROM gaji_slip s JOIN karyawan k ON k.id = s.karyawan_id WHERE s.periode_id = ? ORDER BY k.nama`).all(p.id).map(lengkapiSlip);
+  return { ...p, nama_bulan: namaBulan(p.bulan), slip, total: jumlahkan(slip) };
+}
+
+function daftarPeriode(db) {
+  return db.prepare('SELECT * FROM gaji_periode ORDER BY bulan DESC LIMIT 60').all().map((p) => {
+    const d = detail(db, p.id);
+    return { id: p.id, bulan: p.bulan, nama_bulan: d.nama_bulan, status: p.status, tanggal_bayar: p.tanggal_bayar, karyawan: d.slip.length, bruto: d.total.bruto, bersih: d.total.bersih };
+  });
+}
+
+/**
+ * Beban gaji satu periode dibagi ke perusahaan: tiap slip dibebankan menurut pembagian karyawannya
+ * (karyawan satu perusahaan 100%, karyawan bersama sesuai persentasenya). Hasilnya persentase dari total bruto.
+ */
+function bebanPerPerusahaan(db, slip) {
+  const bagi = require('./layanan-bagi');
+  const peta = new Map();
+  let total = 0;
+  for (const s of slip) {
+    if (!(s.bruto > 0)) continue;
+    total += s.bruto;
+    for (const x of bagi.ambil(db, 'karyawan', s.karyawan_id)) peta.set(x.perusahaan_id, (peta.get(x.perusahaan_id) || 0) + (s.bruto * x.persen) / 100);
+  }
+  if (!(total > 0)) return undefined;
+  return [...peta].map(([id, n]) => ({ perusahaan_id: id, persen: (n / total) * 100 }));
+}
+
+/** Finalkan: beban gaji masuk Pengeluaran, gaji bersih keluar dari akun, kasbon terpotong. */
+function finalkan(db, periodeId, { akun_id, tanggal }, oleh = '') {
+  const p = ambilPeriode(db, periodeId);
+  if (p.status !== 'draf') throw new Error('Gaji bulan ini sudah difinalkan.');
+  siapkanPeriode(db, p.bulan, oleh); // pastikan angkanya memakai data terbaru
+  const d = detail(db, p.id);
+  const tgl = tanggalSah(tanggal || hariIni(), 'Tanggal bayar');
+  if (d.total.bruto <= 0) throw new Error('Total gaji masih nol. Isi gaji pokok karyawan dulu.');
+  const nama = d.nama_bulan;
+  const idBiaya = biaya.buat(db, { tanggal: tgl, kategori_id: biaya.kategoriBernama(db, KATEGORI_GAJI), keterangan: `Gaji ${nama} (${d.slip.length} karyawan)`, penerima: 'Karyawan', jumlah: d.total.bruto, bayar: 'nanti', jatuh_tempo: tgl, bagi: bebanPerPerusahaan(db, d.slip) }, oleh);
+  if (d.total.bersih > 0) biaya.bayar(db, idBiaya, { tanggal: tgl, jumlah: d.total.bersih, akun_id, catatan: 'Gaji bersih dibayarkan' }, oleh);
+  if (d.total.pot_kasbon > 0) biaya.bayar(db, idBiaya, { tanggal: tgl, jumlah: d.total.pot_kasbon, catatan: 'Dipotong kasbon karyawan' }, oleh);
+  // Potongan kasbon melunasi piutang kasbon tiap karyawan, yang paling lama dulu.
+  const catatPotong = db.prepare('INSERT INTO gaji_potong (periode_id, pelunasan_id) VALUES (?, ?)');
+  for (const s of d.slip) {
+    let sisaPotong = s.pot_kasbon;
+    for (const h of kasbonBerjalan(db, s.karyawan_id)) {
+      if (sisaPotong <= 0) break;
+      const n = Math.min(sisaPotong, h.sisa);
+      catatPotong.run(p.id, hp.bayar(db, h.id, { tanggal: tgl, jumlah: n, catatan: `Potong gaji ${nama}` }, oleh));
+      sisaPotong -= n;
+    }
+  }
+  db.prepare("UPDATE gaji_periode SET status = 'final', pengeluaran_id = ?, tanggal_bayar = ?, final_oleh = ?, final_pada = ? WHERE id = ?").run(idBiaya, tgl, oleh, sekarang(), p.id);
+  return { pengeluaran_id: idBiaya, ...d.total };
+}
+
+/** Buka lagi periode yang sudah final: pengeluaran gajinya dibatalkan dan potongan kasbonnya dikembalikan. */
+function bukaLagi(db, periodeId) {
+  const p = ambilPeriode(db, periodeId);
+  if (p.status !== 'final') throw new Error('Periode ini belum difinalkan.');
+  for (const r of db.prepare('SELECT pelunasan_id FROM gaji_potong WHERE periode_id = ?').all(p.id)) {
+    if (db.prepare("SELECT 1 AS x FROM pelunasan WHERE id = ? AND jenis = 'hp'").get(r.pelunasan_id)) hp.hapusBayar(db, r.pelunasan_id);
+  }
+  db.prepare('DELETE FROM gaji_potong WHERE periode_id = ?').run(p.id);
+  if (p.pengeluaran_id && db.prepare('SELECT 1 AS x FROM pengeluaran WHERE id = ? AND batal = 0').get(p.pengeluaran_id)) biaya.batalkan(db, p.pengeluaran_id);
+  db.prepare("UPDATE gaji_periode SET status = 'draf', pengeluaran_id = NULL, tanggal_bayar = NULL, final_oleh = NULL, final_pada = NULL WHERE id = ?").run(p.id);
+  return true;
+}
+
+function hapusDraf(db, periodeId) {
+  const p = ambilPeriode(db, periodeId);
+  if (p.status !== 'draf') throw new Error('Hanya draf yang bisa dihapus.');
+  db.prepare('DELETE FROM gaji_slip WHERE periode_id = ?').run(p.id);
+  db.prepare('DELETE FROM gaji_periode WHERE id = ?').run(p.id);
+  return true;
+}
+
+/** Slip gaji milik satu karyawan dari periode yang sudah final. */
+function slipKaryawan(db, karyawanId) {
+  return db.prepare(`SELECT s.*, p.bulan, p.tanggal_bayar, k.nama, k.nip, k.jabatan, k.rekening, k.ptkp FROM gaji_slip s
+    JOIN gaji_periode p ON p.id = s.periode_id JOIN karyawan k ON k.id = s.karyawan_id
+    WHERE s.karyawan_id = ? AND p.status = 'final' ORDER BY p.bulan DESC LIMIT 36`).all(parseInt(karyawanId, 10) || 0)
+    .map((s) => ({ ...lengkapiSlip(s), nama_bulan: namaBulan(s.bulan) }));
+}
+
+module.exports = {
+  bebanPerPerusahaan,
+  STATUS_AJUAN, kasbonBerjalan, ajukanKasbon, putuskanKasbon, batalkanAjuanKasbon, daftarKasbon, ptkpSetahun, pph21Bulanan,
+  siapkanPeriode, ubahSlip, detail, daftarPeriode, finalkan, bukaLagi, hapusDraf, slipKaryawan, namaBulan,
+};

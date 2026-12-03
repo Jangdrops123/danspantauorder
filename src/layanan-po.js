@@ -1,0 +1,266 @@
+// Pembelian > Purchase Order (PO): pesanan resmi ke pemasok.
+//   draf     -> masih bisa diubah, belum punya nomor
+//   dipesan  -> sudah dikirim ke pemasok, menunggu barang datang
+//   sebagian -> sebagian barang sudah datang (lewat menu Barang Masuk)
+//   selesai  -> semua barang datang, atau PO ditutup manual
+//   batal    -> dibatalkan sebelum ada barang yang datang
+// Jumlah yang sudah datang dihitung dari dokumen Barang Masuk yang diposting untuk PO ini.
+const { transaksi } = require('./db');
+const { sekarang, hariIni } = require('./waktu');
+const { nomorBerikut } = require('./penomoran');
+const pemasok = require('./layanan-pemasok');
+const { rapikanBarang, tanggalSah } = require('./layanan-pengajuan');
+const { ambilPajak } = require('./pajak');
+const perusahaan = require('./layanan-perusahaan');
+
+const STATUS = { draf: 'Draf', dipesan: 'Dipesan', sebagian: 'Datang sebagian', selesai: 'Selesai', batal: 'Dibatalkan' };
+const teks = (v, maks) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, maks);
+const SQL_DITERIMA = `COALESCE((SELECT SUM(ti.jumlah) FROM terima_item ti JOIN terima t ON t.id = ti.terima_id
+  WHERE t.po_id = i.po_id AND t.status = 'selesai' AND ti.barang_id = i.barang_id), 0)`;
+
+/**
+ * Pecah nilai barang menjadi DPP (dasar pengenaan pajak), PPN, dan total yang harus dibayar.
+ * Kalau harga PO sudah termasuk PPN, PPN "dikeluarkan" dari harga; kalau belum, PPN ditambahkan di atasnya.
+ */
+function hitungPajak(p, nilai) {
+  const r = (p.ppn_persen || 0) / 100;
+  if (!r) return { dpp: nilai, ppn: 0, total: nilai };
+  if (p.harga_termasuk_ppn) { const dpp = Math.round(nilai / (1 + r)); return { dpp, ppn: nilai - dpp, total: nilai }; }
+  const ppn = Math.round(nilai * r);
+  return { dpp: nilai, ppn, total: nilai + ppn };
+}
+
+function ambilKepala(db, id) {
+  const p = db.prepare('SELECT * FROM po WHERE id = ?').get(parseInt(id, 10) || 0);
+  if (!p) throw new Error('PO tidak ditemukan.');
+  return p;
+}
+
+function barisItem(db, idPo) {
+  return db.prepare(`SELECT i.barang_id, b.kode, i.jumlah, i.harga, ${SQL_DITERIMA} AS diterima
+    FROM po_item i JOIN barang b ON b.id = i.barang_id WHERE i.po_id = ? ORDER BY i.id`).all(idPo)
+    .map((i) => ({ ...i, sisa: Math.max(0, i.jumlah - i.diterima), lebih: Math.max(0, i.diterima - i.jumlah) }));
+}
+
+/** Barang yang ikut datang lewat dokumen Barang Masuk PO ini padahal TIDAK ada di PO-nya. */
+function luarPo(db, idPo) {
+  return db.prepare(`SELECT b.kode, SUM(ti.jumlah) AS diterima, MAX(ti.harga) AS harga
+    FROM terima_item ti JOIN terima t ON t.id = ti.terima_id JOIN barang b ON b.id = ti.barang_id
+    WHERE t.po_id = ? AND t.status = 'selesai' AND ti.barang_id NOT IN (SELECT barang_id FROM po_item WHERE po_id = ?)
+    GROUP BY ti.barang_id ORDER BY b.kode`).all(idPo, idPo);
+}
+
+/**
+ * Pantauan PO yang masih berjalan (dipesan / datang sebagian), dikelompokkan per pemasok:
+ * berapa yang dipesan, sudah datang, dan sisanya, serta PO mana yang sudah lewat perkiraan datangnya.
+ */
+function pantauan(db, idPerusahaan = 0) {
+  const kini = hariIni();
+  const p0 = parseInt(idPerusahaan, 10) || 0;
+  const perPemasok = new Map();
+  const po = db.prepare(`SELECT p.id, p.nomor, p.tanggal, p.tanggal_kirim, p.status, p.pemasok_id, s.nama AS pemasok, s.telepon
+    FROM po p JOIN pemasok s ON s.id = p.pemasok_id WHERE p.status IN ('dipesan', 'sebagian') AND (? = 0 OR p.perusahaan_id = ?)
+    ORDER BY COALESCE(p.tanggal_kirim, p.tanggal), p.id`).all(p0, p0);
+  for (const p of po) {
+    const items = barisItem(db, p.id);
+    const baris = {
+      id: p.id, nomor: p.nomor, tanggal: p.tanggal, tanggal_kirim: p.tanggal_kirim, status: p.status, nama_status: STATUS[p.status],
+      dipesan: items.reduce((s, i) => s + i.jumlah, 0), diterima: items.reduce((s, i) => s + Math.min(i.diterima, i.jumlah), 0),
+      sisa: items.reduce((s, i) => s + i.sisa, 0), nilai_sisa: items.reduce((s, i) => s + i.sisa * (i.harga || 0), 0),
+      jenis_sisa: items.filter((i) => i.sisa > 0).length,
+    };
+    baris.terlambat_hari = p.tanggal_kirim && p.tanggal_kirim < kini && baris.sisa > 0 ? Math.round((Date.parse(kini) - Date.parse(p.tanggal_kirim)) / 86400000) : 0;
+    if (!perPemasok.has(p.pemasok_id)) perPemasok.set(p.pemasok_id, { pemasok_id: p.pemasok_id, pemasok: p.pemasok, telepon: p.telepon || '', po: [] });
+    perPemasok.get(p.pemasok_id).po.push(baris);
+  }
+  const pemasokList = [...perPemasok.values()].map((x) => ({
+    ...x, jumlah_po: x.po.length, dipesan: x.po.reduce((s, b) => s + b.dipesan, 0), diterima: x.po.reduce((s, b) => s + b.diterima, 0),
+    sisa: x.po.reduce((s, b) => s + b.sisa, 0), nilai_sisa: x.po.reduce((s, b) => s + b.nilai_sisa, 0),
+    terlambat: x.po.filter((b) => b.terlambat_hari > 0).length,
+  })).sort((a, b) => b.terlambat - a.terlambat || b.nilai_sisa - a.nilai_sisa || a.pemasok.localeCompare(b.pemasok));
+  return {
+    pemasok: pemasokList,
+    ringkas: { pemasok: pemasokList.length, po: po.length, sisa: pemasokList.reduce((s, x) => s + x.sisa, 0), nilai_sisa: pemasokList.reduce((s, x) => s + x.nilai_sisa, 0), terlambat: pemasokList.reduce((s, x) => s + x.terlambat, 0) },
+  };
+}
+
+function detail(db, id) {
+  const p = ambilKepala(db, id);
+  p.nama_status = STATUS[p.status] || p.status;
+  p.pemasok = pemasok.ambil(db, p.pemasok_id);
+  p.items = barisItem(db, p.id);
+  p.total_pcs = p.items.reduce((s, i) => s + i.jumlah, 0);
+  p.total_diterima = p.items.reduce((s, i) => s + i.diterima, 0);
+  p.total_sisa = p.items.reduce((s, i) => s + i.sisa, 0);
+  p.total_lebih = p.items.reduce((s, i) => s + i.lebih, 0);
+  p.luar_po = luarPo(db, p.id);
+  p.subtotal = p.items.reduce((s, i) => s + i.jumlah * (i.harga || 0), 0);
+  const pajak = hitungPajak(p, p.subtotal);
+  p.dpp = pajak.dpp; p.ppn_nilai = pajak.ppn;
+  p.total_nilai = pajak.total; // yang harus dibayar ke pemasok, sudah dengan PPN
+  // Nilai barang yang benar-benar sudah datang (dasar tagihan, sudah dengan PPN), dibatasi jumlah pesanan.
+  p.nilai_diterima = hitungPajak(p, p.items.reduce((s, i) => s + Math.min(i.diterima, i.jumlah) * (i.harga || 0), 0)).total;
+  p.penerimaan = db.prepare("SELECT id, nomor, tanggal, status FROM terima WHERE po_id = ? AND status <> 'batal' ORDER BY id").all(p.id);
+  p.tagihan = db.prepare(`SELECT t.id, t.nomor, t.no_faktur, t.tanggal, t.jumlah,
+      COALESCE((SELECT SUM(b.jumlah) FROM tagihan_bayar b WHERE b.tagihan_id = t.id), 0) AS dibayar
+    FROM tagihan t WHERE t.po_id = ? AND t.batal = 0 ORDER BY t.id`).all(p.id);
+  p.nilai_ditagih = p.tagihan.reduce((s, t) => s + t.jumlah, 0);
+  p.nomor_pengajuan = p.pengajuan_id ? (db.prepare('SELECT nomor FROM pengajuan WHERE id = ?').get(p.pengajuan_id) || {}).nomor : null;
+  return p;
+}
+
+function daftar(db, { status = '', cari = '', perusahaan: idP = 0 } = {}) {
+  const syarat = []; const nilai = [];
+  const p0 = parseInt(idP, 10) || 0;
+  if (p0 > 0) { syarat.push('p.perusahaan_id = ?'); nilai.push(p0); }
+  if (STATUS[status]) { syarat.push('p.status = ?'); nilai.push(status); }
+  const kata = String(cari || '').trim().replace(/[%_]/g, '');
+  if (kata) {
+    syarat.push(`(p.nomor LIKE ? OR s.nama LIKE ? OR EXISTS (SELECT 1 FROM po_item i JOIN barang b ON b.id = i.barang_id WHERE i.po_id = p.id AND b.kode LIKE ?))`);
+    nilai.push(`%${kata}%`, `%${kata}%`, `%${kata}%`);
+  }
+  const baris = db.prepare(`SELECT p.id, p.nomor, p.tanggal, p.tanggal_kirim, p.status, p.dibuat_oleh, s.nama AS pemasok,
+      (SELECT COALESCE(SUM(i.jumlah), 0) FROM po_item i WHERE i.po_id = p.id) AS total_pcs,
+      (SELECT COALESCE(SUM(i.jumlah * COALESCE(i.harga, 0)), 0) FROM po_item i WHERE i.po_id = p.id) AS total_nilai,
+      (SELECT COALESCE(SUM(ti.jumlah), 0) FROM terima_item ti JOIN terima t ON t.id = ti.terima_id WHERE t.po_id = p.id AND t.status = 'selesai') AS total_diterima
+    FROM po p JOIN pemasok s ON s.id = p.pemasok_id ${syarat.length ? `WHERE ${syarat.join(' AND ')}` : ''} ORDER BY p.id DESC LIMIT 300`).all(...nilai);
+  const hitung = Object.fromEntries(Object.keys(STATUS).map((k) => [k, 0]));
+  for (const r of db.prepare('SELECT status, COUNT(*) AS n FROM po WHERE (? = 0 OR perusahaan_id = ?) GROUP BY status').all(p0, p0)) hitung[r.status] = r.n;
+  return { baris: baris.map((b) => ({ ...b, nama_status: STATUS[b.status] || b.status })), hitung };
+}
+
+/** Simpan draf baru (id kosong) atau ubah draf. `pengajuan_id` menautkan PO ke pengajuan yang disetujui. */
+function simpanDraf(db, id, isian, oleh = '') {
+  const s = pemasok.ambil(db, isian.pemasok_id);
+  if (!s.aktif) throw new Error('Pemasok itu sudah dinonaktifkan.');
+  const tanggal = tanggalSah(isian.tanggal);
+  const tanggalKirim = tanggalSah(isian.tanggal_kirim, false);
+  const termin = isian.termin_hari === undefined || isian.termin_hari === '' ? s.termin_hari : Number(isian.termin_hari);
+  if (!Number.isInteger(termin) || termin < 0 || termin > 365) throw new Error('Termin pembayaran 0 sampai 365 hari.');
+  const ppn = isian.ppn_persen === undefined || isian.ppn_persen === '' ? 0 : Math.round(Number(String(isian.ppn_persen).replace(',', '.')) * 100) / 100;
+  if (!(ppn >= 0 && ppn <= 100)) throw new Error('Tarif PPN harus angka antara 0 dan 100.');
+  const termasuk = ppn && isian.harga_termasuk_ppn ? 1 : 0;
+  return transaksi(db, () => {
+    let idPo = parseInt(id, 10) || 0;
+    // Draf yang dilanjutkan tetap milik perusahaan pembuatnya; PO baru milik perusahaan yang sedang dibuka.
+    const milik = idPo ? (ambilKepala(db, idPo).perusahaan_id || perusahaan.utama(db)) : perusahaan.untukDokumen(db, isian.perusahaan_id);
+    const items = rapikanBarang(db, isian.items, { denganHarga: true, hargaWajib: true, perusahaan: milik });
+    const idAju = parseInt(isian.pengajuan_id, 10) || null;
+    if (idPo) {
+      if (ambilKepala(db, idPo).status !== 'draf') throw new Error('PO ini sudah dipesan atau dibatalkan, tidak bisa diubah.');
+      db.prepare('UPDATE po SET tanggal = ?, pemasok_id = ?, tanggal_kirim = ?, termin_hari = ?, catatan = ?, ppn_persen = ?, harga_termasuk_ppn = ? WHERE id = ?')
+        .run(tanggal, s.id, tanggalKirim, termin, teks(isian.catatan, 300), ppn, termasuk, idPo);
+      db.prepare('DELETE FROM po_item WHERE po_id = ?').run(idPo);
+    } else {
+      if (idAju) {
+        const aju = db.prepare('SELECT status FROM pengajuan WHERE id = ?').get(idAju);
+        if (!aju || aju.status !== 'disetujui') throw new Error('Pengajuan itu belum disetujui atau sudah dibuatkan PO.');
+        if ((db.prepare('SELECT perusahaan_id FROM pengajuan WHERE id = ?').get(idAju) || {}).perusahaan_id !== milik) throw new Error('Pengajuan itu milik perusahaan lain.');
+      }
+      idPo = Number(db.prepare(`INSERT INTO po (tanggal, pemasok_id, pengajuan_id, tanggal_kirim, termin_hari, catatan, ppn_persen, harga_termasuk_ppn, status, dibuat_oleh, dibuat, perusahaan_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draf', ?, ?, ?)`).run(tanggal, s.id, idAju, tanggalKirim, termin, teks(isian.catatan, 300), ppn, termasuk, oleh, sekarang(), milik).lastInsertRowid);
+      if (idAju) db.prepare("UPDATE pengajuan SET status = 'jadi_po', po_id = ? WHERE id = ?").run(idPo, idAju);
+    }
+    const tambah = db.prepare('INSERT INTO po_item (po_id, barang_id, jumlah, harga) VALUES (?, ?, ?, ?)');
+    for (const [idBarang, it] of items) tambah.run(idPo, idBarang, it.jumlah, it.harga);
+    return idPo;
+  });
+}
+
+/** Terbitkan PO: mendapat nomor dan menunggu barang datang. */
+function pesan(db, id, oleh = '') {
+  const p = ambilKepala(db, id);
+  if (p.status !== 'draf') throw new Error('PO ini sudah dipesan atau dibatalkan.');
+  const nomor = nomorBerikut(db, 'po', p.tanggal);
+  db.prepare("UPDATE po SET status = 'dipesan', nomor = ?, dipesan_oleh = ?, dipesan_pada = ? WHERE id = ?").run(nomor, oleh, sekarang(), p.id);
+  return nomor;
+}
+
+/**
+ * Samakan status PO dengan barang yang sudah datang. Dipanggil setiap kali dokumen Barang Masuk
+ * untuk PO ini diposting atau dibatalkan. PO yang ditutup manual tidak dibuka lagi.
+ */
+function segarkanStatus(db, id) {
+  const p = db.prepare('SELECT * FROM po WHERE id = ?').get(parseInt(id, 10) || 0);
+  if (!p || ['draf', 'batal'].includes(p.status) || p.ditutup_pada) return p ? p.status : null;
+  const items = barisItem(db, p.id);
+  const lengkap = items.every((i) => i.diterima >= i.jumlah);
+  const ada = db.prepare("SELECT 1 AS x FROM terima WHERE po_id = ? AND status = 'selesai'").get(p.id);
+  const status = lengkap ? 'selesai' : ada ? 'sebagian' : 'dipesan';
+  if (status !== p.status) db.prepare('UPDATE po SET status = ? WHERE id = ?').run(status, p.id);
+  return status;
+}
+
+/** Tutup PO walau barangnya belum datang semua (sisanya tidak jadi dikirim pemasok). */
+function tutup(db, id, alasan = '', oleh = '') {
+  const p = ambilKepala(db, id);
+  if (!['dipesan', 'sebagian'].includes(p.status)) throw new Error('Hanya PO yang sedang berjalan yang bisa ditutup.');
+  const sebab = teks(alasan, 200);
+  if (sebab.length < 3) throw new Error('Tulis alasan menutup PO.');
+  db.prepare("UPDATE po SET status = 'selesai', ditutup_oleh = ?, ditutup_pada = ?, alasan_tutup = ? WHERE id = ?").run(oleh, sekarang(), sebab, p.id);
+  return true;
+}
+
+/** Batalkan PO yang belum ada barang datang. Pengajuan asalnya kembali "disetujui" supaya bisa dibuatkan PO lagi. */
+function batalkan(db, id, alasan = '', oleh = '') {
+  const p = ambilKepala(db, id);
+  if (!['draf', 'dipesan'].includes(p.status)) throw new Error('PO yang barangnya sudah datang tidak bisa dibatalkan. Tutup PO-nya kalau sisanya tidak jadi dikirim.');
+  if (db.prepare("SELECT 1 AS x FROM terima WHERE po_id = ? AND status <> 'batal'").get(p.id)) throw new Error('Masih ada dokumen Barang Masuk (draf) untuk PO ini. Buang dulu drafnya.');
+  const sebab = teks(alasan, 200);
+  if (p.status === 'dipesan' && sebab.length < 3) throw new Error('Tulis alasan pembatalan.');
+  return transaksi(db, () => {
+    db.prepare("UPDATE po SET status = 'batal', ditutup_oleh = ?, ditutup_pada = ?, alasan_tutup = ? WHERE id = ?").run(oleh, sekarang(), sebab, p.id);
+    if (p.pengajuan_id) db.prepare("UPDATE pengajuan SET status = 'disetujui', po_id = NULL WHERE id = ? AND status = 'jadi_po'").run(p.pengajuan_id);
+    return true;
+  });
+}
+
+/**
+ * PO yang masih menunggu barang, untuk dipilih di formulir Barang Masuk.
+ * `denganHarga` = sertakan harga pokok dari PO (hanya untuk akun yang boleh melihat harga), supaya
+ * harganya langsung tampil di formulir dan perubahan saat barang datang terlihat.
+ */
+function terbuka(db, { denganHarga = false, perusahaan: idP = 0 } = {}) {
+  const p0 = parseInt(idP, 10) || 0;
+  return db.prepare(`SELECT p.id, p.nomor, p.tanggal, s.nama AS pemasok FROM po p JOIN pemasok s ON s.id = p.pemasok_id
+    WHERE p.status IN ('dipesan', 'sebagian') AND (? = 0 OR p.perusahaan_id = ?) ORDER BY p.id DESC LIMIT 200`).all(p0, p0)
+    .map((p) => {
+      const harga = denganHarga ? hargaPo(db, p.id) : null;
+      return { ...p, items: barisItem(db, p.id).filter((i) => i.sisa > 0).map((i) => ({ kode: i.kode, jumlah: i.sisa, ...(harga ? { harga: harga.get(i.barang_id) || '' } : {}) })) };
+    });
+}
+
+/**
+ * Saran harga beli per kode barang untuk formulir PO ({ "kode huruf kecil": harga }):
+ * harga beli pada kedatangan terakhir; kalau belum pernah datang, harga di PO terakhir; kalau belum ada juga, HPP-nya.
+ * Hanya saran: di formulir tetap bisa diubah.
+ */
+function saranHarga(db, idPerusahaan = 0) {
+  const hasil = {};
+  const p0 = parseInt(idPerusahaan, 10) || 0;
+  for (const b of db.prepare(`SELECT b.kode, b.modal, b.harga_beli_terakhir,
+      (SELECT i.harga FROM po_item i JOIN po p ON p.id = i.po_id WHERE i.barang_id = b.id AND p.status NOT IN ('draf', 'batal') ORDER BY p.id DESC LIMIT 1) AS harga_po
+    FROM barang b WHERE b.aktif = 1 AND (? = 0 OR b.perusahaan_id = ?) ORDER BY b.perusahaan_id DESC`).all(p0, p0)) {
+    const h = b.harga_beli_terakhir || b.harga_po || b.modal;
+    if (h > 0) hasil[b.kode.toLowerCase()] = Math.round(h);
+  }
+  return hasil;
+}
+
+/**
+ * Harga pokok per barang dari PO (Map idBarang -> harga), untuk mengisi harga beli dokumen Barang Masuk.
+ * Usaha PKP bisa mengkreditkan PPN masukan, jadi modalnya TANPA PPN. Usaha bukan PKP tidak bisa,
+ * jadi PPN yang dibayar ke pemasok ikut menjadi modal barang.
+ */
+function hargaPo(db, id) {
+  const p = db.prepare('SELECT ppn_persen, harga_termasuk_ppn, perusahaan_id FROM po WHERE id = ?').get(parseInt(id, 10) || 0);
+  if (!p) return new Map();
+  const r = (p.ppn_persen || 0) / 100;
+  const pkp = ambilPajak(db, p.perusahaan_id).pkp; // status PKP perusahaan pemilik PO
+  return new Map(db.prepare('SELECT barang_id, harga FROM po_item WHERE po_id = ?').all(parseInt(id, 10) || 0).map((i) => {
+    const tanpaPpn = p.harga_termasuk_ppn ? (i.harga || 0) / (1 + r) : (i.harga || 0);
+    return [i.barang_id, Math.round(pkp ? tanpaPpn : tanpaPpn * (1 + r))];
+  }));
+}
+
+module.exports = { hitungPajak, STATUS, daftar, detail, simpanDraf, pesan, segarkanStatus, tutup, batalkan, terbuka, hargaPo, saranHarga, ambilKepala, pantauan, luarPo };

@@ -1,0 +1,129 @@
+// Info Terbaru dari pengembang: pengumuman pembaruan sistem dan kabar lain untuk semua pemakai aplikasi.
+//   - Hanya akun PENGEMBANG (pengguna.pengembang = 1) yang bisa menulis, mengubah, dan menghapus info.
+//   - Info yang sudah diterbitkan dan belum dibaca memunculkan jendela di layar tiap akun saat aplikasi dibuka;
+//     jendela itu baru hilang setelah halaman Info dibuka (yang menandainya sudah dibaca).
+//   - Tiap info boleh membawa satu lampiran (PDF atau gambar). File-nya disimpan di folder data aplikasi sendiri
+//     dan hanya bisa diunduh akun yang sudah masuk.
+const fs = require('node:fs');
+const path = require('node:path');
+const { sekarang } = require('./waktu');
+const { jenisFile } = require('./layanan-lampiran');
+
+const UKURAN_MAKS = 10 * 1024 * 1024;
+const TIPE = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
+const POLA_FILE = /^info-\d+-\d+\.(pdf|png|jpg|webp)$/;
+const teks = (v, maks) => String(v ?? '').replace(/[ \t]+/g, ' ').trim().slice(0, maks);
+
+const pengembang = (db, idPengguna) => !!(db.prepare('SELECT pengembang FROM pengguna WHERE id = ? AND aktif = 1').get(idPengguna) || {}).pengembang;
+
+/** Jadikan (atau cabut) satu akun sebagai pengembang. Dipakai alat baris perintah, tidak ada di layar. */
+function aturPengembang(db, username, ya = true) {
+  const p = db.prepare('SELECT id, username FROM pengguna WHERE username = ?').get(String(username || '').trim());
+  if (!p) throw new Error(`Akun "${username}" tidak ditemukan.`);
+  db.prepare('UPDATE pengguna SET pengembang = ? WHERE id = ?').run(ya ? 1 : 0, p.id);
+  return p;
+}
+
+function ambil(db, id) {
+  const i = db.prepare('SELECT * FROM info WHERE id = ?').get(parseInt(id, 10) || 0);
+  if (!i) throw new Error('Info tidak ditemukan.');
+  return i;
+}
+
+/** Daftar info untuk satu akun, terbaru dulu. Pengembang juga melihat yang belum diterbitkan dan jumlah pembacanya. */
+function daftar(db, idPengguna, { semua = false } = {}) {
+  return db.prepare(`SELECT i.id, i.judul, i.isi, i.terbit, i.terbit_pada, i.dibuat_oleh, i.lampiran_nama, i.lampiran_ukuran, i.lampiran_tipe,
+      (i.lampiran_file IS NOT NULL) AS ada_lampiran,
+      EXISTS (SELECT 1 FROM info_baca b WHERE b.info_id = i.id AND b.pengguna_id = ?) AS dibaca,
+      (SELECT COUNT(*) FROM info_baca b WHERE b.info_id = i.id) AS pembaca
+    FROM info i ${semua ? '' : 'WHERE i.terbit = 1'} ORDER BY COALESCE(i.terbit_pada, i.dibuat) DESC, i.id DESC LIMIT 200`).all(idPengguna)
+    .map((i) => ({ ...i, pembaca: semua ? i.pembaca : undefined }));
+}
+
+/** Info terbit yang belum dibaca akun ini (untuk jendela pemberitahuan). */
+function belumDibaca(db, idPengguna) {
+  return db.prepare(`SELECT i.id, i.judul, i.terbit_pada FROM info i WHERE i.terbit = 1
+    AND NOT EXISTS (SELECT 1 FROM info_baca b WHERE b.info_id = i.id AND b.pengguna_id = ?) ORDER BY i.terbit_pada DESC, i.id DESC`).all(idPengguna);
+}
+
+/** Tandai semua info terbit sudah dibaca akun ini (dipanggil saat halaman Info dibuka). */
+function tandaiDibaca(db, idPengguna) {
+  return Number(db.prepare(`INSERT OR IGNORE INTO info_baca (info_id, pengguna_id, pada) SELECT i.id, ?, ? FROM info i WHERE i.terbit = 1`).run(idPengguna, sekarang()).changes);
+}
+
+function hapusFile(folder, file) {
+  if (file && POLA_FILE.test(file)) { try { fs.unlinkSync(path.join(folder, file)); } catch (e) { /* sudah tidak ada */ } }
+}
+
+/** Simpan file lampiran ke folder data. Jenis file dikenali dari ISI-nya, bukan dari namanya. */
+function tulisLampiran(folder, id, { buf, nama }) {
+  if (buf.length > UKURAN_MAKS) throw new Error('Lampiran terlalu besar (maksimal 10 MB).');
+  const tipe = jenisFile(buf);
+  if (!tipe) throw new Error('Lampiran harus berupa PDF atau gambar (JPG, PNG, WEBP).');
+  fs.mkdirSync(folder, { recursive: true });
+  const file = `info-${id}-${Date.now()}${String(Math.floor(Math.random() * 1000)).padStart(3, '0')}.${tipe}`;
+  fs.writeFileSync(path.join(folder, file), buf);
+  // Nama asli hanya untuk ditampilkan dan nama unduhan; tidak pernah dipakai sebagai nama file di disk.
+  const tampil = String(nama || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100) || `lampiran.${tipe}`;
+  return { file, nama: tampil, ukuran: buf.length, tipe };
+}
+
+/**
+ * Tulis info baru (id kosong) atau ubah. `isian` = { judul, isi, terbit, hapus_lampiran, ulang }.
+ * `lampiran` = { buf, nama } kalau ada file baru. `ulang` = munculkan lagi jendela pemberitahuan untuk semua akun.
+ */
+function simpan(db, folder, id, isian, lampiran, oleh = {}) {
+  const judul = teks(isian.judul, 120);
+  if (judul.length < 3) throw new Error('Judul info minimal 3 karakter.');
+  const isi = String(isian.isi ?? '').replace(/\r\n/g, '\n').trim().slice(0, 10000);
+  if (isi.length < 3) throw new Error('Isi info belum diisi.');
+  const terbit = isian.terbit === true || isian.terbit === '1' || isian.terbit === 1 || isian.terbit === 'true' ? 1 : 0;
+  const ya = (v) => v === true || v === '1' || v === 1 || v === 'true';
+  // Lampiran diperiksa dulu, supaya info tidak tersimpan separuh kalau file-nya ditolak.
+  if (lampiran && lampiran.buf && lampiran.buf.length) {
+    if (lampiran.buf.length > UKURAN_MAKS) throw new Error('Lampiran terlalu besar (maksimal 10 MB).');
+    if (!jenisFile(lampiran.buf)) throw new Error('Lampiran harus berupa PDF atau gambar (JPG, PNG, WEBP).');
+  }
+  const idI = parseInt(id, 10) || 0;
+  const lama = idI ? ambil(db, idI) : null;
+  const kini = sekarang();
+  let idBaru = idI;
+  if (lama) {
+    db.prepare('UPDATE info SET judul = ?, isi = ?, terbit = ?, terbit_pada = ?, diubah = ? WHERE id = ?')
+      .run(judul, isi, terbit, terbit ? (lama.terbit && lama.terbit_pada && !ya(isian.ulang) ? lama.terbit_pada : kini) : null, kini, idI);
+  } else {
+    idBaru = Number(db.prepare('INSERT INTO info (judul, isi, terbit, terbit_pada, dibuat_oleh, dibuat) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(judul, isi, terbit, terbit ? kini : null, oleh.nama || '', kini).lastInsertRowid);
+  }
+  if (lampiran && lampiran.buf && lampiran.buf.length) {
+    const f = tulisLampiran(folder, idBaru, lampiran);
+    if (lama) hapusFile(folder, lama.lampiran_file);
+    db.prepare('UPDATE info SET lampiran_file = ?, lampiran_nama = ?, lampiran_ukuran = ?, lampiran_tipe = ? WHERE id = ?').run(f.file, f.nama, f.ukuran, f.tipe, idBaru);
+  } else if (lama && ya(isian.hapus_lampiran)) {
+    hapusFile(folder, lama.lampiran_file);
+    db.prepare('UPDATE info SET lampiran_file = NULL, lampiran_nama = NULL, lampiran_ukuran = NULL, lampiran_tipe = NULL WHERE id = ?').run(idBaru);
+  }
+  if (lama && ya(isian.ulang)) db.prepare('DELETE FROM info_baca WHERE info_id = ?').run(idBaru);
+  // Penulisnya sendiri tidak perlu diberi tahu tentang info yang ia tulis.
+  if (oleh.id) db.prepare('INSERT OR IGNORE INTO info_baca (info_id, pengguna_id, pada) VALUES (?, ?, ?)').run(idBaru, oleh.id, kini);
+  return idBaru;
+}
+
+function hapus(db, folder, id) {
+  const i = ambil(db, id);
+  hapusFile(folder, i.lampiran_file);
+  db.prepare('DELETE FROM info_baca WHERE info_id = ?').run(i.id);
+  db.prepare('DELETE FROM info WHERE id = ?').run(i.id);
+  return true;
+}
+
+/** Lokasi file lampiran di disk, atau null. Info yang belum terbit hanya bisa dibuka pengembang. */
+function lokasiLampiran(db, folder, id, { bolehDraf = false } = {}) {
+  const i = db.prepare('SELECT terbit, lampiran_file, lampiran_nama, lampiran_tipe FROM info WHERE id = ?').get(parseInt(id, 10) || 0);
+  if (!i || !i.lampiran_file || !POLA_FILE.test(i.lampiran_file) || (!i.terbit && !bolehDraf)) return null;
+  const lokasi = path.join(folder, i.lampiran_file);
+  if (!fs.existsSync(lokasi)) return null;
+  return { lokasi, nama: i.lampiran_nama, tipe: TIPE[i.lampiran_tipe] || 'application/octet-stream' };
+}
+
+module.exports = { UKURAN_MAKS, pengembang, aturPengembang, ambil, daftar, belumDibaca, tandaiDibaca, simpan, hapus, lokasiLampiran };

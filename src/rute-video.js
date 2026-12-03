@@ -1,0 +1,43 @@
+const video = require('./layanan-video');
+
+/**
+ * Alamat API untuk video bukti. Dipasang setelah pemeriksaan "sudah masuk".
+ * `butuh(...)` = penjaga hak akses: lolos kalau akun punya salah satu menu yang disebut.
+ */
+function pasangRuteVideo(r, db, folder, butuh) {
+  const id = (req) => parseInt(req.params.id, 10) || 0;
+  // Merekam saat QC & packing perlu menu Scan Gudang; merekam retur perlu menu Retur.
+  const bolehRekam = (req, res, next) => butuh(req.params.jenis === 'retur' ? 'retur' : 'scan')(req, res, next);
+  const bolehLihat = butuh('video', 'pesanan', 'beranda', 'retur', 'scan');
+
+  // Isi permintaan = file videonya langsung (bukan formulir), supaya rekaman besar
+  // ditulis ke disk sedikit demi sedikit dan tidak memenuhi memori.
+  r.post('/video/:jenis/:id', bolehRekam, async (req, res) => {
+    const v = await video.simpanVideo(db, folder, {
+      orderId: id(req),
+      jenis: req.params.jenis,
+      tipe: req.headers['content-type'],
+      aliran: req,
+      durasi: req.query.durasi,
+      oleh: req.pengguna.nama,
+    });
+    res.json(v);
+  });
+
+  r.get('/order/:id/video', bolehLihat, (req, res) => res.json(video.videoOrder(db, id(req))));
+  r.get('/video-ringkasan', butuh('video'), (req, res) => res.json(video.ringkasanVideo(db)));
+  r.get('/video-daftar', butuh('video'), (req, res) => res.json(video.daftarVideo(db, {
+    cari: String(req.query.cari || ''), jenis: String(req.query.jenis || ''), halaman: req.query.halaman, lingkup: req.lingkup,
+  })));
+
+  r.get('/video/:id/file', bolehLihat, (req, res) => {
+    const v = video.lokasiVideo(db, folder, id(req));
+    if (!v) return res.status(404).json({ pesan: 'Video tidak ditemukan.' });
+    const unduh = req.query.unduh === '1' ? 'attachment' : 'inline';
+    res.setHeader('Content-Disposition', `${unduh}; filename="${v.nama_file}"`);
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.sendFile(v.lokasi);
+  });
+}
+
+module.exports = { pasangRuteVideo };

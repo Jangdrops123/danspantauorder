@@ -1,0 +1,191 @@
+// Pembelian > Purchase Order.
+HAL['purchase-order'] = {
+  async muat(isi, param) {
+    const admin = SAYA.peran === 'admin';
+    const st = { status: '', cari: '' };
+    const WARNA = { draf: 's-dikirim', dipesan: 's-packing', sebagian: 's-siap', selesai: 's-selesai', batal: 's-batal' };
+
+    const tampilDaftar = async () => {
+      isi.innerHTML = `
+        ${kepala('Purchase Order', 'Pesanan resmi ke pemasok. Barang yang datang dicatat di menu Barang Masuk dengan memilih PO-nya.')}
+        <div class="baris" style="margin-bottom:12px">
+          <input id="cari-po" placeholder="Cari nomor PO, pemasok, atau kode barang…" value="${esc(st.cari)}">
+          <button class="tombol" id="pantau-po">Pantauan PO aktif</button>
+          <button class="tombol utama" id="po-baru">+ PO baru</button>
+        </div>
+        <div class="saring" id="saring-po"></div>
+        <div class="kartu" id="tabel-po"></div>`;
+      const tabel = document.getElementById('tabel-po');
+      const muat = async () => {
+        const d = await api(`/po?${new URLSearchParams(st)}`);
+        document.getElementById('saring-po').innerHTML = pilSaring([['', 'Semua'], ...Object.entries(d.status).map(([k, n]) => [k, n, d.hitung[k]])], st.status);
+        tabel.innerHTML = d.baris.length ? `<div class="bungkus-tabel"><table>
+          <tr><th>Nomor</th><th>Tanggal</th><th>Pemasok</th><th>Perkiraan datang</th><th class="kanan">Datang / pesan</th><th class="kanan">Nilai</th><th>Status</th><th></th></tr>
+          ${d.baris.map((p) => `<tr>
+            <td><b class="mono">${esc(p.nomor || '(draf)')}</b></td><td>${tgl(p.tanggal, false)}</td><td>${esc(p.pemasok)}</td>
+            <td>${p.tanggal_kirim ? tgl(p.tanggal_kirim, false) : '-'}</td>
+            <td class="kanan">${p.total_diterima} / ${p.total_pcs}</td><td class="kanan">${rp(p.total_nilai)}</td>
+            <td>${lencanaDok(p.status, p.nama_status, WARNA)}</td>
+            <td class="kanan"><button class="tombol kecil ${p.status === 'draf' ? 'utama' : ''}" data-buka="${p.id}" data-status="${p.status}">${p.status === 'draf' ? 'Lanjutkan' : 'Lihat'}</button></td>
+          </tr>`).join('')}
+        </table></div>` : '<p class="redup">Belum ada PO yang cocok.</p>';
+      };
+      let tunda;
+      document.getElementById('cari-po').addEventListener('input', (e) => { clearTimeout(tunda); tunda = setTimeout(() => { st.cari = e.target.value; muat(); }, 300); });
+      document.getElementById('saring-po').addEventListener('click', (e) => { const b = e.target.closest('[data-saring]'); if (b) { st.status = b.dataset.saring; muat(); } });
+      document.getElementById('po-baru').onclick = () => tampilForm(null);
+      document.getElementById('pantau-po').onclick = () => tampilPantauanPo(isi, { kembali: tampilDaftar, buka: tampilSatu });
+      tabel.addEventListener('click', async (e) => {
+        const t = e.target;
+        if (!t.dataset.buka) return;
+        if (t.dataset.status === 'draf') tampilForm(await api(`/po/${t.dataset.buka}`)); else tampilSatu(t.dataset.buka);
+      });
+      await muat();
+    };
+
+    // `dok` = draf yang dilanjutkan; `aju` = pengajuan yang dijadikan PO.
+    const tampilForm = async (dok, aju = null) => {
+      const [kode, pemasok, saranHarga] = await Promise.all([api('/beli/barang'), api('/beli/pemasok'), api('/po/saran-harga')]);
+      isi.innerHTML = `
+        ${kepala(dok ? 'Lanjutkan draf PO' : 'PO baru', aju ? `Dari pengajuan ${aju.nomor}. Lengkapi pemasok dan harga belinya.` : 'Simpan sebagai draf dulu kalau belum pasti. PO mendapat nomor saat diterbitkan.')}
+        ${pemasok.length ? '' : '<div class="peringatan kuning"><div><b>Belum ada pemasok.</b> Daftarkan dulu pemasoknya.</div><a class="tombol kecil utama" href="#/pemasok">Buka Pemasok</a></div>'}
+        <form id="form-po">
+          <div class="kartu">
+            <div class="baris">
+              <label>Pemasok<select name="pemasok_id" required><option value="">— pilih pemasok —</option>${pemasok.map((p) => `<option value="${p.id}" data-termin="${p.termin_hari}" ${dok && dok.pemasok_id === p.id ? 'selected' : ''}>${esc(p.nama)}</option>`).join('')}</select></label>
+              <label style="flex:0 0 180px">Tanggal PO<input name="tanggal" type="date" required value="${esc(dok ? dok.tanggal : hariIniTeks())}"></label>
+              <label style="flex:0 0 180px">Perkiraan datang<input name="tanggal_kirim" type="date" value="${esc(dok ? dok.tanggal_kirim || '' : '')}"></label>
+              <label style="flex:0 0 170px">Termin bayar (hari)<input name="termin_hari" type="number" min="0" max="365" value="${dok ? dok.termin_hari : ''}" placeholder="ikut pemasok"></label>
+            </div>
+            <div class="baris" style="align-items:flex-end">
+              <label style="flex:0 0 220px" ${PAJAK_AKTIF ? '' : 'hidden'}>PPN dari pemasok (%)<input name="ppn_persen" type="number" min="0" max="100" step="0.01" value="${dok && dok.ppn_persen ? dok.ppn_persen : ''}" placeholder="0 = tanpa PPN"></label>
+              <label class="centang" style="flex:1" ${PAJAK_AKTIF ? '' : 'hidden'}><input type="checkbox" name="harga_termasuk_ppn" ${dok && dok.harga_termasuk_ppn ? 'checked' : ''}> Harga di bawah sudah termasuk PPN</label>
+            </div>
+            <p class="redup kecil-teks" style="margin-top:-4px">Isi tarif PPN hanya kalau pemasoknya memungut PPN (misalnya 11). Total yang harus dibayar dihitung otomatis.</p>
+            <label>Catatan untuk pemasok (opsional)<input name="catatan" maxlength="300" value="${esc(dok ? dok.catatan || '' : aju ? aju.catatan || '' : '')}"></label>
+          </div>
+          <div class="kartu"><h2>Barang yang dipesan</h2><div id="isian-po"></div></div>
+          <p class="galat" id="galat-po" hidden></p>
+          <div class="baris">
+            <button class="tombol utama" data-aksi="pesan">Simpan & terbitkan PO</button>
+            <button class="tombol" data-aksi="draf">Simpan sebagai draf</button>
+            <button type="button" class="tombol" id="kembali-po">Kembali</button>
+            ${dok ? '<button type="button" class="tombol merah" id="buang-po" style="margin-left:auto">Buang draf</button>' : ''}
+          </div>
+        </form>`;
+      const isian = pasangIsianBarang(document.getElementById('isian-po'), { harga: true, kode, saranHarga, items: dok ? dok.items : aju ? aju.items.map((i) => ({ kode: i.kode, jumlah: i.jumlah })) : [] });
+      const galat = document.getElementById('galat-po');
+      const f = document.getElementById('form-po');
+      f.pemasok_id.onchange = () => { const o = f.pemasok_id.selectedOptions[0]; if (o && o.dataset.termin !== undefined && f.termin_hari.value === '') f.termin_hari.placeholder = `${o.dataset.termin} hari (ikut pemasok)`; };
+      document.getElementById('kembali-po').onclick = tampilDaftar;
+      const buang = document.getElementById('buang-po');
+      if (buang) buang.onclick = async () => {
+        if (!confirm('Buang draf PO ini?')) return;
+        try { await api(`/po/${dok.id}/batal`, { data: {} }); tampilDaftar(); } catch (err) { galat.textContent = err.message; galat.hidden = false; }
+      };
+      let sedang = false;
+      f.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        if (sedang) return;
+        const aksi = ev.submitter ? ev.submitter.dataset.aksi : 'draf';
+        galat.hidden = true;
+        if (aksi === 'pesan' && !confirm('Terbitkan PO ini? Setelah diterbitkan, isinya tidak bisa diubah lagi.')) return;
+        sedang = true;
+        try {
+          const d = await api(dok ? `/po/${dok.id}` : '/po', { data: { pemasok_id: f.pemasok_id.value, tanggal: f.tanggal.value, tanggal_kirim: f.tanggal_kirim.value,
+            termin_hari: f.termin_hari.value, catatan: f.catatan.value, ppn_persen: f.ppn_persen.value, harga_termasuk_ppn: f.harga_termasuk_ppn.checked, pengajuan_id: !dok && aju ? aju.id : undefined, items: isian.kumpulkan() } });
+          dok = dok || { id: d.id }; // kalau menerbitkan gagal, simpan berikutnya tidak membuat draf kedua
+          if (aksi === 'pesan') { await api(`/po/${d.id}/pesan`, { data: {} }); await tampilSatu(d.id); } else await tampilDaftar();
+        } catch (err) { galat.textContent = err.message; galat.hidden = false; sedang = false; }
+      });
+    };
+
+    const tampilSatu = async (id) => {
+      const p = await api(`/po/${id}`);
+      const berjalan = ['dipesan', 'sebagian'].includes(p.status);
+      // cetak = versi untuk pemasok: tanpa kolom "sudah datang" dan "sisa".
+      const tabelBarang = (cetak = false) => `<table>
+        <tr><th>No</th><th>Kode barang</th><th class="kanan">Dipesan</th>${cetak ? '' : '<th class="kanan">Sudah datang</th><th class="kanan">Sisa</th>'}<th class="kanan">Harga</th><th class="kanan">Subtotal</th></tr>
+        ${p.items.map((i, n) => `<tr><td>${n + 1}</td><td>${kodeBerfoto(i.kode)}</td><td class="kanan">${i.jumlah}</td>
+          ${cetak ? '' : `<td class="kanan">${i.diterima}${i.diterima > i.jumlah ? ' <span class="lencana s-dikirim">lebih</span>' : ''}</td><td class="kanan">${i.sisa || '-'}</td>`}
+          <td class="kanan">${rp(i.harga)}</td><td class="kanan">${rp(i.harga * i.jumlah)}</td></tr>`).join('')}
+        <tr><th colspan="2">Total</th><th class="kanan">${p.total_pcs}</th>${cetak ? '' : `<th class="kanan">${p.total_diterima}</th><th></th>`}<th></th><th class="kanan">${rp(p.subtotal)}</th></tr>
+        ${p.ppn_persen ? `<tr><td colspan="${cetak ? 4 : 6}" class="kanan">${p.harga_termasuk_ppn ? 'Dasar pengenaan pajak (harga sudah termasuk PPN)' : 'Dasar pengenaan pajak'}</td><td class="kanan">${rp(p.dpp)}</td></tr>
+        <tr><td colspan="${cetak ? 4 : 6}" class="kanan">PPN ${p.ppn_persen}%</td><td class="kanan">${rp(p.ppn_nilai)}</td></tr>
+        <tr><th colspan="${cetak ? 4 : 6}" class="kanan">Total yang harus dibayar</th><th class="kanan">${rp(p.total_nilai)}</th></tr>` : ''}
+      </table>`;
+      const rincian = `<dl class="rinci">
+        <dt>Nomor PO</dt><dd class="mono">${esc(p.nomor || '(draf)')}</dd>
+        <dt>Tanggal</dt><dd>${tgl(p.tanggal, false)}</dd>
+        <dt>Pemasok</dt><dd><b>${esc(p.pemasok.nama)}</b>${p.pemasok.kontak ? ` · ${esc(p.pemasok.kontak)}` : ''}${p.pemasok.telepon ? ` · ${esc(p.pemasok.telepon)}` : ''}${p.pemasok.alamat ? `<br>${esc(p.pemasok.alamat)}` : ''}</dd>
+        <dt>Perkiraan datang</dt><dd>${p.tanggal_kirim ? tgl(p.tanggal_kirim, false) : '-'}</dd>
+        <dt>Termin pembayaran</dt><dd>${p.termin_hari ? `${p.termin_hari} hari setelah tagihan` : 'Tunai'}</dd>
+        <dt>Catatan</dt><dd>${esc(p.catatan || '-')}</dd>
+      </dl>`;
+      isi.innerHTML = `
+        ${kepala(`Purchase Order ${p.nomor || ''}`, '')}
+        ${p.alasan_tutup ? `<div class="peringatan ${p.status === 'batal' ? 'merah' : 'kuning'}"><div><b>${p.status === 'batal' ? 'PO dibatalkan' : 'PO ditutup manual'}</b> oleh ${esc(p.ditutup_oleh || '-')}, ${tgl(p.ditutup_pada)}. Alasan: ${esc(p.alasan_tutup)}</div></div>` : ''}
+        <div class="kartu"><div class="kepala-kartu"><h2>Rincian</h2>${lencanaDok(p.status, p.nama_status, WARNA)}</div>${rincian}
+          <dl class="rinci"><dt>Dari pengajuan</dt><dd class="mono">${esc(p.nomor_pengajuan || '-')}</dd>
+            <dt>Dibuat / diterbitkan</dt><dd>${esc(p.dibuat_oleh || '-')}${p.dipesan_pada ? ` · diterbitkan ${tgl(p.dipesan_pada)} oleh ${esc(p.dipesan_oleh || '-')}` : ''}</dd></dl></div>
+        <div class="kartu"><h2>Barang</h2><div class="bungkus-tabel">${tabelBarang()}</div></div>
+        ${p.luar_po.length ? `<div class="kartu"><h2>Barang datang di luar PO</h2>
+          <p class="redup kecil-teks">Ikut datang lewat dokumen Barang Masuk PO ini padahal tidak dipesan. Stoknya sudah bertambah; pastikan ikut ditagih atau dikembalikan ke pemasok.</p>
+          <div class="bungkus-tabel"><table><tr><th>Kode barang</th><th class="kanan">Diterima</th><th class="kanan">Harga beli</th></tr>
+            ${p.luar_po.map((x) => `<tr><td>${kodeBerfoto(x.kode)}</td><td class="kanan">${x.diterima}</td><td class="kanan">${x.harga ? rp(x.harga) : '-'}</td></tr>`).join('')}</table></div></div>` : ''}
+        <div class="dua-kolom">
+          <div class="kartu"><h2>Barang masuk untuk PO ini</h2>${p.penerimaan.length ? `<div class="bungkus-tabel"><table>
+            <tr><th>Nomor</th><th>Tanggal</th><th>Status</th></tr>
+            ${p.penerimaan.map((t) => `<tr><td class="mono">${esc(t.nomor || '(draf)')}</td><td>${tgl(t.tanggal, false)}</td><td>${t.status === 'selesai' ? 'Sudah diposting' : 'Draf'}</td></tr>`).join('')}
+          </table></div>` : '<p class="redup">Belum ada barang yang datang.</p>'}</div>
+          <div class="kartu"><h2>Tagihan untuk PO ini</h2>${p.tagihan.length ? `<div class="bungkus-tabel"><table>
+            <tr><th>Nomor</th><th>Tanggal</th><th class="kanan">Nilai</th><th class="kanan">Dibayar</th></tr>
+            ${p.tagihan.map((t) => `<tr><td class="mono">${esc(t.nomor)}</td><td>${tgl(t.tanggal, false)}</td><td class="kanan">${rp(t.jumlah)}</td><td class="kanan">${rp(t.dibayar)}</td></tr>`).join('')}
+          </table></div>` : '<p class="redup">Belum ada tagihan.</p>'}
+            <p class="redup kecil-teks" style="margin:10px 0 0">Nilai barang yang sudah datang: <b>${rp(p.nilai_diterima)}</b> · sudah ditagih: <b>${rp(p.nilai_ditagih)}</b></p></div>
+        </div>
+        <p class="galat" id="galat-po" hidden></p>
+        <div class="baris">
+          <button class="tombol" id="kembali-po">Kembali ke daftar</button>
+          <button class="tombol" id="cetak-po">Cetak PO</button>
+          ${p.status !== 'draf' ? `<button class="tombol" data-pdf="semua">PDF ringkasan</button>
+          <button class="tombol" data-pdf="sisa">PDF sisa</button>
+          <button class="tombol" data-pdf="selisih">PDF sisa & selisih</button>` : ''}
+          ${berjalan && boleh('barang-masuk') ? '<button class="tombol utama" id="terima-po">Catat barang datang</button>' : ''}
+          ${p.status !== 'batal' && p.status !== 'draf' && boleh('tagihan-pemasok') ? '<button class="tombol" id="tagih-po">Catat tagihan</button>' : ''}
+          ${berjalan ? '<button class="tombol" id="tutup-po" style="margin-left:auto">Tutup PO (sisa tidak dikirim)</button>' : ''}
+          ${p.status === 'dipesan' && admin ? '<button class="tombol merah" id="batal-po">Batalkan PO</button>' : ''}
+        </div>`;
+      const galat = document.getElementById('galat-po');
+      document.getElementById('kembali-po').onclick = tampilDaftar;
+      document.getElementById('cetak-po').onclick = () => cetakDokumenMilik(p.perusahaan_id, `Purchase Order ${p.nomor || ''}`,
+        `${rincian}${tabelBarang(true)}
+        <div class="ttd"><div>Dipesan oleh</div><div>Disetujui oleh</div><div>Pemasok</div></div>`);
+      for (const t of isi.querySelectorAll('[data-pdf]')) t.onclick = () => cetakPenerimaanPo(p, t.dataset.pdf);
+      const terima = document.getElementById('terima-po');
+      if (terima) terima.onclick = () => { location.hash = `#/barang-masuk?po=${p.id}`; };
+      const tagih = document.getElementById('tagih-po');
+      if (tagih) tagih.onclick = () => { location.hash = `#/tagihan-pemasok?po=${p.id}`; };
+      pasangAksi('tutup-po', galat, async () => {
+        const alasan = prompt('Tutup PO ini walau barangnya belum datang semua?\nSisa pesanan dianggap tidak jadi dikirim.\n\nTulis alasannya:');
+        if (!alasan) return;
+        await api(`/po/${p.id}/tutup`, { data: { alasan } });
+        await tampilSatu(p.id);
+      });
+      pasangAksi('batal-po', galat, async () => {
+        const alasan = prompt('Batalkan PO ini? Tulis alasannya:');
+        if (!alasan) return;
+        await api(`/po/${p.id}/batal`, { data: { alasan } });
+        await tampilSatu(p.id);
+      });
+    };
+
+    const idAju = parseInt(param.get('pengajuan'), 10);
+    if (idAju) {
+      history.replaceState(null, '', '#/purchase-order'); // supaya muat ulang tidak membuat PO kedua
+      const aju = await api(`/pengajuan/${idAju}`);
+      if (aju.status === 'disetujui') return tampilForm(null, aju);
+    }
+    await tampilDaftar();
+  },
+};

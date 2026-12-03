@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dans Group ERP</title>
+  <!-- Huruf dari Google Fonts; kalau tidak ada internet, otomatis memakai huruf bawaan komputer. -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sora:wght@500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+  <!-- Tema terakhir diingat di browser supaya layar tidak berkedip ke tema lain saat dibuka; nilai resminya dari server. -->
+  <script src="js/tema-awal.js"></script>
+  <link rel="stylesheet" href="gaya.css">
+  <link rel="stylesheet" href="masuk.css">
+  <link rel="stylesheet" href="tema-kosmik.css">
+</head>
+<body>
+  <!-- Layar masuk / buat admin pertama -->
+  <section id="layar-masuk" hidden>
+    <!-- Bentuk sepatu yang dipakai berulang di ban berjalan -->
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <symbol id="s-sneaker" viewBox="0 0 132 84"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" d="M8 58c0-9 6-13 16-13l14-22c4-6 11-6 15 0l9 13c12 8 34 8 50 14 9 4 12 9 12 15v3H8v-10Zm0 10h116v6c0 3-2 5-5 5H13c-3 0-5-2-5-5v-6Zm34-37 12 9m-18 0 12 9m-18 1 12 8"/></symbol>
+      <symbol id="s-hak" viewBox="0 0 132 84"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" d="M10 70 46 22c6-8 16-8 20 0l8 18c10 6 32 10 44 20 4 4 5 8 5 12H86l-8-12H66v20H56L52 60 22 72c-6 2-10 2-12-2Zm40-44 20 22"/></symbol>
+      <symbol id="s-sandal" viewBox="0 0 132 84"><path fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" d="M8 62c20-8 50-2 76 0 20 2 34 2 40 6v6c0 3-2 5-5 5H13c-3 0-5-2-5-5V62Zm30-2c2-18 10-30 22-36m-6 38c4-16 14-26 30-30m-8 30c2-10 8-16 18-18"/></symbol>
+      <symbol id="s-roda" viewBox="0 0 120 120"><circle cx="60" cy="60" r="46" fill="none" stroke="currentColor" stroke-width="16" stroke-dasharray="13 11.1"/><circle cx="60" cy="60" r="36" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="60" cy="60" r="10" fill="none" stroke="currentColor" stroke-width="5"/><path d="M60 24v26M60 70v26M24 60h26M70 60h26" stroke="currentColor" stroke-width="5"/></symbol>
+    </svg>
+
+    <!-- Latar pabrik sepatu (hiasan saja) -->
+    <div class="pabrik" aria-hidden="true">
+      <svg class="roda roda-1"><use href="#s-roda"/></svg>
+      <svg class="roda roda-2"><use href="#s-roda"/></svg>
+      <svg class="roda roda-3"><use href="#s-roda"/></svg>
+      <svg class="jahitan" viewBox="0 0 1600 190" preserveAspectRatio="none" fill="none"><path d="M-20 150C240 20 420 180 700 90s520-90 940 30" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
+      <div class="ban"><div class="jalur">
+        <svg><use href="#s-sneaker"/></svg><svg><use href="#s-hak"/></svg><svg><use href="#s-sandal"/></svg><svg><use href="#s-sneaker"/></svg><svg><use href="#s-hak"/></svg><svg><use href="#s-sandal"/></svg><svg><use href="#s-sneaker"/></svg><svg><use href="#s-hak"/></svg><svg><use href="#s-sandal"/></svg><svg><use href="#s-sneaker"/></svg><svg><use href="#s-hak"/></svg><svg><use href="#s-sandal"/></svg>
+        <svg><use href="#s-sneaker"/></svg><svg><use href="#s-hak"/></svg><svg><use href="#s-sandal"/></svg><svg><use href="#s-sneaker"/></svg><svg><use href="#s-hak"/></svg><svg><use href="#s-sandal"/></svg><svg><use href="#s-sneaker"/></svg><svg><use href="#s-hak"/></svg><svg><use href="#s-sandal"/></svg><svg><use href="#s-sneaker"/></svg><svg><use href="#s-hak"/></svg><svg><use href="#s-sandal"/></svg>
+      </div></div>
+      <div class="sabuk"></div>
+      <div class="rol"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
+
+    <!-- Sambutan -->
+    <div class="sambutan">
+      <div class="merek-besar">
+        <span class="logo"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg></span>
+        <div><b data-nama-usaha>Dans Group</b><small>ERP Marketplace</small></div>
+      </div>
+      <h1>Dari pesanan masuk sampai <em>paket terkirim</em>.</h1>
+      <div class="garis-emas"></div>
+      <p class="pengantar">Satu sistem untuk pesanan, gudang, pembelian, keuangan, dan tim.</p>
+      <div class="platform">
+        <span>Kanal penjualan &amp; media</span>
+        <ul>
+          <li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14l-1 11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 8Z"/><path d="M9 8a3 3 0 0 1 6 0"/><path d="M14 12.5c-1.5-1-4-.6-4 1s4 1 4 2.600c0 1.500-2.600 1.900-4.200.9"/></svg>Shopee</li>
+          <li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3v11.500a3.500 3.500 0 1 1-3.500-3.500"/><path d="M13 3c.400 2.800 2.200 4.600 5 5"/></svg>TikTok</li>
+          <li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.500" y="3.500" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17" cy="7" r=".6" fill="currentColor"/></svg>Instagram</li>
+          <li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.500" y="5.500" width="19" height="13" rx="4"/><path d="m10 9.500 5 2.500-5 2.500v-5Z"/></svg>YouTube</li>
+          <li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M13.500 21v-8h2.500l.5-3h-3V8.500c0-1 .5-1.500 1.500-1.500H16.500V4.500c-.5-.1-1.500-.2-2.500-.2-2.200 0-3.500 1.300-3.500 3.700V10H8v3h2.500v8"/></svg>Facebook</li>
+          <li><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1.300-4.200A8 8 0 1 1 8.200 18.700L4 20Z"/><path d="M9.500 9c0 3 2.500 5.500 5.500 5.500l1-1.500-2-1-1 .8c-.9-.4-1.500-1-1.900-1.900l.8-1-1-2-1.400 1Z"/></svg>WhatsApp</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Formulir masuk -->
+    <div class="sisi-masuk">
+      <form id="form-masuk" class="kartu kartu-masuk">
+        <div class="merek-kecil">
+          <span class="logo"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg></span>
+          <b data-nama-usaha>Dans Group</b>
+        </div>
+        <h2>Selamat datang</h2>
+        <p id="info-masuk" class="redup" style="margin:0"></p>
+        <div class="garis-emas"></div>
+        <label id="baris-nama" hidden>Nama<input name="nama" autocomplete="name"></label>
+        <label>Username<input name="username" autocomplete="username" required></label>
+        <label>Kata sandi<input name="sandi" type="password" autocomplete="current-password" required></label>
+        <p id="galat-masuk" class="galat" hidden></p>
+        <button class="tombol utama" id="tombol-masuk">Masuk</button>
+        <p class="kaki-masuk">Akses hanya untuk tim <span data-nama-usaha>Dans Group</span></p>
+      </form>
+    </div>
+    <p class="dibuat-oleh dibuat-masuk">Created by <b>Muezzacorp Indonesia</b></p>
+  </section>
+
+  <!-- Aplikasi -->
+  <div id="aplikasi" hidden>
+    <aside class="samping">
+      <div class="merek">
+        <span class="logo"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg></span>
+        <div><b data-nama-usaha>Dans Group</b><small>ERP Marketplace</small></div>
+        <button type="button" class="tombol-menu" id="tombol-menu" aria-label="Buka atau tutup menu">
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+      </div>
+      <!-- Isi menu dibuat oleh js/menu.js -->
+      <nav id="menu" aria-label="Menu utama"></nav>
+      <div class="kaki-samping">
+        <div class="siapa"><span class="titik-hijau" aria-hidden="true"></span><span id="nama-pengguna"></span></div>
+        <a class="butir" href="#/sandi">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+          <span>Ganti Sandi</span>
+        </a>
+        <button type="button" class="butir keluar" id="tombol-keluar">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5M5 12h11"/></svg>
+          <span>Keluar</span>
+        </button>
+      </div>
+    </aside>
+    <div class="kanan-utama">
+      <header class="atas">
+        <form class="cari-atas" id="cari-atas" role="search">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input name="kata" aria-label="Cari resi, pesanan, atau SKU" placeholder="Cari resi, pesanan, SKU… lalu Enter" autocomplete="off">
+        </form>
+        <select id="pilih-perusahaan" class="pilih-perusahaan" aria-label="Perusahaan yang dibuka" hidden></select>
+        <div class="inisial" id="inisial" aria-hidden="true"></div>
+      </header>
+      <main id="isi"></main>
+      <footer class="dibuat-oleh">Created by <b>Muezzacorp Indonesia</b></footer>
+    </div>
+  </div>
+
+  <dialog id="dialog"><div id="isi-dialog"></div></dialog>
+
+  <script src="js/inti.js"></script>
+  <script src="js/tema.js"></script>
+  <script src="js/menu.js"></script>
+  <script src="js/foto-produk.js"></script>
+  <script src="js/hal-perusahaan.js"></script>
+  <script src="js/bagi.js"></script>
+  <script src="js/suara.js"></script>
+  <script src="js/unggah-bersama.js"></script>
+  <script src="js/kamera.js"></script>
+  <script src="js/grafik.js"></script>
+  <script src="js/hal-beranda.js"></script>
+  <script src="js/hal-unggah.js"></script>
+  <script src="js/hal-scan.js"></script>
+  <script src="js/hal-pesanan.js"></script>
+  <script src="js/hal-pencairan.js"></script>
+  <script src="js/hal-retur.js"></script>
+  <script src="js/hal-video.js"></script>
+  <script src="js/stok-form.js"></script>
+  <script src="js/hal-stok.js"></script>
+  <script src="js/hal-mutasi.js"></script>
+  <script src="js/gudang-bersama.js"></script>
+  <script src="js/terima-scan.js"></script>
+  <script src="js/hal-terima.js"></script>
+  <script src="js/hal-opname.js"></script>
+  <script src="js/hal-lokasi.js"></script>
+  <script src="js/hal-rijek.js"></script>
+  <script src="js/hal-transfer.js"></script>
+  <script src="js/pembelian-bersama.js"></script>
+  <script src="js/hal-pemasok.js"></script>
+  <script src="js/hal-pengajuan.js"></script>
+  <script src="js/po-pantau.js"></script>
+  <script src="js/hal-po.js"></script>
+  <script src="js/hal-tagihan.js"></script>
+  <script src="js/hal-retur-beli.js"></script>
+  <script src="js/hal-kas.js"></script>
+  <script src="js/hal-antar.js"></script>
+  <script src="js/keuangan-bersama.js"></script>
+  <script src="js/hal-pengeluaran.js"></script>
+  <script src="js/hal-hutang-piutang.js"></script>
+  <script src="js/hal-buku.js"></script>
+  <script src="js/hal-laporan-keuangan.js"></script>
+  <script src="js/hal-pajak.js"></script>
+  <script src="js/hal-rekon.js"></script>
+  <script src="js/pegawai-bersama.js"></script>
+  <script src="js/hal-karyawan.js"></script>
+  <script src="js/hal-hadir.js"></script>
+  <script src="js/hal-gaji.js"></script>
+  <script src="js/hal-impor.js"></script>
+  <script src="js/hal-kasir.js"></script>
+  <script src="js/hal-kasir-laporan.js"></script>
+  <script src="js/hal-keuangan.js"></script>
+  <script src="js/kelola-toko.js"></script>
+  <script src="js/hal-pengguna.js"></script>
+  <script src="js/hal-peran.js"></script>
+  <script src="js/hal-admin.js"></script>
+  <script src="js/hal-info.js"></script>
+  <script src="js/hal-lanjutan.js"></script>
+  <script src="js/hal-desty.js"></script>
+  <script src="js/hal-segera.js"></script>
+  <script src="js/mulai.js"></script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+{
+  "name": "dans-pantau-order",
+  "version": "3.1.5",
+  "private": true,
+  "description": "Pantau orderan Shopee & TikTok untuk Dans Group: upload order, scan resi, pencairan, lacak pesanan, retur.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test",
+    "contoh": "node scripts/buat-contoh.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "multer": "^2.5.0",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  }
+}
