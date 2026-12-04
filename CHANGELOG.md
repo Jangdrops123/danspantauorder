@@ -25,12 +25,10 @@ CHANGELOG asli dipegang Muezzacorp; isinya digabung ke sini setelah diterima.
 - Rute impor lama `/stok/unggah`, `/stok/bundle/unggah`, `/stok/contoh`, `/stok/bundle/contoh`, `/lokasi/unggah`
   diganti Upload Massal (`/impor/:jenis/...`, `/impor/foto/...`).
 
-## [Belum dirilis]
-
 ### Dihapus
-- 2026-12-04 — Rancangan & rencana "Master Data Gudang" (usulan 3.2.0) serta modul
-  `layanan-master-barang`, `layanan-gabung-kembaran`, `alat-gabung-kembaran` dihapus dengan sengaja.
-  Ikut terhapus: `.gitignore`.
+- 2026-12-04 — Rancangan lama "Master Data Gudang" (1 Des) serta modul `layanan-gabung-kembaran`,
+  `alat-gabung-kembaran`, dan versi lama `layanan-master-barang` dihapus dengan sengaja (modul `layanan-master-barang`
+  yang sekarang ditulis ulang dari rancangan 4 Des). Ikut terhapus: `.gitignore`.
 
 ## [3.1.5] — versi terpasang di server
 
