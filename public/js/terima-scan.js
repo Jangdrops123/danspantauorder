@@ -47,7 +47,6 @@ function pasangScanPo({ form, badan, barisHtml, poTerbuka, daftarBarang, hitung 
       ${luar.map((x) => `<tr><td>${kodeBerfoto(x.kode)} <span class="lencana s-batal">di luar PO</span></td><td class="kanan">-</td><td class="kanan"><b class="stok-angka">${x.jumlah}</b></td><td></td></tr>`).join('')}
       <tr><th>Total barang PO</th><th class="kanan">${p.items.reduce((s, i) => s + i.jumlah, 0)}</th><th class="kanan">${total}</th><th></th></tr>
     </table>`;
-    document.getElementById('daftar-luar-po').innerHTML = daftarBarang.filter((b) => !dalam.has(rapi(b.kode))).map((b) => `<option value="${esc(b.kode)}">${esc(b.nama || '')}</option>`).join('');
   };
 
   tombol.onclick = () => {
@@ -109,7 +108,11 @@ function pasangScanPo({ form, badan, barisHtml, poTerbuka, daftarBarang, hitung 
     gambar();
   };
   document.getElementById('tambah-luar-po').onclick = tambahLuar;
-  cariLuar.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); tambahLuar(); } });
+  // Pencarian keyboard: hanya barang yang TIDAK ada di PO ini yang ditawarkan.
+  pasangCariBarang(cariLuar, {
+    barang: () => { const p = po(); const dalam = new Set(p ? p.items.map((i) => rapi(i.kode)) : []); return daftarBarang.filter((b) => !dalam.has(rapi(b.kode))); },
+    pilih: (b) => { cariLuar.value = b.kode; tambahLuar(); },
+  });
 
   badan.addEventListener('input', gambar);
   badan.addEventListener('click', () => setTimeout(gambar, 0)); // baris dihapus

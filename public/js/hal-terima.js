@@ -58,7 +58,7 @@ HAL['barang-masuk'] = {
       if (dok && dok.po_id && !poTerbuka.some((p) => p.id === dok.po_id)) poTerbuka.unshift({ id: dok.po_id, nomor: dok.nomor_po, pemasok: dok.pemasok || '', items: [] });
       const harga = info.bolehHarga;
       const barisHtml = (it = {}) => `<tr>
-        <td><input name="kode" list="daftar-kode" value="${esc(it.kode || '')}" placeholder="Kode barang" maxlength="80" aria-label="Kode barang"></td>
+        <td><input name="kode" value="${esc(it.kode || '')}" placeholder="Kode barang" maxlength="80" aria-label="Kode barang"></td>
         <td style="width:120px"><input name="jumlah" type="number" min="1" value="${esc(it.jumlah || '')}" aria-label="Jumlah"></td>
         ${harga ? `<td style="width:160px"><input name="harga" type="number" min="1" value="${esc(it.harga || '')}" placeholder="kosong = tetap" aria-label="Harga beli per pcs"></td>` : ''}
         <td style="width:44px"><button type="button" class="tombol kecil" data-buang title="Hapus baris" aria-label="Hapus baris">×</button></td></tr>`;
@@ -84,10 +84,9 @@ HAL['barang-masuk'] = {
               <div id="pesan-scan-po" style="margin-top:10px"></div>
               <div class="bungkus-tabel" id="tabel-scan-po"></div>
               <div class="baris" style="margin-top:12px;align-items:flex-end">
-                <label style="flex:1">Barang di luar PO <span class="redup kecil-teks">(ikut datang padahal tidak dipesan)</span><input id="cari-luar-po" list="daftar-luar-po" maxlength="80" placeholder="Cari kode atau scan barcodenya…" autocomplete="off"></label>
+                <label style="flex:1">Barang di luar PO <span class="redup kecil-teks">(ikut datang padahal tidak dipesan)</span><input id="cari-luar-po" maxlength="80" placeholder="Cari SKU / Kode Item / barcode, lalu Enter" autocomplete="off"></label>
                 <button type="button" class="tombol" id="tambah-luar-po">+ Tambah di luar PO</button>
               </div>
-              <datalist id="daftar-luar-po"></datalist>
             </div>
           </div>
           <div class="kartu">
@@ -95,11 +94,12 @@ HAL['barang-masuk'] = {
               <div><button type="button" class="tombol kecil" id="tambah-baris">+ Baris</button>
                 <button type="button" class="tombol kecil" id="isi-file">Isi dari file</button><input type="file" id="file-terima" accept=".xlsx,.xls,.csv" hidden></div></div>
             <p class="redup kecil-teks">Kode yang belum ada di daftar stok otomatis menjadi barang baru.${harga ? ' HPP barang dihitung ulang sebagai rata-rata stok lama dan barang yang baru datang; pesanan yang sudah dikirim tetap memakai HPP lama.' : ''}</p>
+            <div class="kasir-cari" style="margin-bottom:10px"><input id="cari-terima" placeholder="Cari barang: SKU / Kode Item / barcode, lalu Enter" aria-label="Cari barang"></div>
+            <p class="redup kecil-teks" style="margin:-4px 0 8px">Enter untuk mencari, ↑/↓ lalu Enter untuk memilih. Tab ke Jumlah${harga ? ' dan Harga' : ''}, Enter kembali ke pencarian.</p>
             <div class="bungkus-tabel"><table>
               <thead><tr><th>Kode barang</th><th>Jumlah (pcs)</th>${harga ? '<th>Harga beli / pcs (Rp)</th>' : ''}<th></th></tr></thead>
               <tbody id="baris-terima">${(dok ? dok.items : [{}, {}, {}]).map(barisHtml).join('')}</tbody>
             </table></div>
-            <datalist id="daftar-kode">${daftarBarang.map((b) => `<option value="${esc(b.kode)}">`).join('')}</datalist>
             <p id="jumlah-terima" class="redup" style="margin:10px 0 0"></p>
           </div>
           <p class="galat" id="galat-terima" hidden></p>
@@ -140,6 +140,18 @@ HAL['barang-masuk'] = {
       }
       badan.addEventListener('click', (e) => { if (e.target.closest('[data-buang]')) { e.target.closest('tr').remove(); hitung(); } });
       scanPo = pasangScanPo({ form: f0, badan, barisHtml, poTerbuka, daftarBarang, hitung });
+      pasangCariKeTabel(document.getElementById('cari-terima'), badan, {
+        barang: () => daftarBarang,
+        kodeBaris: (tr) => tr.querySelector('[name=kode]').value,
+        tambahBaris: (b) => {
+          // Baris kosong pertama dipakai dulu; kalau tidak ada, tambah baris baru.
+          let tr = [...badan.children].find((x) => !x.querySelector('[name=kode]').value.trim());
+          if (!tr) { badan.insertAdjacentHTML('beforeend', barisHtml()); tr = badan.lastElementChild; }
+          tr.querySelector('[name=kode]').value = b.kode;
+          hitung();
+          return tr;
+        },
+      });
       document.getElementById('tambah-baris').onclick = () => { badan.insertAdjacentHTML('beforeend', barisHtml()); badan.lastElementChild.querySelector('input').focus(); };
       document.getElementById('kembali-terima').onclick = tampilDaftar;
       const fileIsi = document.getElementById('file-terima');
