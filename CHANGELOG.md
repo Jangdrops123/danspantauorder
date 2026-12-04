@@ -3,6 +3,28 @@
 Semua perubahan penting dicatat di sini, yang terbaru di atas.
 CHANGELOG asli dipegang Muezzacorp; isinya digabung ke sini setelah diterima.
 
+## [3.2.0] — Belum dipasang di server
+
+### Ditambah
+- Semua impor barang (Barang, Bundle, Lokasi rak, dan Upload Massal lain) lewat **pratinjau dulu**: tampil baris yang
+  baru, yang berubah (lama → baru, termasuk stok), dan yang salah beserta alasannya. Saat disimpan, baris yang salah
+  **dilewati**, baris lain tetap tersimpan. Sel kosong tidak menimpa isian lama.
+- Impor foto barang: kolom **Link Foto** di file barang, dan unggah **ZIP** berisi foto bernama SKU.
+- **SKU Menunggu** (khusus Admin): SKU dari pesanan atau tarik produk Desty yang belum terdaftar tidak lagi dibuat
+  otomatis. Admin memilih "Ambil dari Desty" atau "Daftarkan manual".
+- **Scan Ambil Barang ditolak** bila pesanan memuat SKU yang belum didaftarkan Admin (stok tidak berubah).
+- Halaman Stok: satu tombol **Impor / Ekspor**; klik baris untuk detail + kartu stok; ikon Edit / Duplikasi / Hapus
+  dengan keterangan; centang + aksi massal Aktifkan / Nonaktifkan / Hapus (khusus Admin); paginasi 50 baris.
+- Hapus barang = hapus lunak (hanya bila stok 0, bukan isi bundle / dus, dan tidak dibutuhkan pesanan). SKU yang
+  dihapus lalu didaftarkan lagi menghidupkan baris lamanya beserta riwayatnya.
+- Barang baru / Duplikasi: SKU, Kode Item, dan Barcode tidak boleh kembar.
+- Pengujian otomatis pertama (`npm test`, folder `test/`).
+
+### Diubah
+- Database: kolom `barang.dihapus_pada`, `barang.dihapus_oleh`, tabel `sku_tunggu` (tambahan saja).
+- Rute impor lama `/stok/unggah`, `/stok/bundle/unggah`, `/stok/contoh`, `/stok/bundle/contoh`, `/lokasi/unggah`
+  diganti Upload Massal (`/impor/:jenis/...`, `/impor/foto/...`).
+
 ## [Belum dirilis]
 
 ### Dihapus
