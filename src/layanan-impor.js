@@ -4,8 +4,8 @@
 //   1. Pengguna mengunduh file contoh (judul kolom + dua baris contoh + lembar "Petunjuk").
 //   2. File yang sudah diisi di-upload. Pertama hanya DIPERIKSA (tidak ada yang disimpan): tampil jumlah baris
 //      yang siap dan daftar baris yang salah beserta sebabnya.
-//   3. Kalau semua baris benar, pengguna menekan Simpan. SEMUA baris tersimpan, atau tidak satu pun,
-//      supaya tidak ada data setengah masuk yang membuat upload ulang menjadi dobel.
+//   3. Pengguna menekan Simpan: baris yang benar tersimpan, baris yang salah dilewati (dan ditampilkan alasannya).
+//      Upload ulang file yang sama aman karena data yang sudah ada diperbarui, bukan dibuat dobel.
 // Baris contoh (yang memuat tulisan "(contoh)") dan baris kosong dilewati.
 const XLSX = require('xlsx');
 const { bacaFile, teks, angka, tanggal: bacaTanggal, cariJudul, ambil, rapikanJudul } = require('./baca-file');
@@ -319,8 +319,8 @@ function bacaBaris(j, buffer) {
 }
 
 /**
- * Periksa (simulasi = true) atau simpan isi file. Semua baris diproses di dalam satu transaksi:
- * kalau ada satu saja yang salah, atau kalau hanya memeriksa, semuanya dibatalkan.
+ * Periksa (simulasi = true) atau simpan isi file. Tiap baris punya savepoint sendiri: baris yang salah dibatalkan
+ * dan dilewati, baris lain tetap. Kalau hanya memeriksa, seluruhnya dibatalkan di akhir.
  */
 function proses(db, kunci, buffer, { simulasi = true, lingkup = 0 } = {}, oleh = '') {
   const j = ambilJenis(kunci, { bisaSimpan: true });
@@ -329,6 +329,7 @@ function proses(db, kunci, buffer, { simulasi = true, lingkup = 0 } = {}, oleh =
   if (baris.length > BARIS_MAKS) throw new Error(`Paling banyak ${BARIS_MAKS} baris dalam satu file. File ini ${baris.length} baris; pecah menjadi beberapa file.`);
   const galat = [];
   const hitung = { baru: 0, diperbarui: 0 };
+  const rincian = [];
   db.exec('BEGIN');
   let simpan = false;
   try {
@@ -339,7 +340,10 @@ function proses(db, kunci, buffer, { simulasi = true, lingkup = 0 } = {}, oleh =
       try {
         if (kosong.length) throw new Error(`Kolom wajib kosong: ${kosong.join(', ')}.`);
         const isi = Object.fromEntries(Object.entries(b.isi).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
-        hitung[j.simpan(db, isi, oleh, lingkup)]++;
+        const h = j.simpan(db, isi, oleh, lingkup);
+        const r = typeof h === 'string' ? { status: h } : h;
+        hitung[r.status]++;
+        rincian.push({ baris: b.baris, status: r.status, ubah: r.ubah || [] });
         db.exec('RELEASE satu_baris');
       } catch (e) {
         db.exec('ROLLBACK TO satu_baris'); db.exec('RELEASE satu_baris');
@@ -347,11 +351,11 @@ function proses(db, kunci, buffer, { simulasi = true, lingkup = 0 } = {}, oleh =
         else throw e;
       }
     }
-    simpan = !simulasi && galat.length === 0;
+    simpan = !simulasi;
   } finally {
     db.exec(simpan ? 'COMMIT' : 'ROLLBACK');
   }
-  return { jenis: kunci, nama: j.nama, total: baris.length, siap: baris.length - galat.length, ...hitung, galat: galat.slice(0, 200), galatLain: Math.max(0, galat.length - 200), tersimpan: simpan };
+  return { jenis: kunci, nama: j.nama, total: baris.length, siap: baris.length - galat.length, ...hitung, dilewati: galat.length, galat: galat.slice(0, 200), galatLain: Math.max(0, galat.length - 200), rincian, tersimpan: simpan };
 }
 
 /** Baca daftar barang (kode, jumlah, harga, catatan) dari file, untuk mengisi formulir dokumen. Tidak menyimpan apa pun. */

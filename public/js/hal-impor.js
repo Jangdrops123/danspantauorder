@@ -7,7 +7,7 @@ HAL.impor = {
     let file = null;
 
     isi.innerHTML = `
-      ${kepala('Upload Massal', 'Masukkan banyak data sekaligus dari file Excel atau CSV. Unduh file contohnya, isi, lalu upload. File diperiksa dulu sebelum disimpan.')}
+      ${kepala('Upload Massal', 'Masukkan banyak data sekaligus dari file Excel atau CSV. Unduh file contohnya, isi, lalu upload. File diperiksa dulu sebelum disimpan; baris yang salah dilewati.')}
       <div id="daftar-impor"></div>
       <div id="kerja-impor"></div>`;
     const wadah = document.getElementById('kerja-impor');
@@ -53,17 +53,7 @@ HAL.impor = {
           <p class="redup kecil-teks">Urutan kolom bebas. Kolom lain di luar daftar ini diabaikan. Baris yang masih memuat tulisan "(contoh)" tidak ikut diproses.</p>
         </details></div>`;
       const kotak = document.getElementById('hasil-impor');
-      if (hasil && hasil.tersimpan) {
-        kotak.innerHTML = `<div class="peringatan hijau"><div><b>${hasil.total} baris tersimpan.</b>${hasil.diperbarui ? ` ${hasil.baru} data baru, ${hasil.diperbarui} data lama diperbarui.` : ''}</div>${pilih.menu ? `<a class="tombol kecil" href="${esc(pilih.menu)}">Lihat di menunya</a>` : ''}</div>`;
-      } else if (hasil) {
-        kotak.innerHTML = hasil.galat.length ? `<div class="peringatan merah"><div><b>${hasil.galat.length + hasil.galatLain} dari ${hasil.total} baris bermasalah, jadi belum ada yang disimpan.</b> Betulkan di file, lalu pilih filenya lagi.</div></div>
-          <div class="bungkus-tabel"><table>
-            <tr><th>Baris di file</th><th>Isi</th><th>Masalahnya</th></tr>
-            ${hasil.galat.map((g) => `<tr><td>${g.baris}</td><td class="redup">${esc(g.isi)}</td><td class="galat">${esc(g.pesan)}</td></tr>`).join('')}
-          </table></div>${hasil.galatLain ? `<p class="redup kecil-teks">${hasil.galatLain} baris bermasalah lainnya tidak ditampilkan.</p>` : ''}`
-          : `<div class="peringatan biru"><div><b>${hasil.total} baris siap disimpan</b>${hasil.diperbarui ? ` (${hasil.baru} data baru, ${hasil.diperbarui} memperbarui data yang sudah ada)` : ''}. Belum ada yang tersimpan.</div>
-            <button class="tombol utama" id="simpan-impor">3. Simpan ${hasil.total} baris</button></div>`;
-      }
+      kotak.innerHTML = tulisHasilImpor(hasil, pilih.menu);
       const masukan = document.getElementById('file-impor');
       document.getElementById('pilih-file-impor').onclick = () => { masukan.value = ''; masukan.click(); };
       masukan.onchange = async () => {
@@ -92,6 +82,33 @@ HAL.impor = {
     gambarKerja();
   },
 };
+
+/**
+ * Hasil periksa / simpan Upload Massal: ringkasan, rincian per baris (baru, diperbarui + yang berubah, salah + alasan),
+ * dan tombol #simpan-impor selama belum disimpan. Dipakai juga oleh pop-up Impor di halaman Stok.
+ */
+function tulisHasilImpor(hasil, menu = '') {
+  if (!hasil) return '';
+  const tabelGalat = hasil.galat.length ? `<div class="bungkus-tabel"><table>
+      <tr><th>Baris di file</th><th>Isi</th><th>${hasil.tersimpan ? 'Dilewati karena' : 'Masalahnya'}</th></tr>
+      ${hasil.galat.map((g) => `<tr><td>${g.baris}</td><td class="redup">${esc(g.isi)}</td><td class="galat">${esc(g.pesan)}</td></tr>`).join('')}
+    </table></div>${hasil.galatLain ? `<p class="redup kecil-teks">${hasil.galatLain} baris bermasalah lainnya tidak ditampilkan.</p>` : ''}` : '';
+  const tulisUbah = (u) => u.map((x) => `${esc(x.kolom)}: ${esc(x.lama ?? '-')} → <b>${esc(x.baru ?? '-')}</b>`).join('<br>');
+  const tabelRincian = hasil.rincian && hasil.rincian.length ? `<details ${hasil.tersimpan ? '' : 'open'}><summary class="redup">Rincian ${hasil.rincian.length} baris yang ${hasil.tersimpan ? 'tersimpan' : 'akan disimpan'}</summary>
+    <div class="bungkus-tabel" style="max-height:360px;overflow:auto"><table>
+      <tr><th>Baris</th><th>Status</th><th>Yang berubah</th></tr>
+      ${hasil.rincian.map((r) => `<tr><td>${r.baris}</td><td><span class="lencana ${r.status === 'baru' ? 's-siap' : 's-dikirim'}">${r.status === 'baru' ? 'Baru' : 'Diperbarui'}</span></td><td class="kecil-teks">${tulisUbah(r.ubah || [])}</td></tr>`).join('')}
+    </table></div></details>` : '';
+  const ringkas = `${hasil.baru} baru, ${hasil.diperbarui} diperbarui, ${hasil.dilewati} dilewati`;
+  if (hasil.tersimpan) {
+    return `<div class="peringatan hijau"><div><b>${hasil.baru + hasil.diperbarui} baris tersimpan</b> (${ringkas}).</div>${menu ? `<a class="tombol kecil" href="${esc(menu)}">Lihat di menunya</a>` : ''}</div>
+      ${tabelGalat}${tabelRincian}`;
+  }
+  const siap = hasil.baru + hasil.diperbarui;
+  return `<div class="peringatan ${hasil.dilewati ? 'kuning' : 'biru'}"><div><b>${siap} dari ${hasil.total} baris siap disimpan</b> (${ringkas}). Belum ada yang tersimpan.${hasil.dilewati ? ' Baris yang salah akan dilewati; betulkan di file kalau ingin ikut tersimpan.' : ''}</div>
+    ${siap ? `<button class="tombol utama" id="simpan-impor">Simpan ${siap} baris${hasil.dilewati ? ` (${hasil.dilewati} dilewati)` : ''}</button>` : ''}</div>
+    ${tabelGalat}${tabelRincian}`;
+}
 
 /** Tautan kecil "Upload massal" untuk dipasang di halaman menu lain. */
 function tombolImpor(jenis, label = 'Upload massal') {
