@@ -261,7 +261,7 @@ tr.bisa-klik:hover td { background: rgba(255, 255, 255, .04); }
 .foto-barang-pesanan { display: flex; gap: 6px; flex: 0 0 auto; align-self: center; }
 .barang .isi-barang { flex: 1 1 auto; min-width: 0; }
 /* Stok Barang: kolom kode memuat rincian (kategori, barcode, dus), jadi diberi lebar minimum */
-#tabel-stok td:nth-child(2) { min-width: 250px; }
+#tabel-stok td.sel-nama { min-width: 250px; overflow-wrap: anywhere; }
 /* Foto produk di Stok Barang */
 .sel-foto { width: 52px; padding-right: 0 !important; }
 .foto-kecil { width: 44px; height: 44px; object-fit: cover; border-radius: 9px; border: 1px solid var(--garis); display: block; }
@@ -351,3 +351,23 @@ dialog::backdrop { background: rgba(3, 6, 14, .7); }
   .rinci { grid-template-columns: 110px 1fr; }
   .barang .variasi { font-size: 22px; }
 }
+
+/* Stok Barang: centang, ikon aksi, klik baris, aksi massal, paginasi, detail barang */
+.tabel-stok { width: 100%; }
+.tabel-stok th { white-space: normal; vertical-align: bottom; }
+.tabel-stok .sel-aksi .tombol { margin: 2px 0; }
+.tabel-stok .sel-aksi { white-space: nowrap; width: 1%; }
+.sel-centang { width: 28px; }
+.sel-centang input { width: 18px; height: 18px; cursor: pointer; }
+.baris-klik { cursor: pointer; }
+.baris-klik:hover { background: rgba(124, 108, 255, .08); }
+.tombol.ikon { min-width: 32px; padding: 5px 8px; }
+.tombol.bahaya { border-color: rgba(255, 107, 107, .5); color: #ffb4b4; }
+.bilah-massal { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; margin-bottom: 10px; border: 1px solid rgba(124, 108, 255, .5); border-radius: 12px; background: rgba(124, 108, 255, .12); position: sticky; top: 0; z-index: 2; }
+.paginasi { display: flex; gap: 12px; align-items: center; justify-content: center; margin: 12px 0; }
+.saring button.aktif { background: rgba(124, 108, 255, .34); border-color: rgba(124, 108, 255, .6); color: #fff; }
+.detail-barang { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.detail-barang img { width: 160px; height: 160px; object-fit: cover; border-radius: 12px; }
+.detail-barang dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; flex: 1; min-width: 240px; }
+.detail-barang dt { color: var(--redup); }
+.detail-barang dd { margin: 0; overflow-wrap: anywhere; }

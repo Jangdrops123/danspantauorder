@@ -21,7 +21,7 @@ HAL.stok = {
       ${kepala('Stok Gudang', 'Stok berkurang otomatis saat resi di-scan di tab "Ambil Barang", dan bertambah lagi saat paket sisa (cancel) atau retur baik di-scan. Kedatangan banyak barang sekaligus dicatat di menu Barang Masuk.')}
       <div id="kartu-stok"></div>
       <div class="baris" style="margin-bottom:12px">
-        <input id="cari-stok" placeholder="Cari kode / nama barang…">
+        <input id="cari-stok" placeholder="Cari SKU / Kode Item / barcode…" aria-label="Cari barang">
         <select id="saring-stok" style="flex:0 0 230px">
           <option value="">Semua barang</option>
           <option value="kurang">Kurang untuk orderan masuk</option>
@@ -32,17 +32,19 @@ HAL.stok = {
         </select>
         <select id="saring-kategori" style="flex:0 0 190px" aria-label="Saring kategori"><option value="">Semua kategori</option></select>
         ${admin ? `<button class="tombol utama" id="tambah-barang">+ Barang baru</button>
-          <a class="tombol" href="/api/stok/unduh">Export Excel</a>
-          <button class="tombol" id="unggah-stok">Impor Excel</button><input type="file" id="file-stok" accept=".xlsx,.xls,.csv" hidden>
-          <a class="tombol" href="/api/stok/contoh">Contoh file impor</a>
-          <button class="tombol" id="unggah-bundle">Impor bundle</button><input type="file" id="file-bundle" accept=".xlsx,.xls,.csv" hidden>
-          <a class="tombol" href="/api/stok/bundle/contoh">Contoh file bundle</a>` : ''}
+          <button class="tombol" id="impor-ekspor">Impor / Ekspor</button>
+          <button class="tombol" id="tanda-tunggu" hidden></button>` : ''}
       </div>
       <div id="info-stok"></div>
-      <div class="kartu" id="tabel-stok"></div>`;
+      ${admin ? '<div class="bilah-massal" id="bilah-massal" hidden></div>' : ''}
+      <div class="kartu" id="tabel-stok"></div>
+      <div class="paginasi" id="paginasi-stok"></div>`;
 
     let data = { baris: [], ringkas: {} };
     const tabel = document.getElementById('tabel-stok');
+    const PER_HALAMAN = 50;
+    let halaman = 1;
+    const dipilih = new Set(); // id barang yang dicentang (aksi massal, khusus admin)
 
     const gambar = () => {
       const r = data.ringkas;
@@ -66,11 +68,16 @@ HAL.stok = {
           : saring === 'bundle' ? b.jenis === 'bundle'
             : saring === 'tanpa_modal' ? (b.aktif && !b.modal) : true))
         .filter((b) => !kategoriDipilih || b.kategori === kategoriDipilih);
-      tabel.innerHTML = baris.length ? `<div class="bungkus-tabel"><table>
-        <tr><th></th><th>Kode barang</th><th>Lokasi</th><th class="kanan">Stok</th><th class="kanan">Dibutuhkan orderan masuk</th><th class="kanan">Stok min.</th><th class="kanan">Harga jual</th>${admin ? '<th class="kanan">HPP rata-rata</th>' : ''}<th></th></tr>
-        ${baris.map((b) => `<tr ${b.aktif ? '' : 'style="opacity:.5"'}>
+      const jumlahHalaman = Math.max(1, Math.ceil(baris.length / PER_HALAMAN));
+      halaman = Math.min(Math.max(1, halaman), jumlahHalaman);
+      const tampil = baris.slice((halaman - 1) * PER_HALAMAN, halaman * PER_HALAMAN);
+      const ikon = (aksi, label, simbol, b, kelas = '') => `<button type="button" class="tombol kecil ikon ${kelas}" data-${aksi}="${b.id}" title="${label}" aria-label="${label} ${esc(b.kode)}">${simbol}</button>`;
+      tabel.innerHTML = tampil.length ? `<div class="bungkus-tabel"><table class="tabel-stok">
+        <tr>${admin ? `<th class="sel-centang"><input type="checkbox" id="centang-halaman" aria-label="Pilih semua di halaman ini" ${tampil.every((b) => dipilih.has(b.id)) ? 'checked' : ''}></th>` : ''}<th class="sel-foto"></th><th>Nama Barang (SKU)</th><th>Lokasi</th><th class="kanan">Stok</th><th class="kanan">Dibutuhkan orderan masuk</th><th class="kanan">Stok min.</th><th class="kanan">Harga jual</th>${admin ? '<th class="kanan">HPP rata-rata</th>' : ''}<th></th></tr>
+        ${tampil.map((b) => `<tr class="baris-klik" data-detail="${b.id}" ${b.aktif ? '' : 'style="opacity:.5"'}>
+          ${admin ? `<td class="sel-centang"><input type="checkbox" data-pilih="${b.id}" aria-label="Pilih ${esc(b.kode)}" ${dipilih.has(b.id) ? 'checked' : ''}></td>` : ''}
           <td class="sel-foto">${fotoKecil(b)}</td>
-          <td><b>${esc(b.kode)}</b>${semuaPerusahaanDibuka() && b.perusahaan ? ` <span class="lencana s-siap">${esc(b.perusahaan)}</span>` : ''}${b.nama && b.nama !== b.kode ? `<br><span class="redup kecil-teks">${esc(b.nama)}</span>` : ''}${b.aktif ? '' : ' <span class="lencana s-batal">Nonaktif</span>'}${b.jenis === 'bundle' ? ' <span class="lencana s-dikirim">Bundle</span>' : ''}
+          <td class="sel-nama"><b>${esc(b.kode)}</b>${semuaPerusahaanDibuka() && b.perusahaan ? ` <span class="lencana s-siap">${esc(b.perusahaan)}</span>` : ''}${b.nama && b.nama !== b.kode ? `<br><span class="redup kecil-teks">${esc(b.nama)}</span>` : ''}${b.aktif ? '' : ' <span class="lencana s-batal">Nonaktif</span>'}${b.jenis === 'bundle' ? ' <span class="lencana s-dikirim">Bundle</span>' : ''}
             <br><span class="redup kecil-teks">${[b.kategori, b.satuan, b.barcode ? `barcode ${b.barcode}` : '', b.kemasan ? `dus: ${b.kemasan}` : '', b.jenis === 'bundle' ? `isi: ${tulisIsiBundle(b.isi)}` : ''].filter(Boolean).map(esc).join(' · ')}</span></td>
           <td class="mono">${esc(b.lokasi || '-')}${b.lokasi_lain ? `<br><span class="redup kecil-teks">+ ${esc(b.lokasi_lain)}</span>` : ''}</td>
           <td class="kanan"><b class="stok-angka ${b.stok < 0 ? 'galat' : ''}">${b.stok}</b>${b.jenis === 'bundle' ? '<br><span class="redup kecil-teks">bisa dibuat</span>' : ''}${b.menipis ? '<br><span class="lencana s-dikirim">menipis</span>' : ''}</td>
@@ -78,13 +85,100 @@ HAL.stok = {
           <td class="kanan">${b.stok_min || '-'}</td>
           <td class="kanan">${b.harga_jual ? rp(b.harga_jual) : '-'}</td>
           ${admin ? `<td class="kanan">${b.modal ? rp(b.modal) : '<span class="galat">belum diisi</span>'}${b.harga_beli_terakhir && b.harga_beli_terakhir !== b.modal ? `<br><span class="redup kecil-teks">beli terakhir ${rp(b.harga_beli_terakhir)}</span>` : ''}</td>` : ''}
-          <td class="kanan" style="white-space:nowrap">
-            ${b.jenis === 'bundle' ? '' : `<button class="tombol kecil utama" data-masuk="${b.id}">+ Masuk</button><button class="tombol kecil" data-keluar="${b.id}">− Keluar</button>`}
-            <button class="tombol kecil" data-riwayat="${b.id}">Riwayat</button>
-            ${admin ? `<button class="tombol kecil" data-ubah="${b.id}">Ubah</button>` : ''}
+          <td class="kanan sel-aksi">
+            ${b.jenis === 'bundle' ? '' : `<div><button class="tombol kecil utama" data-masuk="${b.id}">+ Masuk</button> <button class="tombol kecil" data-keluar="${b.id}">− Keluar</button></div>`}
+            ${admin ? `<div>${ikon('ubah', 'Edit', '✎', b)} ${ikon('duplikasi', 'Duplikasi', '⧉', b)} ${ikon('hapus', 'Hapus', '🗑', b, 'bahaya')}</div>` : ''}
           </td>
         </tr>`).join('')}
-      </table></div>` : '<p class="redup">Tidak ada barang yang cocok. Barang muncul otomatis dari SKU di file orderan, atau tambahkan lewat "+ Barang baru" atau "Impor Excel".</p>';
+      </table></div>` : '<p class="redup">Tidak ada barang yang cocok. Barang baru ditambahkan lewat "+ Barang baru", "Impor / Ekspor", atau dari daftar SKU Menunggu.</p>';
+      document.getElementById('paginasi-stok').innerHTML = jumlahHalaman > 1 ? `<button class="tombol kecil" data-halaman="${halaman - 1}" ${halaman === 1 ? 'disabled' : ''}>‹ Sebelumnya</button>
+        <span>Halaman ${halaman} dari ${jumlahHalaman} · ${baris.length} barang</span>
+        <button class="tombol kecil" data-halaman="${halaman + 1}" ${halaman === jumlahHalaman ? 'disabled' : ''}>Berikutnya ›</button>` : (baris.length ? `<span class="redup">${baris.length} barang</span>` : '');
+      if (admin) {
+        const t = document.getElementById('tanda-tunggu');
+        t.hidden = !r.menunggu;
+        t.textContent = `${r.menunggu} SKU menunggu`;
+        gambarMassal();
+      }
+    };
+
+    const gambarMassal = () => {
+      const bilah = document.getElementById('bilah-massal');
+      bilah.hidden = !dipilih.size;
+      bilah.innerHTML = `<b>${dipilih.size} dipilih</b>
+        <button class="tombol kecil" data-massal="aktifkan">Aktifkan</button>
+        <button class="tombol kecil" data-massal="nonaktifkan">Nonaktifkan</button>
+        <button class="tombol kecil bahaya" data-massal="hapus">Hapus</button>
+        <button class="tombol kecil" data-massal="batal">Batal pilih</button>`;
+    };
+    const NAMA_AKSI = { aktifkan: 'Aktifkan', nonaktifkan: 'Nonaktifkan', hapus: 'Hapus' };
+    const jalankanMassal = async (ids, aksi) => {
+      const pesan = aksi === 'hapus'
+        ? `Hapus ${ids.length} barang? Barang hilang dari daftar, riwayatnya tetap. Hanya barang dengan stok 0 yang bukan isi bundle / dus dan tidak dibutuhkan pesanan yang bisa dihapus.`
+        : `${NAMA_AKSI[aksi]} ${ids.length} barang?`;
+      if (!confirm(pesan)) return;
+      const info = document.getElementById('info-stok');
+      try {
+        const h = await api('/stok/barang/massal', { data: { ids, aksi } });
+        info.innerHTML = `<div class="peringatan hijau"><div><b>${h.jumlah} barang</b>: ${NAMA_AKSI[aksi].toLowerCase()} berhasil.</div></div>`;
+        dipilih.clear();
+        await muat();
+      } catch (err) { info.innerHTML = `<div class="peringatan merah"><div>${esc(err.message)}</div></div>`; }
+    };
+
+    /** Detail barang + kartu stok (riwayat keluar-masuk). */
+    const bukaDetail = async (b) => {
+      const m = await api(`/stok/barang/${b.id}/mutasi`);
+      const isian = [['Nama Barang (SKU)', b.kode], ['Kode Item', b.nama && b.nama !== b.kode ? b.nama : '-'], ['Barcode', b.barcode || '-'], ['Jenis', b.jenis === 'bundle' ? `Bundle: ${tulisIsiBundle(b.isi)}` : 'Satuan'],
+        ['Kategori', b.kategori || '-'], ['Satuan', b.satuan || 'pcs'], ['Lokasi', [b.lokasi, b.lokasi_lain].filter(Boolean).join(' + ') || '-'], ['Dus', b.kemasan || '-'],
+        ['Stok', `${b.stok}${b.stok_min ? ` (minimum ${b.stok_min})` : ''}`], ['Harga jual', b.harga_jual ? rp(b.harga_jual) : '-'], ...(admin ? [['HPP rata-rata', b.modal ? rp(b.modal) : 'belum diisi']] : []), ['Status', b.aktif ? 'Aktif' : 'Nonaktif']];
+      bukaDialog(`<div class="baris" style="justify-content:space-between"><h2 style="margin:0">${esc(b.kode)}</h2><button class="tombol kecil" id="batal-dialog">Tutup</button></div>
+        <div class="detail-barang">${b.foto ? `<img src="/api/stok/barang/${b.id}/foto?v=${encodeURIComponent(b.foto)}" alt="Foto ${esc(b.kode)}">` : ''}
+          <dl>${isian.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></div>
+        <h3>Kartu stok</h3>
+        ${m.length ? `<div class="bungkus-tabel" style="max-height:340px;overflow:auto"><table>
+          <tr><th>Waktu</th><th>Kejadian</th><th class="kanan">Jumlah</th>${m.some((x) => x.modal) ? '<th class="kanan">Harga beli</th>' : ''}<th>Catatan</th><th>Oleh</th></tr>
+          ${m.map((x) => `<tr><td>${tgl(x.pada)}</td><td>${esc(NAMA_MUTASI[x.jenis] || x.jenis)}</td>
+            <td class="kanan"><b class="${x.jumlah < 0 ? 'galat' : ''}">${x.jumlah > 0 ? '+' : ''}${x.jumlah}</b></td>
+            ${m.some((y) => y.modal) ? `<td class="kanan">${x.modal ? rp(x.modal) : ''}</td>` : ''}
+            <td class="mono">${esc(x.catatan || '')}</td><td>${esc(x.oleh || 'otomatis')}</td></tr>`).join('')}
+        </table></div>` : '<p class="redup">Belum ada mutasi.</p>'}`);
+      document.getElementById('batal-dialog').onclick = tutupDialog;
+    };
+
+    /**
+     * Form barang baru. `asal` = isian awal: { kode } dari SKU Menunggu, atau barang yang diduplikasi
+     * (`duplikat` = true: SKU, Kode Item, dan Barcode dikosongkan karena tidak boleh sama).
+     */
+    const formBarangBaru = (asal = {}, duplikat = false) => {
+      const awal = duplikat ? { ...asal, kode: '', nama: '', barcode: '' } : asal;
+      bukaDialog(`<form id="form-barang-baru">
+        <h2>${duplikat ? `Duplikasi dari ${esc(asal.kode)}` : 'Barang baru'}</h2>
+        <label>Nama Barang (SKU) — harus sama dengan SKU di marketplace<input name="kode" required maxlength="80" value="${esc(awal.kode || '')}" placeholder="misalnya: Aulet Cream 40"></label>
+        <label>Kode Item<input name="nama" maxlength="120" value="${esc(awal.nama || '')}" placeholder="boleh dikosongkan, nanti sama dengan SKU"></label>
+        ${isianProduk(awal, data.baris, data.ringkas.kategori || [])}
+        <div class="baris" data-hanya="satuan">
+          <label>Harga beli / HPP (Rp)<input name="modal" type="number" min="0" value="${awal.modal || ''}"></label>
+          <label>Stok awal<input name="stok" type="number" min="0"></label>
+        </div>
+        <label>Stok minimum<input name="stok_min" type="number" min="0" value="${awal.stok_min || ''}"></label>
+        <p class="galat" id="galat-dialog" hidden></p>
+        <div class="baris"><button class="tombol utama">Simpan</button><button type="button" class="tombol" id="batal-dialog">Batal</button></div>
+      </form>`);
+      document.getElementById('batal-dialog').onclick = tutupDialog;
+      pasangIsianProduk(document.getElementById('form-barang-baru'));
+      document.getElementById('form-barang-baru').onsubmit = async (ev) => {
+        ev.preventDefault();
+        const f = ev.target;
+        try {
+          const rincian = kumpulkanProduk(f);
+          const satuan = rincian.jenis !== 'bundle';
+          const d = await api('/stok/barang', { data: { kode: f.kode.value, nama: f.nama.value, modal: satuan ? (f.modal.value || 0) : 0, stok_min: f.stok_min.value || 0, ...rincian } });
+          if (satuan && f.stok.value) await api(`/stok/barang/${d.id}/opname`, { data: { stok: Number(f.stok.value), catatan: 'Stok awal' } });
+          tutupDialog();
+          await muat();
+        } catch (err) { galatDialog(err); }
+      };
     };
 
     const muat = async () => {
@@ -95,12 +189,39 @@ HAL.stok = {
     const galatDialog = (e) => { const g = document.getElementById('galat-dialog'); g.textContent = e.message; g.hidden = false; };
 
     let tunda;
-    document.getElementById('cari-stok').addEventListener('input', () => { clearTimeout(tunda); tunda = setTimeout(muat, 300); });
-    document.getElementById('saring-stok').addEventListener('change', gambar);
-    document.getElementById('saring-kategori').addEventListener('change', gambar);
+    document.getElementById('cari-stok').addEventListener('input', () => { clearTimeout(tunda); tunda = setTimeout(() => { halaman = 1; muat(); }, 300); });
+    document.getElementById('saring-stok').addEventListener('change', () => { halaman = 1; gambar(); });
+    document.getElementById('saring-kategori').addEventListener('change', () => { halaman = 1; gambar(); });
+    document.getElementById('paginasi-stok').addEventListener('click', (e) => {
+      if (!e.target.dataset.halaman) return;
+      halaman = Number(e.target.dataset.halaman);
+      gambar();
+      tabel.scrollIntoView({ block: 'start' });
+    });
+    if (admin) {
+      document.getElementById('bilah-massal').addEventListener('click', (e) => {
+        const aksi = e.target.dataset.massal;
+        if (!aksi) return;
+        if (aksi === 'batal') { dipilih.clear(); gambar(); return; }
+        jalankanMassal([...dipilih], aksi);
+      });
+      tabel.addEventListener('change', (e) => {
+        const t = e.target;
+        if (t.id === 'centang-halaman') {
+          for (const c of tabel.querySelectorAll('[data-pilih]')) { c.checked = t.checked; if (t.checked) dipilih.add(Number(c.dataset.pilih)); else dipilih.delete(Number(c.dataset.pilih)); }
+        } else if (t.dataset.pilih) {
+          if (t.checked) dipilih.add(Number(t.dataset.pilih)); else dipilih.delete(Number(t.dataset.pilih));
+        } else return;
+        gambarMassal();
+      });
+    }
 
     tabel.addEventListener('click', async (e) => {
-      const t = e.target;
+      const t = e.target.closest('button') || e.target;
+      // Klik di baris (bukan di tombol, centang, atau foto) membuka detail barang + kartu stoknya.
+      if (!t.closest('button, input, a') && t.closest('[data-detail]')) { await bukaDetail(barang(t.closest('[data-detail]').dataset.detail)); return; }
+      if (t.dataset.duplikasi) { formBarangBaru(barang(t.dataset.duplikasi), true); return; }
+      if (t.dataset.hapus) { await jalankanMassal([Number(t.dataset.hapus)], 'hapus'); return; }
       if (t.dataset.masuk) {
         const b = barang(t.dataset.masuk);
         bukaDialog(`<form id="form-masuk-stok">
@@ -148,24 +269,11 @@ HAL.stok = {
             await muat();
           } catch (err) { galatDialog(err); }
         };
-      } else if (t.dataset.riwayat) {
-        const b = barang(t.dataset.riwayat);
-        const m = await api(`/stok/barang/${b.id}/mutasi`);
-        bukaDialog(`<div class="baris" style="justify-content:space-between"><h2 style="margin:0">Riwayat: ${esc(b.kode)}</h2><button class="tombol kecil" id="batal-dialog">Tutup</button></div>
-          <p class="redup">Stok sekarang: <b>${b.stok}</b></p>
-          ${m.length ? `<div class="bungkus-tabel"><table>
-            <tr><th>Waktu</th><th>Kejadian</th><th class="kanan">Jumlah</th>${m.some((x) => x.modal) ? '<th class="kanan">Harga beli</th>' : ''}<th>Catatan</th><th>Oleh</th></tr>
-            ${m.map((x) => `<tr><td>${tgl(x.pada)}</td><td>${esc(NAMA_MUTASI[x.jenis] || x.jenis)}</td>
-              <td class="kanan"><b class="${x.jumlah < 0 ? 'galat' : ''}">${x.jumlah > 0 ? '+' : ''}${x.jumlah}</b></td>
-              ${m.some((y) => y.modal) ? `<td class="kanan">${x.modal ? rp(x.modal) : ''}</td>` : ''}
-              <td class="mono">${esc(x.catatan || '')}</td><td>${esc(x.oleh || 'otomatis')}</td></tr>`).join('')}
-          </table></div>` : '<p class="redup">Belum ada mutasi.</p>'}`);
-        document.getElementById('batal-dialog').onclick = tutupDialog;
       } else if (t.dataset.ubah) {
         const b = barang(t.dataset.ubah);
         bukaDialog(`<form id="form-ubah-stok">
-          <h2>Ubah: ${esc(b.kode)}</h2>
-          <label>Nama barang<input name="nama" value="${esc(b.nama)}" maxlength="120"></label>
+          <h2>Edit: ${esc(b.kode)}</h2>
+          <label>Kode Item<input name="nama" value="${esc(b.nama)}" maxlength="120"></label>
           ${isianProduk(b, data.baris, data.ringkas.kategori || [])}
           <div class="foto-barang-atur">${b.foto ? `<img src="/api/stok/barang/${b.id}/foto?v=${encodeURIComponent(b.foto)}" alt="Foto ${esc(b.kode)}">` : '<div class="foto-kosong">Belum ada foto</div>'}
             <div><b>Foto produk</b> <span class="redup kecil-teks">(opsional)</span><br>
@@ -211,66 +319,9 @@ HAL.stok = {
     });
 
     if (admin) {
-      document.getElementById('tambah-barang').onclick = () => {
-        bukaDialog(`<form id="form-barang-baru">
-          <h2>Barang baru</h2>
-          <label>Kode barang (harus sama dengan SKU di marketplace)<input name="kode" required maxlength="80" placeholder="misalnya: Aulet Cream 40"></label>
-          <label>Nama barang<input name="nama" maxlength="120" placeholder="boleh dikosongkan, nanti sama dengan kodenya"></label>
-          ${isianProduk({}, data.baris, data.ringkas.kategori || [])}
-          <div class="baris" data-hanya="satuan">
-            <label>Harga beli / HPP (Rp)<input name="modal" type="number" min="0"></label>
-            <label>Stok awal<input name="stok" type="number" min="0"></label>
-          </div>
-          <label>Stok minimum<input name="stok_min" type="number" min="0"></label>
-          <p class="galat" id="galat-dialog" hidden></p>
-          <div class="baris"><button class="tombol utama">Simpan</button><button type="button" class="tombol" id="batal-dialog">Batal</button></div>
-        </form>`);
-        document.getElementById('batal-dialog').onclick = tutupDialog;
-        pasangIsianProduk(document.getElementById('form-barang-baru'));
-        document.getElementById('form-barang-baru').onsubmit = async (ev) => {
-          ev.preventDefault();
-          const f = ev.target;
-          try {
-            const rincian = kumpulkanProduk(f);
-            const satuan = rincian.jenis !== 'bundle';
-            const d = await api('/stok/barang', { data: { kode: f.kode.value, nama: f.nama.value, modal: satuan ? (f.modal.value || 0) : 0, stok_min: f.stok_min.value || 0, ...rincian } });
-            if (satuan && f.stok.value) await api(`/stok/barang/${d.id}/opname`, { data: { stok: Number(f.stok.value), catatan: 'Stok awal' } });
-            tutupDialog();
-            await muat();
-          } catch (err) { galatDialog(err); }
-        };
-      };
-      // Impor bundle dari file Excel khusus: SKU bundle dan barang isinya.
-      const fileBundle = document.getElementById('file-bundle');
-      document.getElementById('unggah-bundle').onclick = () => fileBundle.click();
-      fileBundle.onchange = async () => {
-        const info = document.getElementById('info-stok');
-        if (!fileBundle.files[0]) return;
-        try {
-          const d = await api('/stok/bundle/unggah', { file: fileBundle.files[0] });
-          info.innerHTML = `<div class="peringatan ${d.galat.length ? 'kuning' : 'hijau'}"><div><b>${d.bundle} bundle tersimpan</b>: ${d.baru} baru, ${d.diubah} dari SKU yang sudah ada.
-            ${d.galat.length ? `<br>Yang ditolak: ${d.galat.map(esc).join('; ')}` : ''}</div></div>`;
-        } catch (err) {
-          info.innerHTML = `<div class="peringatan merah"><div><b>File ditolak:</b> ${esc(err.message)}</div></div>`;
-        }
-        fileBundle.value = '';
-        await muat();
-      };
-      const file = document.getElementById('file-stok');
-      document.getElementById('unggah-stok').onclick = () => file.click();
-      file.onchange = async () => {
-        const info = document.getElementById('info-stok');
-        if (!file.files[0]) return;
-        try {
-          const d = await api('/stok/unggah', { file: file.files[0] });
-          info.innerHTML = `<div class="peringatan ${d.galat.length ? 'kuning' : 'hijau'}"><div><b>${d.barang} barang diproses</b>: ${d.baru} barang baru, ${d.stokDiubah} stok berubah.
-            ${d.galat.length ? `<br>Baris bermasalah: ${d.galat.map(esc).join('; ')}` : ''}</div></div>`;
-        } catch (err) {
-          info.innerHTML = `<div class="peringatan merah"><div><b>File ditolak:</b> ${esc(err.message)}</div></div>`;
-        }
-        file.value = '';
-        await muat();
-      };
+      document.getElementById('tambah-barang').onclick = () => formBarangBaru();
+      document.getElementById('impor-ekspor').onclick = () => bukaImporEkspor(muat);
+      document.getElementById('tanda-tunggu').onclick = () => bukaDaftarTunggu(muat, (sku) => formBarangBaru({ kode: sku }));
     }
     await muat();
   },
