@@ -70,3 +70,13 @@ test('daftar penerimaan', () => {
   assert.strictEqual(b.jumlah_terima, 2);
   assert.strictEqual(b.terima_terakhir, '2026-12-04');
 });
+
+test('susulan ikut perusahaan induk', () => {
+  const { db, idP } = dbUji();
+  db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Dua', '2026-12-04')").run();
+  const induk = buatPo(db, idP, [{ kode: 'A', jumlah: 10 }]);
+  const s = po.simpanDraf(db, 0, { induk_id: induk, tanggal: '2026-12-04', items: [{ kode: 'B', jumlah: 1, harga: 1000 }] }, 'uji');
+  assert.strictEqual(po.ambilKepala(db, s).perusahaan_id, idP);
+  const lain = Number(db.prepare("SELECT id FROM perusahaan WHERE nama = 'PT Dua'").get().id);
+  assert.throws(() => po.simpanDraf(db, 0, { induk_id: induk, perusahaan_id: lain, tanggal: '2026-12-04', items: [{ kode: 'B', jumlah: 1, harga: 1000 }] }, 'uji'), /perusahaan lain/);
+});

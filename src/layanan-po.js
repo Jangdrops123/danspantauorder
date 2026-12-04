@@ -152,8 +152,9 @@ function simpanDraf(db, id, isian, oleh = '') {
   const lama = parseInt(id, 10) ? ambilKepala(db, id) : null;
   const idInduk = lama ? lama.induk_id : (parseInt(isian.induk_id, 10) || null);
   if (idInduk) {
-    const induk = indukSah(db, idInduk, lama ? lama.perusahaan_id : perusahaan.untukDokumen(db, isian.perusahaan_id));
-    isian = { ...isian, pemasok_id: induk.pemasok_id, ppn_persen: induk.ppn_persen, harga_termasuk_ppn: induk.harga_termasuk_ppn };
+    // Susulan milik perusahaan induknya; perusahaan yang sedang dibuka (kalau ada) harus sama.
+    const induk = indukSah(db, idInduk, lama ? lama.perusahaan_id : (parseInt(isian.perusahaan_id, 10) || 0));
+    isian = { ...isian, pemasok_id: induk.pemasok_id, ppn_persen: induk.ppn_persen, harga_termasuk_ppn: induk.harga_termasuk_ppn, perusahaan_induk: induk.perusahaan_id };
   }
   const s = pemasok.ambil(db, isian.pemasok_id);
   if (!s.aktif) throw new Error('Pemasok itu sudah dinonaktifkan.');
@@ -167,7 +168,7 @@ function simpanDraf(db, id, isian, oleh = '') {
   return transaksi(db, () => {
     let idPo = parseInt(id, 10) || 0;
     // Draf yang dilanjutkan tetap milik perusahaan pembuatnya; PO baru milik perusahaan yang sedang dibuka.
-    const milik = idPo ? (ambilKepala(db, idPo).perusahaan_id || perusahaan.utama(db)) : perusahaan.untukDokumen(db, isian.perusahaan_id);
+    const milik = idPo ? (ambilKepala(db, idPo).perusahaan_id || perusahaan.utama(db)) : (isian.perusahaan_induk || perusahaan.untukDokumen(db, isian.perusahaan_id));
     const items = rapikanBarang(db, isian.items, { denganHarga: true, hargaWajib: true, perusahaan: milik });
     const idAju = parseInt(isian.pengajuan_id, 10) || null;
     if (idPo) {

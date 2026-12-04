@@ -67,6 +67,7 @@ HAL['barang-masuk'] = {
         <form id="form-terima">
           <div class="kartu">
             ${poTerbuka.length ? `<label>Untuk PO (opsional)<select name="po_id"><option value="">— bukan dari PO —</option>${poTerbuka.map((p) => `<option value="${p.id}" ${dok && dok.po_id === p.id ? 'selected' : ''}>${esc(p.nomor)} · ${esc(p.pemasok)}</option>`).join('')}</select></label>
+            <div id="ringkas-po"></div>
             <p class="redup kecil-teks" style="margin-top:-6px">Memilih PO mengisi pemasok, sisa barang yang belum datang, dan harga belinya. Kalau harga saat barang datang berbeda dari PO, ubah di sini; perubahannya ditampilkan dulu untuk disetujui sebelum diposting.</p>` : ''}
             <div class="baris">
               <label>Tanggal datang<input name="tanggal" type="date" required value="${esc(dok ? dok.tanggal : hariIniTeks())}"></label>
@@ -126,9 +127,26 @@ HAL['barang-masuk'] = {
       badan.addEventListener('input', hitung);
       // Memilih PO: asal barang pasti pembelian, pemasok dan sisa barang diisi dari PO.
       const f0 = document.getElementById('form-terima');
+      /** Ringkasan isi PO yang dipilih: barang, dipesan, sudah datang, sisa (akun tanpa akses PO: barang dan sisanya saja). */
+      const tampilRingkasPo = async (p) => {
+        const kotak = document.getElementById('ringkas-po');
+        if (!kotak) return;
+        if (!p) { kotak.innerHTML = ''; return; }
+        let baris = p.items.map((i) => ({ kode: i.kode, sisa: i.jumlah }));
+        let lengkap = false;
+        if (boleh('purchase-order')) {
+          try { const d = await api(`/po/${p.id}`); baris = d.items; lengkap = true; } catch (e) { /* pakai ringkasan dari PO terbuka */ }
+        }
+        if (!f0.po_id || f0.po_id.value !== String(p.id)) return; // PO sudah diganti selagi memuat
+        kotak.innerHTML = `<details open class="ringkas-po"><summary>Isi PO ${esc(p.nomor)}</summary><div class="bungkus-tabel"><table>
+          <tr><th>Barang</th>${lengkap ? '<th class="kanan">Dipesan</th><th class="kanan">Sudah datang</th>' : ''}<th class="kanan">Sisa</th></tr>
+          ${baris.map((i) => `<tr><td>${esc(i.kode)}</td>${lengkap ? `<td class="kanan">${i.jumlah}</td><td class="kanan">${i.diterima}</td>` : ''}<td class="kanan">${i.sisa || '-'}</td></tr>`).join('')}
+        </table></div></details>`;
+      };
       const pakaiPo = (isiBarang) => {
         const p = f0.po_id ? poTerbuka.find((x) => String(x.id) === f0.po_id.value) : null;
         f0.sumber.disabled = !!p;
+        tampilRingkasPo(p);
         if (!p) return;
         f0.sumber.value = 'pembelian';
         f0.pemasok.value = p.pemasok;
