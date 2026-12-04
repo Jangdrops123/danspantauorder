@@ -53,7 +53,7 @@ function tulisIsiBaru(db, idBundle, rapi) {
 
 /**
  * Simpan rincian satu barang. Kolom yang tidak dikirim (undefined) tidak diubah.
- * Dipanggil setelah stok.buatBarang / stok.ubahBarang, di dalam transaksi yang sama.
+ * Dipanggil setelah master.simpanBarang / stok.ubahBarang, di dalam transaksi yang sama.
  */
 function simpanRincian(db, id, isian = {}) {
   const b = db.prepare('SELECT * FROM barang WHERE id = ?').get(id);

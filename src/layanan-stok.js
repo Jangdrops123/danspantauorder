@@ -15,7 +15,8 @@ function pecahSku(sku) {
 /** Barang berkode ini milik satu perusahaan (dibuat kalau belum ada). Tanpa `idPerusahaan`: perusahaan pertama. */
 function pastikanBarang(db, kode, idPerusahaan) {
   const p = idPerusahaan || perusahaan.utama(db);
-  const ada = db.prepare('SELECT id FROM barang WHERE kode = ? AND perusahaan_id IS ?').get(kode, p);
+  const ada = db.prepare('SELECT id, dihapus_pada FROM barang WHERE kode = ? AND perusahaan_id IS ?').get(kode, p);
+  if (ada && ada.dihapus_pada) throw new Error(`Barang "${kode}" sudah dihapus. Daftarkan ulang lewat Stok Barang kalau masih dipakai.`);
   if (ada) return ada.id;
   const r = db.prepare('INSERT INTO barang (kode, nama, dibuat, perusahaan_id) VALUES (?, ?, ?, ?)').run(kode, kode, sekarang(), p);
   return Number(r.lastInsertRowid);
@@ -226,7 +227,7 @@ function daftarStok(db, { cari = '', denganModal = false, perusahaan: idP = 0 } 
       (SELECT l.kode FROM lokasi l WHERE l.id = b.lokasi_id) AS lokasi,
       (SELECT group_concat(kode, ', ') FROM (SELECT l2.kode FROM barang_lokasi_lain x JOIN lokasi l2 ON l2.id = x.lokasi_id WHERE x.barang_id = b.id ORDER BY l2.kode)) AS lokasi_lain,
       COALESCE((SELECT SUM(m.jumlah) FROM mutasi_stok m WHERE m.barang_id = b.id), 0) AS stok
-    FROM barang b WHERE (? = '' OR b.kode LIKE ? OR b.nama LIKE ? OR b.barcode LIKE ? OR b.kategori LIKE ?) AND (? = 0 OR b.perusahaan_id = ?)
+    FROM barang b WHERE b.dihapus_pada IS NULL AND (? = '' OR b.kode LIKE ? OR b.nama LIKE ? OR b.barcode LIKE ? OR b.kategori LIKE ?) AND (? = 0 OR b.perusahaan_id = ?)
     ORDER BY b.aktif DESC, b.kode, b.perusahaan_id`).all(kata, `%${kata}%`, `%${kata}%`, `%${kata}%`, `%${kata}%`, lingkup, lingkup);
   // Bundle tidak punya stok sendiri: yang ditampilkan adalah berapa bundle yang bisa dibuat dari stok isinya,
   // dan HPP-nya jumlah HPP isinya. Nilai stok bundle tidak dijumlahkan lagi (sudah terhitung di isinya).
@@ -276,16 +277,6 @@ const bulat = (v, nama) => {
   if (!Number.isInteger(n)) throw new Error(`${nama} harus angka bulat.`);
   return n;
 };
-
-function buatBarang(db, { kode, nama, modal = 0, stok_min = 0, perusahaan_id }) {
-  const k = pecahSku(kode)[0];
-  if (!k || k.length > 80 || String(kode).includes('+')) throw new Error('Kode barang wajib diisi (tanpa tanda +), maksimal 80 karakter.');
-  const p = parseInt(perusahaan_id, 10) || perusahaan.utama(db);
-  if (cariBarang(db, k, p)) throw new Error(`Barang "${k}" sudah ada.`);
-  const id = pastikanBarang(db, k, p);
-  ubahBarang(db, id, { nama: nama || k, modal, stok_min });
-  return id;
-}
 
 // Pesanan yang barangnya belum keluar dari gudang: masih ikut harga modal yang berlaku.
 const STATUS_BELUM_KELUAR = ['belum_bayar', 'masuk', 'batal'];
@@ -450,5 +441,5 @@ function semuaMutasi(db, { cari = '', jenis = '', dari = '', sampai = '', batas 
 module.exports = {
   semuaMutasi,
   pecahSku, pastikanBarang, cariBarang, skuBelumTerdaftar, daftarTunggu, kebutuhanOrder, sinkronStokOrder, daftarStok, ambilBarang,
-  buatBarang, ubahBarang, stokMasuk, stokKeluar, biayaKeluar, potretPesananLama, stokOpname, riwayatMutasi, catatMutasi, rataRata, uraiBarang, kemasanUntuk,
+  ubahBarang, stokMasuk, stokKeluar, biayaKeluar, potretPesananLama, stokOpname, riwayatMutasi, catatMutasi, rataRata, uraiBarang, kemasanUntuk,
 };

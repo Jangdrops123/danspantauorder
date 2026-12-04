@@ -50,11 +50,17 @@ function pasangRuteStok(r, db, khususAdmin, butuh, folderFotoBarang) {
   });
 
   // Barang baru / ubah barang: data dasar (kode, nama, HPP, stok minimum) lalu rinciannya (barcode, jenis, dus, dan lainnya).
+  // Barang baru (juga dari Duplikasi dan "Daftarkan manual"): SKU, Kode Item, dan Barcode tidak boleh kembar.
+  // SKU barang yang pernah dihapus dihidupkan lagi (riwayat stoknya tetap).
   r.post('/stok/barang', khususAdmin, (req, res) => res.json({ id: transaksi(db, () => {
-    const idBaru = stok.buatBarang(db, { ...req.body, perusahaan_id: perusahaan.kerja(db, req.lingkup) });
-    produk.simpanRincian(db, idBaru, req.body);
+    const idP = perusahaan.kerja(db, req.lingkup);
+    master.periksaUnik(db, req.body, idP);
+    const b = req.body;
+    const idBaru = master.simpanBarang(db, { kode: b.kode, nama: b.nama, modal: b.modal, min: b.stok_min }, { perusahaan: idP, oleh: req.pengguna.nama }).id;
+    produk.simpanRincian(db, idBaru, b);
     return idBaru;
   }) }));
+  r.post('/stok/barang/massal', khususAdmin, (req, res) => res.json(transaksi(db, () => master.aksiMassal(db, req.body.ids, String(req.body.aksi || ''), req.lingkup, req.pengguna.nama))));
   r.post('/stok/barang/:id', khususAdmin, (req, res) => {
     transaksi(db, () => { stok.ubahBarang(db, id(req), req.body); produk.simpanRincian(db, id(req), req.body); });
     res.json({ ok: true });

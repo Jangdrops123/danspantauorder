@@ -123,6 +123,64 @@ function simpanZipFoto(db, folder, buffer, idP, oleh = '') {
 }
 
 /**
+ * Barang baru (form / duplikasi): SKU, Kode Item (bila diisi dan beda dari SKU), dan Barcode (bila diisi)
+ * tidak boleh sama dengan barang lain di perusahaan yang sama yang belum dihapus.
+ */
+function periksaUnik(db, { kode, nama, barcode }, idP, kecualiId = 0) {
+  const p = idP || perusahaan.utama(db);
+  const cari = (kolom, nilai) => db.prepare(`SELECT kode FROM barang WHERE ${kolom} = ? COLLATE NOCASE AND perusahaan_id IS ? AND id <> ? AND dihapus_pada IS NULL`).get(nilai, p, kecualiId);
+  const k = rapikanSku(kode);
+  const n = teks(nama);
+  const bc = teks(barcode);
+  let x;
+  if (k && (x = cari('kode', k))) throw new Error(`SKU "${k}" sudah dipakai barang lain.`);
+  if (n && n.toLowerCase() !== k.toLowerCase() && (x = cari('nama', n))) throw new Error(`Kode Item "${n}" sudah dipakai ${x.kode}.`);
+  if (bc && (x = cari('barcode', bc))) throw new Error(`Barcode "${bc}" sudah dipakai ${x.kode}.`);
+}
+
+const AKSI = { aktifkan: 'Aktifkan barang', nonaktifkan: 'Nonaktifkan barang', hapus: 'Hapus barang' };
+
+/** Alasan satu barang tidak boleh dihapus, atau '' kalau boleh. */
+function alasanTidakBolehHapus(db, b) {
+  if (b.stok !== 0) return `stoknya masih ${b.stok} (nolkan dulu lewat Stok Opname)`;
+  if (db.prepare('SELECT 1 AS x FROM bundle_isi WHERE barang_id = ? LIMIT 1').get(b.id)) return 'menjadi isi bundle lain';
+  if (db.prepare('SELECT 1 AS x FROM barang WHERE kemasan_id = ? AND dihapus_pada IS NULL LIMIT 1').get(b.id)) return 'dipakai sebagai dus barang lain';
+  for (const o of db.prepare("SELECT id FROM orders WHERE status = 'masuk'").all()) {
+    if (stok.kebutuhanOrder(db, o.id).has(b.id)) return 'dibutuhkan pesanan yang belum diambil';
+  }
+  return '';
+}
+
+/**
+ * Aksi massal Admin: aktifkan / nonaktifkan / hapus (lunak). Semua id harus barang milik perusahaan `idP`
+ * (idP = 0: perusahaan mana saja) yang belum dihapus; satu saja yang tidak sah membatalkan seluruh aksi.
+ */
+function aksiMassal(db, ids, aksi, idP, oleh = '') {
+  if (!Object.hasOwn(AKSI, aksi)) throw new Error('Aksi tidak dikenal.');
+  const daftar = [...new Set((Array.isArray(ids) ? ids : []).map((i) => parseInt(i, 10)))];
+  if (!daftar.length || daftar.length > 5000) throw new Error('Pilih barangnya dulu.');
+  const lingkup = parseInt(idP, 10) || 0;
+  const barang = daftar.map((id) => {
+    const b = db.prepare('SELECT id, kode, perusahaan_id, dihapus_pada FROM barang WHERE id = ?').get(id || 0);
+    if (!b || b.dihapus_pada || (lingkup && b.perusahaan_id !== lingkup)) throw new Error('Ada barang yang tidak ditemukan atau bukan milik perusahaan yang sedang dibuka. Muat ulang halaman.');
+    return stok.ambilBarang(db, b.id);
+  });
+  if (aksi === 'hapus') {
+    const ditolak = barang.map((b) => [b.kode, alasanTidakBolehHapus(db, b)]).filter(([, a]) => a);
+    if (ditolak.length) throw new Error(`Tidak ada yang dihapus. ${ditolak.slice(0, 10).map(([k, a]) => `${k}: ${a}`).join('; ')}${ditolak.length > 10 ? `; dan ${ditolak.length - 10} lainnya` : ''}.`);
+  }
+  const kini = require('./waktu').sekarang();
+  const ubah = {
+    aktifkan: db.prepare('UPDATE barang SET aktif = 1 WHERE id = ?'),
+    nonaktifkan: db.prepare('UPDATE barang SET aktif = 0 WHERE id = ?'),
+    hapus: db.prepare('UPDATE barang SET aktif = 0, dihapus_pada = ?, dihapus_oleh = ? WHERE id = ?'),
+  }[aksi];
+  for (const b of barang) { if (aksi === 'hapus') ubah.run(kini, oleh, b.id); else ubah.run(b.id); }
+  riwayat.catat(db, oleh, AKSI[aksi], `${barang.length} barang: ${barang.slice(0, 20).map((b) => b.kode).join(', ')}${barang.length > 20 ? ', …' : ''}`);
+  return { jumlah: barang.length };
+}
+
+/**
  * Daftarkan SKU dari daftar tunggu memakai data Desty yang tersimpan. Bundle ikut mendaftarkan isinya yang belum ada.
  * Tiap SKU berdiri sendiri: yang gagal dilaporkan, yang lain tetap. Foto dikembalikan sebagai susulan untuk diunduh rutenya.
  * @returns {{ dibuat: string[], ditolak: {sku: string, alasan: string}[], foto: {id: number, baris: number, susulan: {foto: string}}[] }}
@@ -176,4 +234,4 @@ async function unduhFotoSusulan(db, folder, rincian, ambilFoto = fetch) {
   return gagal;
 }
 
-module.exports = { ambilDariDesty, unduhFotoSusulan, periksaZipFoto, simpanZipFoto, rapikanSku, simpanBarang, simpanRincianSilang, simpanBundle };
+module.exports = { periksaUnik, aksiMassal, ambilDariDesty, unduhFotoSusulan, periksaZipFoto, simpanZipFoto, rapikanSku, simpanBarang, simpanRincianSilang, simpanBundle };
