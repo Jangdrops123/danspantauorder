@@ -71,17 +71,6 @@ function pasangRuteStok(r, db, khususAdmin, butuh, folderFotoBarang) {
     res.json(stok.stokMasukBanyak(db, { keterangan: req.body.keterangan, items }, req.pengguna.nama, perusahaan.kerja(db, req.lingkup)));
   });
   r.post('/stok/keluar', butuh('stok-keluar'), (req, res) => res.json(stok.stokKeluarBanyak(db, { alasan: req.body.alasan, biaya: req.body.biaya, items: req.body.items }, req.pengguna.nama, perusahaan.kerja(db, req.lingkup))));
-  r.post('/stok/barang/:id/masuk', butuh('stok'), (req, res) => {
-    // Harga beli hanya boleh diisi oleh yang berhak melihat modal.
-    const isian = { jumlah: req.body.jumlah, catatan: req.body.catatan, modal: bolehModal(req) ? req.body.modal : undefined };
-    const b = transaksi(db, () => stok.stokMasuk(db, id(req), isian, req.pengguna.nama));
-    res.json({ id: b.id, kode: b.kode, stok: b.stok });
-  });
-  // Barang keluar manual (di luar pesanan): alasannya wajib, tercatat di Riwayat Keluar-Masuk.
-  r.post('/stok/barang/:id/keluar', butuh('stok'), (req, res) => {
-    const b = transaksi(db, () => stok.stokKeluar(db, id(req), { jumlah: req.body.jumlah, alasan: req.body.alasan, biaya: req.body.biaya }, req.pengguna.nama));
-    res.json({ id: b.id, kode: b.kode, stok: b.stok });
-  });
   r.post('/stok/barang/:id/opname', khususAdmin, (req, res) => {
     const b = stok.stokOpname(db, id(req), req.body, req.pengguna.nama);
     res.json({ id: b.id, kode: b.kode, stok: b.stok });

@@ -27,11 +27,18 @@ CHANGELOG asli dipegang Muezzacorp; isinya digabung ke sini setelah diterima.
 - **Faktur gabungan** PO induk + susulan, **catatan per barang** dan catatan PO di semua cetakan PO, pilihan kolom
   **barcode**, dan tombol **Kirim gambar (WA)** (HP: menu bagikan; PC: gambar PNG terunduh).
 - Daftar PO: kolom Penerimaan (jumlah kiriman + tanggal terakhir). Barang Masuk: ringkasan isi PO yang dipilih.
+- Menu Gudang: **Stok Masuk** dan **Stok Keluar** untuk banyak barang sekaligus (form seperti Pengajuan, dengan
+  pencarian keyboard), menggantikan tombol "+ Masuk / − Keluar" per barang di Stok Barang.
+- Detail PO: aksi dikelompokkan (Proses, Cetak, Kirim WA, Tutup); rincian tiap barang datang (ke-1, ke-2, …).
+  Faktur gabungan menjadi satu tabel barang. Daftar PO: susulan tepat di bawah induknya.
 
 ### Diubah
 - PO **otomatis Selesai hanya bila barang datang pas**. Lebih, kurang, atau ada barang di luar PO: ditutup manual
   dengan alasan "Periode PO expired" atau "PO selesai" (+ catatan).
 - Database: kolom `po.induk_id`, `po_item.catatan` (tambahan saja).
+- Menu **Barang Masuk** pindah dari Gudang ke Pembelian (di bawah Purchase Order). Stok Barang: tombol Masuk, Keluar,
+  dan ikon Hapus per baris dihapus (hapus lewat centang + aksi massal). Pencarian barang menampilkan 5 baris.
+- Diperbaiki: catatan umum PO dan "Keperluan" Pengajuan sebelumnya selalu tersimpan kosong.
 - Database: kolom `barang.dihapus_pada`, `barang.dihapus_oleh`, tabel `sku_tunggu` (tambahan saja).
 - Rute impor lama `/stok/unggah`, `/stok/bundle/unggah`, `/stok/contoh`, `/stok/bundle/contoh`, `/lokasi/unggah`
   diganti Upload Massal (`/impor/:jenis/...`, `/impor/foto/...`).

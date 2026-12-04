@@ -18,7 +18,7 @@ HAL.stok = {
   async muat(isi) {
     const admin = SAYA.peran === 'admin';
     isi.innerHTML = `
-      ${kepala('Stok Gudang', 'Stok berkurang otomatis saat resi di-scan di tab "Ambil Barang", dan bertambah lagi saat paket sisa (cancel) atau retur baik di-scan. Kedatangan banyak barang sekaligus dicatat di menu Barang Masuk.')}
+      ${kepala('Stok Gudang', 'Stok berkurang otomatis saat resi di-scan di tab "Ambil Barang", dan bertambah lagi saat paket sisa (cancel) atau retur baik di-scan. Barang masuk / keluar di luar pesanan dicatat di Gudang > Stok Masuk / Stok Keluar; barang dari pemasok di Pembelian > Barang Masuk.')}
       <div id="kartu-stok"></div>
       <div class="baris" style="margin-bottom:12px">
         <input id="cari-stok" placeholder="Cari SKU / Kode Item / barcode…" aria-label="Cari barang">
@@ -86,8 +86,7 @@ HAL.stok = {
           <td class="kanan">${b.harga_jual ? rp(b.harga_jual) : '-'}</td>
           ${admin ? `<td class="kanan">${b.modal ? rp(b.modal) : '<span class="galat">belum diisi</span>'}${b.harga_beli_terakhir && b.harga_beli_terakhir !== b.modal ? `<br><span class="redup kecil-teks">beli terakhir ${rp(b.harga_beli_terakhir)}</span>` : ''}</td>` : ''}
           <td class="kanan sel-aksi">
-            ${b.jenis === 'bundle' ? '' : `<div><button class="tombol kecil utama" data-masuk="${b.id}">+ Masuk</button> <button class="tombol kecil" data-keluar="${b.id}">− Keluar</button></div>`}
-            ${admin ? `<div>${ikon('ubah', 'Edit', '✎', b)} ${ikon('duplikasi', 'Duplikasi', '⧉', b)} ${ikon('hapus', 'Hapus', '🗑', b, 'bahaya')}</div>` : ''}
+            ${admin ? `${ikon('ubah', 'Edit', '✎', b)} ${ikon('duplikasi', 'Duplikasi', '⧉', b)}` : ''}
           </td>
         </tr>`).join('')}
       </table></div>` : '<p class="redup">Tidak ada barang yang cocok. Barang baru ditambahkan lewat "+ Barang baru", "Impor / Ekspor", atau dari daftar SKU Menunggu.</p>';
@@ -221,55 +220,7 @@ HAL.stok = {
       // Klik di baris (bukan di tombol, centang, atau foto) membuka detail barang + kartu stoknya.
       if (!t.closest('button, input, a') && t.closest('[data-detail]')) { await bukaDetail(barang(t.closest('[data-detail]').dataset.detail)); return; }
       if (t.dataset.duplikasi) { formBarangBaru(barang(t.dataset.duplikasi), true); return; }
-      if (t.dataset.hapus) { await jalankanMassal([Number(t.dataset.hapus)], 'hapus'); return; }
-      if (t.dataset.masuk) {
-        const b = barang(t.dataset.masuk);
-        bukaDialog(`<form id="form-masuk-stok">
-          <h2>Barang masuk: ${esc(b.kode)}</h2>
-          <p class="redup">Stok sekarang: <b>${b.stok}</b></p>
-          <label>Jumlah yang masuk (pcs)<input name="jumlah" type="number" min="1" required autofocus></label>
-          ${b.modal === undefined ? '' : `<label>Harga beli per pcs (Rp)<input name="modal" type="number" min="1" placeholder="${b.modal ? `HPP sekarang ${rp(b.modal)}` : 'belum diisi'}"></label>
-          <p class="redup kecil-teks" style="margin-top:-6px">Kosongkan kalau tidak tahu harganya (HPP tidak berubah). Kalau diisi, HPP dihitung ulang sebagai rata-rata stok lama dan barang yang masuk ini; pesanan yang sudah dikirim tetap memakai HPP lama.</p>`}
-          <label>Catatan (opsional)<input name="catatan" maxlength="200" placeholder="misalnya: dari produksi 10 Nov"></label>
-          <p class="galat" id="galat-dialog" hidden></p>
-          <div class="baris"><button class="tombol utama">Simpan</button><button type="button" class="tombol" id="batal-dialog">Batal</button></div>
-        </form>`);
-        document.getElementById('batal-dialog').onclick = tutupDialog;
-        document.getElementById('form-masuk-stok').onsubmit = async (ev) => {
-          ev.preventDefault();
-          const f = ev.target;
-          try {
-            await api(`/stok/barang/${b.id}/masuk`, { data: { jumlah: Number(f.jumlah.value), catatan: f.catatan.value, modal: f.modal ? f.modal.value : '' } });
-            tutupDialog();
-            await muat();
-          } catch (err) { galatDialog(err); }
-        };
-      } else if (t.dataset.keluar) {
-        const b = barang(t.dataset.keluar);
-        bukaDialog(`<form id="form-keluar-stok">
-          <h2>Barang keluar: ${esc(b.kode)}</h2>
-          <p class="redup">Untuk barang yang keluar di luar pesanan: contoh untuk foto, dipakai sendiri, hadiah, hilang, dan sejenisnya. Stok sekarang: <b>${b.stok}</b></p>
-          <label>Jumlah yang keluar (${esc(b.satuan || 'pcs')})<input name="jumlah" type="number" min="1" max="${Math.max(1, b.stok)}" required autofocus></label>
-          <label>Alasan<input name="alasan" maxlength="200" required minlength="3" placeholder="misalnya: contoh untuk foto katalog"></label>
-          <fieldset class="pilih-biaya"><legend>Dicatat sebagai biaya?</legend>
-            <label class="centang"><input type="radio" name="biaya" value="ya" required> <span><b>Ya, jadi biaya.</b> Barangnya tidak akan kembali (contoh foto, hadiah, dipakai sendiri, hilang). Nilainya mengurangi laba.</span></label>
-            <label class="centang"><input type="radio" name="biaya" value="tidak" required> <span><b>Tidak.</b> Hanya stoknya yang berkurang (dipinjam, dititipkan, dipindah ke tempat lain).</span></label>
-          </fieldset>
-          <p class="redup kecil-teks" style="margin-top:-6px">Barang rusak atau cacat dicatat di menu Barang Rijek, bukan di sini. Selisih hitung fisik dibetulkan lewat Stok Opname.</p>
-          <p class="galat" id="galat-dialog" hidden></p>
-          <div class="baris"><button class="tombol utama">Simpan</button><button type="button" class="tombol" id="batal-dialog">Batal</button></div>
-        </form>`);
-        document.getElementById('batal-dialog').onclick = tutupDialog;
-        document.getElementById('form-keluar-stok').onsubmit = async (ev) => {
-          ev.preventDefault();
-          const f = ev.target;
-          try {
-            await api(`/stok/barang/${b.id}/keluar`, { data: { jumlah: Number(f.jumlah.value), alasan: f.alasan.value, biaya: f.biaya.value === 'ya' } });
-            tutupDialog();
-            await muat();
-          } catch (err) { galatDialog(err); }
-        };
-      } else if (t.dataset.ubah) {
+      if (t.dataset.ubah) {
         const b = barang(t.dataset.ubah);
         bukaDialog(`<form id="form-ubah-stok">
           <h2>Edit: ${esc(b.kode)}</h2>

@@ -888,7 +888,7 @@ const BAWAAN = {
 };
 
 // Menu yang boleh dibuka peran "Karyawan" saat pertama dipasang (bisa diubah di menu Hak Akses).
-const IZIN_KARYAWAN = ['beranda', 'unggah', 'scan', 'pesanan', 'pencairan', 'retur', 'video', 'stok', 'mutasi'];
+const IZIN_KARYAWAN = ['beranda', 'unggah', 'scan', 'pesanan', 'pencairan', 'retur', 'video', 'stok', 'mutasi', 'stok-masuk', 'stok-keluar'];
 
 // Tema yang tersedia. Menghapus satu tema: hapus dari daftar ini, dari public/js/tema.js, dan file CSS-nya.
 const DAFTAR_TEMA = ['aurora', 'kosmik'];
@@ -1041,6 +1041,15 @@ function bukaDb(lokasi) {
     let izin; try { izin = JSON.parse(p.izin); } catch (e) { continue; }
     if (!Array.isArray(izin) || !izin.some((k) => GANTI_IZIN[k])) continue;
     db.prepare('UPDATE peran SET izin = ? WHERE id = ?').run(JSON.stringify([...new Set(izin.map((k) => GANTI_IZIN[k] || k))]), p.id);
+  }
+  // Sekali saja: tombol Masuk/Keluar di Stok Barang pindah ke menu Stok Masuk / Stok Keluar, jadi peran yang boleh
+  // membuka Stok Barang ikut boleh membuka keduanya. Penanda di pengaturan supaya centang yang dilepas admin tidak kembali.
+  if (!db.prepare("SELECT 1 AS x FROM pengaturan WHERE kunci = 'migrasi_izin_stok_gerak'").get()) {
+    for (const p of db.prepare('SELECT id, izin FROM peran').all()) {
+      let izin; try { izin = JSON.parse(p.izin); } catch (e) { continue; }
+      if (Array.isArray(izin) && izin.includes('stok')) db.prepare('UPDATE peran SET izin = ? WHERE id = ?').run(JSON.stringify([...new Set([...izin, 'stok-masuk', 'stok-keluar'])]), p.id);
+    }
+    db.prepare("INSERT INTO pengaturan (kunci, nilai) VALUES ('migrasi_izin_stok_gerak', '1')").run();
   }
   return db;
 }

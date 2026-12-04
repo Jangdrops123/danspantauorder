@@ -31,14 +31,14 @@ const MENU = [
     ['Kasir', '#/kasir'], ['Laporan Kasir', '#/kasir-laporan'],
   ] },
   { judul: 'Gudang', ikon: 'gudang', anak: [
-    ['Stok Barang', '#/stok'], ['Riwayat Keluar-Masuk', '#/mutasi'], ['Barang Masuk', '#/barang-masuk'],
+    ['Stok Barang', '#/stok'], ['Stok Masuk', '#/stok-masuk'], ['Stok Keluar', '#/stok-keluar'], ['Riwayat Keluar-Masuk', '#/mutasi'],
     ['Stok Opname', '#/opname'], ['Lokasi & Rak', '#/lokasi'],
     ['Barang Rijek', '#/rijek'], ['Transfer Stok', '#/transfer-stok'],
   ] },
-  // Pembelian (purchasing): pengajuan -> persetujuan -> PO -> barang datang (Gudang) -> tagihan (Keuangan).
+  // Pembelian (purchasing): pengajuan -> persetujuan -> PO -> barang datang -> tagihan (Keuangan).
   { judul: 'Pembelian', ikon: 'pembelian', anak: [
     ['Pemasok', '#/pemasok'], ['Pengajuan', '#/pengajuan'],
-    ['Purchase Order', '#/purchase-order'], ['Tagihan Pemasok', '#/tagihan-pemasok'],
+    ['Purchase Order', '#/purchase-order'], ['Barang Masuk', '#/barang-masuk'], ['Tagihan Pemasok', '#/tagihan-pemasok'],
     ['Retur ke Pemasok', '#/retur-pemasok'],
   ] },
   { judul: 'Keuangan', ikon: 'keuangan', anak: [
