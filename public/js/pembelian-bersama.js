@@ -14,7 +14,7 @@ function pasangIsianBarang(wadah, { items = [], harga = false, catatan = false, 
       ${it.rijek_id ? `<span class="redup kecil-teks">dari Barang Rijek ${esc(it.nomor_rijek || it.nomor || '')}</span>` : ''}</td>
     <td style="width:120px"><input name="jumlah" type="number" min="1" value="${esc(it.jumlah || '')}" aria-label="Jumlah" ${it.rijek_id ? 'readonly' : ''}></td>
     ${harga ? `<td style="width:170px"><input name="harga" type="number" min="0" value="${esc(it.harga ?? '')}" aria-label="${esc(labelHarga)}" ${it.rijek_id ? 'readonly' : ''}></td>` : ''}
-    ${catatan ? `<td><input name="catatan" maxlength="120" value="${esc(it.catatan || '')}" aria-label="Catatan"></td>` : ''}
+    ${catatan ? `<td><input name="catatan_barang" maxlength="120" value="${esc(it.catatan || '')}" aria-label="Catatan"></td>` : ''}
     <td style="width:44px"><button type="button" class="tombol kecil" data-buang title="Hapus baris" aria-label="Hapus baris">×</button></td></tr>`;
   wadah.innerHTML = `
     <div class="kasir-cari" style="margin-bottom:10px"><input data-cari-barang placeholder="Cari barang: SKU / Kode Item / barcode, lalu Enter" aria-label="Cari barang"></div>
@@ -30,7 +30,7 @@ function pasangIsianBarang(wadah, { items = [], harga = false, catatan = false, 
     kode: tr.querySelector('[name=kode]').value.trim(),
     jumlah: Number(tr.querySelector('[name=jumlah]').value),
     harga: harga ? tr.querySelector('[name=harga]').value : undefined,
-    catatan: catatan ? tr.querySelector('[name=catatan]').value : undefined,
+    catatan: catatan ? tr.querySelector('[name=catatan_barang]').value : undefined,
     rijek_id: tr.dataset.rijek ? Number(tr.dataset.rijek) : undefined,
   })).filter((b) => b.kode);
   const hitung = () => {
