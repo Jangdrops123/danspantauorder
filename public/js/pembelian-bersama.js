@@ -9,20 +9,20 @@
  * Mengembalikan { kumpulkan(), isi(items), tambah(items) }.
  */
 function pasangIsianBarang(wadah, { items = [], harga = false, catatan = false, kode = [], labelHarga = 'Harga beli / pcs (Rp)', saranHarga = null } = {}) {
-  const idDaftar = `daftar-kode-${Math.random().toString(36).slice(2, 8)}`;
   const baris = (it = {}) => `<tr ${it.rijek_id ? `data-rijek="${esc(it.rijek_id)}"` : ''}>
-    <td><input name="kode" list="${idDaftar}" value="${esc(it.kode || '')}" placeholder="Kode barang" maxlength="80" aria-label="Kode barang" ${it.rijek_id ? 'readonly' : ''}>
+    <td><input name="kode" value="${esc(it.kode || '')}" placeholder="Kode barang" maxlength="80" aria-label="Kode barang" ${it.rijek_id ? 'readonly' : ''}>
       ${it.rijek_id ? `<span class="redup kecil-teks">dari Barang Rijek ${esc(it.nomor_rijek || it.nomor || '')}</span>` : ''}</td>
     <td style="width:120px"><input name="jumlah" type="number" min="1" value="${esc(it.jumlah || '')}" aria-label="Jumlah" ${it.rijek_id ? 'readonly' : ''}></td>
     ${harga ? `<td style="width:170px"><input name="harga" type="number" min="0" value="${esc(it.harga ?? '')}" aria-label="${esc(labelHarga)}" ${it.rijek_id ? 'readonly' : ''}></td>` : ''}
     ${catatan ? `<td><input name="catatan" maxlength="120" value="${esc(it.catatan || '')}" aria-label="Catatan"></td>` : ''}
     <td style="width:44px"><button type="button" class="tombol kecil" data-buang title="Hapus baris" aria-label="Hapus baris">×</button></td></tr>`;
   wadah.innerHTML = `
+    <div class="kasir-cari" style="margin-bottom:10px"><input data-cari-barang placeholder="Cari barang: SKU / Kode Item / barcode, lalu Enter" aria-label="Cari barang"></div>
+    <p class="redup kecil-teks" style="margin:-4px 0 8px">Enter untuk mencari, ↑/↓ lalu Enter untuk memilih. Tab ke Jumlah${harga ? ' dan Harga' : ''}, Enter kembali ke pencarian.</p>
     <div class="bungkus-tabel"><table>
       <thead><tr><th>Kode barang</th><th>Jumlah (pcs)</th>${harga ? `<th>${esc(labelHarga)}</th>` : ''}${catatan ? '<th>Catatan</th>' : ''}<th></th></tr></thead>
       <tbody></tbody>
     </table></div>
-    <datalist id="${idDaftar}">${kode.map((b) => `<option value="${esc(b.kode)}">`).join('')}</datalist>
     <div class="baris" style="margin-top:10px;align-items:center"><button type="button" class="tombol kecil" data-tambah>+ Baris</button><button type="button" class="tombol kecil" data-dari-file>Isi dari file</button><a class="redup kecil-teks" href="/api/impor/daftar-barang/contoh" download>contoh format</a><input type="file" accept=".xlsx,.xls,.csv" data-file-barang hidden><span class="redup" data-jumlah></span></div>
     ${harga && saranHarga ? '<p class="redup kecil-teks" style="margin:8px 0 0">Harga terisi otomatis dari pembelian terakhir barang itu (atau HPP-nya) dan tetap bisa diubah. Barang yang belum pernah dibeli dan HPP-nya belum diisi harganya kosong: isi sendiri. Setelah barangnya datang, pembelian berikutnya terisi otomatis.</p>' : ''}`;
   const badan = wadah.querySelector('tbody');
@@ -70,6 +70,19 @@ function pasangIsianBarang(wadah, { items = [], harga = false, catatan = false, 
       tambah(dariFile.map((b) => ({ kode: b.kode, jumlah: b.jumlah, harga: b.harga, catatan: b.catatan })));
     } catch (err) { alert(err.message); }
   };
+  pasangCariKeTabel(wadah.querySelector('[data-cari-barang]'), badan, {
+    barang: () => kode,
+    kodeBaris: (tr) => tr.querySelector('[name=kode]').value,
+    tambahBaris: (b) => {
+      // Baris kosong pertama dipakai dulu; kalau tidak ada, tambah baris baru.
+      let tr = [...badan.children].find((x) => !x.querySelector('[name=kode]').value.trim() && !x.dataset.rijek);
+      if (!tr) { badan.insertAdjacentHTML('beforeend', baris()); tr = badan.lastElementChild; }
+      tr.querySelector('[name=kode]').value = b.kode;
+      isiSaran(tr);
+      hitung();
+      return tr;
+    },
+  });
   isi(items);
   return { kumpulkan, isi, tambah };
 }

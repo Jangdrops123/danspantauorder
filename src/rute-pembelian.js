@@ -21,7 +21,7 @@ function pasangRutePembelian(r, db, khususAdmin, butuh, folderLampiran) {
   const admin = (req) => req.pengguna.peran === 'admin';
   const q = (req, k) => String(req.query[k] || '');
   const BELI = ['pemasok', 'pengajuan', 'purchase-order', 'tagihan-pemasok', 'retur-pemasok'];
-  const kodeBarang = (req) => stok.daftarStok(db, { perusahaan: req.lingkup }).baris.filter((b) => b.aktif).map((b) => ({ kode: b.kode, stok: b.stok }));
+  const kodeBarang = (req) => stok.daftarStok(db, { perusahaan: req.lingkup }).baris.filter((b) => b.aktif).map((b) => ({ kode: b.kode, nama: b.nama, barcode: b.barcode || '', stok: b.stok }));
   /** Isian dari layar ditambah perusahaan yang sedang dibuka (tidak bisa dipalsukan dari layar). */
   const denganPerusahaan = (req) => ({ ...req.body, perusahaan_id: req.lingkup > 0 ? req.lingkup : undefined });
 
