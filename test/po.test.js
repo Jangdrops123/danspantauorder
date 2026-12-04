@@ -2,25 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { dbUji } = require('./bantu');
 const po = require('../src/layanan-po');
-const terima = require('../src/layanan-terima');
-const pemasok = require('../src/layanan-pemasok');
+const { buatPo, terimaBarang } = require('./bantu-po');
 
-function idPemasok(db, nama = 'CV Uji') {
-  const ada = db.prepare('SELECT id FROM pemasok WHERE nama = ?').get(nama);
-  return ada ? ada.id : pemasok.simpan(db, 0, { nama });
-}
-/** PO terbit berisi items [{kode, jumlah, harga}]. */
-function buatPo(db, idP, items, lain = {}) {
-  const id = po.simpanDraf(db, 0, { pemasok_id: idPemasok(db), tanggal: '2026-12-04', items: items.map((i) => ({ harga: 1000, ...i })), perusahaan_id: idP, ...lain }, 'uji');
-  if (!lain.draf) po.pesan(db, id, 'uji');
-  return id;
-}
-/** Barang Masuk terposting untuk PO itu. */
-function terimaBarang(db, idPo, items) {
-  const id = terima.simpanDraf(db, 0, { po_id: idPo, tanggal: '2026-12-04', items }, 'uji', { bolehHarga: true });
-  terima.posting(db, id, 'uji');
-  return id;
-}
 const status = (db, id) => po.ambilKepala(db, id).status;
 
 test('pas selesai', () => {
@@ -66,4 +49,3 @@ test('alasan bebas ditolak', () => {
   assert.throws(() => po.tutup(db, id, { alasan: 'lain' }, 'uji'), /Pilih alasan/);
 });
 
-module.exports = { buatPo, terimaBarang, idPemasok };

@@ -53,6 +53,7 @@ function pasangRutePembelian(r, db, khususAdmin, butuh, folderLampiran) {
   r.get('/po/pantauan', butuh('purchase-order'), (req, res) => res.json(po.pantauan(db, req.lingkup)));
   r.get('/po/saran-harga', butuh('purchase-order'), (req, res) => res.json(po.saranHarga(db, req.lingkup)));
   r.get('/po/:id', butuh('purchase-order', 'tagihan-pemasok'), (req, res) => res.json(po.detail(db, id(req))));
+  r.get('/po/:id/gabungan', butuh('purchase-order', 'tagihan-pemasok'), (req, res) => res.json(po.gabungan(db, id(req))));
   r.post('/po', butuh('purchase-order'), (req, res) => res.json({ id: po.simpanDraf(db, 0, denganPerusahaan(req), oleh(req)) }));
   r.post('/po/:id', butuh('purchase-order'), (req, res) => res.json({ id: po.simpanDraf(db, id(req), denganPerusahaan(req), oleh(req)) }));
   r.post('/po/:id/pesan', butuh('purchase-order'), (req, res) => res.json({ nomor: po.pesan(db, id(req), oleh(req)) }));

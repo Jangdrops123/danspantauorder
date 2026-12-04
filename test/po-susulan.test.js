@@ -1,0 +1,72 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const { dbUji } = require('./bantu');
+const po = require('../src/layanan-po');
+const { buatPo, terimaBarang, idPemasok } = require('./bantu-po');
+
+test('susulan ikut pemasok dan ppn induk', () => {
+  const { db, idP } = dbUji();
+  const induk = buatPo(db, idP, [{ kode: 'A', jumlah: 10 }], { ppn_persen: 11 });
+  const lain = idPemasok(db, 'CV Lain');
+  const s = buatPo(db, idP, [{ kode: 'B', jumlah: 5 }], { induk_id: induk, pemasok_id: lain, ppn_persen: 0 });
+  const p = po.ambilKepala(db, s);
+  assert.strictEqual(p.induk_id, induk);
+  assert.strictEqual(p.pemasok_id, po.ambilKepala(db, induk).pemasok_id);
+  assert.strictEqual(p.ppn_persen, 11);
+});
+
+test('susulan tidak sah ditolak', () => {
+  const { db, idP } = dbUji();
+  const induk = buatPo(db, idP, [{ kode: 'A', jumlah: 10 }]);
+  const s = buatPo(db, idP, [{ kode: 'B', jumlah: 5 }], { induk_id: induk });
+  assert.throws(() => buatPo(db, idP, [{ kode: 'C', jumlah: 1 }], { induk_id: s }), /susulan tidak bisa/);
+  const draf = buatPo(db, idP, [{ kode: 'C', jumlah: 1 }], { draf: true });
+  assert.throws(() => buatPo(db, idP, [{ kode: 'C', jumlah: 1 }], { induk_id: draf }), /belum diterbitkan atau sudah dibatalkan/);
+});
+
+test('simpan ulang draf susulan', () => {
+  const { db, idP } = dbUji();
+  const induk = buatPo(db, idP, [{ kode: 'A', jumlah: 10 }]);
+  const s = buatPo(db, idP, [{ kode: 'B', jumlah: 5 }], { induk_id: induk, draf: true });
+  po.simpanDraf(db, s, { pemasok_id: idPemasok(db, 'CV Lain'), tanggal: '2026-12-05', items: [{ kode: 'B', jumlah: 6, harga: 1000 }] }, 'uji');
+  const p = po.ambilKepala(db, s);
+  assert.strictEqual(p.induk_id, induk);
+  assert.strictEqual(p.pemasok_id, po.ambilKepala(db, induk).pemasok_id);
+});
+
+test('catatan per barang', () => {
+  const { db, idP } = dbUji();
+  const id = buatPo(db, idP, [{ kode: 'A', jumlah: 10, catatan: 'warna sesuai contoh' }]);
+  assert.strictEqual(po.detail(db, id).items[0].catatan, 'warna sesuai contoh');
+});
+
+test('detail menampilkan susulan', () => {
+  const { db, idP } = dbUji();
+  const induk = buatPo(db, idP, [{ kode: 'A', jumlah: 10 }]);
+  const s = buatPo(db, idP, [{ kode: 'B', jumlah: 5 }], { induk_id: induk });
+  assert.strictEqual(po.detail(db, induk).susulan.length, 1);
+  assert.strictEqual(po.detail(db, s).induk.id, induk);
+  assert.strictEqual(po.detail(db, s).susulan.length, 0);
+});
+
+test('gabungan menjumlah', () => {
+  const { db, idP } = dbUji();
+  const induk = buatPo(db, idP, [{ kode: 'A', jumlah: 10, harga: 1000 }]);
+  const s = buatPo(db, idP, [{ kode: 'B', jumlah: 5, harga: 2000 }], { induk_id: induk });
+  for (const id of [induk, s]) {
+    const g = po.gabungan(db, id);
+    assert.deepStrictEqual(g.po.map((x) => x.id), [induk, s]);
+    assert.strictEqual(g.total.pcs, 15);
+    assert.strictEqual(g.total.nilai, 20000);
+  }
+});
+
+test('daftar penerimaan', () => {
+  const { db, idP } = dbUji();
+  const id = buatPo(db, idP, [{ kode: 'A', jumlah: 10 }]);
+  terimaBarang(db, id, [{ kode: 'A', jumlah: 3 }]);
+  terimaBarang(db, id, [{ kode: 'A', jumlah: 3 }]);
+  const b = po.daftar(db, {}).baris.find((x) => x.id === id);
+  assert.strictEqual(b.jumlah_terima, 2);
+  assert.strictEqual(b.terima_terakhir, '2026-12-04');
+});

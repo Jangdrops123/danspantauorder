@@ -929,6 +929,8 @@ function bukaDb(lokasi) {
   tambahKolom(db, 'orders', 'kas_cair', 'REAL'); // rupiah pencairan pesanan ini yang sudah masuk kas
   tambahKolom(db, 'po', 'ppn_persen', 'REAL NOT NULL DEFAULT 0'); // tarif PPN yang dipungut pemasok (0 = tanpa PPN)
   tambahKolom(db, 'po', 'harga_termasuk_ppn', 'INTEGER NOT NULL DEFAULT 0');
+  tambahKolom(db, 'po', 'induk_id', 'INTEGER'); // PO susulan: id PO induknya (kosong = PO biasa / induk)
+  tambahKolom(db, 'po_item', 'catatan', 'TEXT'); // catatan per barang, tampil di faktur
   tambahKolom(db, 'tagihan', 'ppn', 'REAL NOT NULL DEFAULT 0'); // bagian PPN di dalam nilai tagihan (PPN masukan)
   tambahKolom(db, 'tagihan', 'no_faktur_pajak', 'TEXT');
   tambahKolom(db, 'pengeluaran', 'ppn', 'REAL NOT NULL DEFAULT 0'); // bagian PPN di dalam jumlah biaya (PPN masukan)

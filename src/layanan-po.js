@@ -37,7 +37,7 @@ function ambilKepala(db, id) {
 }
 
 function barisItem(db, idPo) {
-  return db.prepare(`SELECT i.barang_id, b.kode, i.jumlah, i.harga, ${SQL_DITERIMA} AS diterima
+  return db.prepare(`SELECT i.barang_id, b.kode, b.barcode, i.jumlah, i.harga, i.catatan, ${SQL_DITERIMA} AS diterima
     FROM po_item i JOIN barang b ON b.id = i.barang_id WHERE i.po_id = ? ORDER BY i.id`).all(idPo)
     .map((i) => ({ ...i, sisa: Math.max(0, i.jumlah - i.diterima), lebih: Math.max(0, i.diterima - i.jumlah) }));
 }
@@ -105,6 +105,8 @@ function detail(db, id) {
       COALESCE((SELECT SUM(b.jumlah) FROM tagihan_bayar b WHERE b.tagihan_id = t.id), 0) AS dibayar
     FROM tagihan t WHERE t.po_id = ? AND t.batal = 0 ORDER BY t.id`).all(p.id);
   p.nilai_ditagih = p.tagihan.reduce((s, t) => s + t.jumlah, 0);
+  p.induk = p.induk_id ? db.prepare('SELECT id, nomor FROM po WHERE id = ?').get(p.induk_id) || null : null;
+  p.susulan = db.prepare('SELECT id, nomor, status FROM po WHERE induk_id = ? ORDER BY id').all(p.id).map((x) => ({ ...x, nama_status: STATUS[x.status] || x.status }));
   p.nomor_pengajuan = p.pengajuan_id ? (db.prepare('SELECT nomor FROM pengajuan WHERE id = ?').get(p.pengajuan_id) || {}).nomor : null;
   return p;
 }
@@ -120,6 +122,9 @@ function daftar(db, { status = '', cari = '', perusahaan: idP = 0 } = {}) {
     nilai.push(`%${kata}%`, `%${kata}%`, `%${kata}%`);
   }
   const baris = db.prepare(`SELECT p.id, p.nomor, p.tanggal, p.tanggal_kirim, p.status, p.dibuat_oleh, s.nama AS pemasok,
+      p.induk_id, (SELECT x.nomor FROM po x WHERE x.id = p.induk_id) AS induk_nomor,
+      (SELECT COUNT(*) FROM terima t WHERE t.po_id = p.id AND t.status = 'selesai') AS jumlah_terima,
+      (SELECT MAX(t.tanggal) FROM terima t WHERE t.po_id = p.id AND t.status = 'selesai') AS terima_terakhir,
       (SELECT COALESCE(SUM(i.jumlah), 0) FROM po_item i WHERE i.po_id = p.id) AS total_pcs,
       (SELECT COALESCE(SUM(i.jumlah * COALESCE(i.harga, 0)), 0) FROM po_item i WHERE i.po_id = p.id) AS total_nilai,
       (SELECT COALESCE(SUM(ti.jumlah), 0) FROM terima_item ti JOIN terima t ON t.id = ti.terima_id WHERE t.po_id = p.id AND t.status = 'selesai') AS total_diterima
@@ -130,7 +135,26 @@ function daftar(db, { status = '', cari = '', perusahaan: idP = 0 } = {}) {
 }
 
 /** Simpan draf baru (id kosong) atau ubah draf. `pengajuan_id` menautkan PO ke pengajuan yang disetujui. */
+/**
+ * PO induk untuk susulan, sudah diperiksa: PO biasa (bukan susulan), sudah terbit dan tidak batal, perusahaan sama.
+ * Susulan memakai pemasok dan PPN induknya.
+ */
+function indukSah(db, idInduk, milik) {
+  const induk = db.prepare('SELECT * FROM po WHERE id = ?').get(idInduk);
+  if (!induk) throw new Error('PO induk tidak ditemukan.');
+  if (induk.induk_id) throw new Error('PO susulan tidak bisa punya susulan. Buat dari PO induknya.');
+  if (!['dipesan', 'sebagian', 'selesai'].includes(induk.status)) throw new Error('PO induk belum diterbitkan atau sudah dibatalkan.');
+  if (milik && induk.perusahaan_id !== milik) throw new Error('PO induk milik perusahaan lain.');
+  return induk;
+}
+
 function simpanDraf(db, id, isian, oleh = '') {
+  const lama = parseInt(id, 10) ? ambilKepala(db, id) : null;
+  const idInduk = lama ? lama.induk_id : (parseInt(isian.induk_id, 10) || null);
+  if (idInduk) {
+    const induk = indukSah(db, idInduk, lama ? lama.perusahaan_id : perusahaan.untukDokumen(db, isian.perusahaan_id));
+    isian = { ...isian, pemasok_id: induk.pemasok_id, ppn_persen: induk.ppn_persen, harga_termasuk_ppn: induk.harga_termasuk_ppn };
+  }
   const s = pemasok.ambil(db, isian.pemasok_id);
   if (!s.aktif) throw new Error('Pemasok itu sudah dinonaktifkan.');
   const tanggal = tanggalSah(isian.tanggal);
@@ -157,12 +181,12 @@ function simpanDraf(db, id, isian, oleh = '') {
         if (!aju || aju.status !== 'disetujui') throw new Error('Pengajuan itu belum disetujui atau sudah dibuatkan PO.');
         if ((db.prepare('SELECT perusahaan_id FROM pengajuan WHERE id = ?').get(idAju) || {}).perusahaan_id !== milik) throw new Error('Pengajuan itu milik perusahaan lain.');
       }
-      idPo = Number(db.prepare(`INSERT INTO po (tanggal, pemasok_id, pengajuan_id, tanggal_kirim, termin_hari, catatan, ppn_persen, harga_termasuk_ppn, status, dibuat_oleh, dibuat, perusahaan_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draf', ?, ?, ?)`).run(tanggal, s.id, idAju, tanggalKirim, termin, teks(isian.catatan, 300), ppn, termasuk, oleh, sekarang(), milik).lastInsertRowid);
+      idPo = Number(db.prepare(`INSERT INTO po (tanggal, pemasok_id, pengajuan_id, tanggal_kirim, termin_hari, catatan, ppn_persen, harga_termasuk_ppn, status, dibuat_oleh, dibuat, perusahaan_id, induk_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draf', ?, ?, ?, ?)`).run(tanggal, s.id, idAju, tanggalKirim, termin, teks(isian.catatan, 300), ppn, termasuk, oleh, sekarang(), milik, idInduk).lastInsertRowid);
       if (idAju) db.prepare("UPDATE pengajuan SET status = 'jadi_po', po_id = ? WHERE id = ?").run(idPo, idAju);
     }
-    const tambah = db.prepare('INSERT INTO po_item (po_id, barang_id, jumlah, harga) VALUES (?, ?, ?, ?)');
-    for (const [idBarang, it] of items) tambah.run(idPo, idBarang, it.jumlah, it.harga);
+    const tambah = db.prepare('INSERT INTO po_item (po_id, barang_id, jumlah, harga, catatan) VALUES (?, ?, ?, ?, ?)');
+    for (const [idBarang, it] of items) tambah.run(idPo, idBarang, it.jumlah, it.harga, it.catatan || null);
     return idPo;
   });
 }
@@ -190,6 +214,19 @@ function segarkanStatus(db, id) {
   const status = lengkap ? 'selesai' : ada ? 'sebagian' : 'dipesan';
   if (status !== p.status) db.prepare('UPDATE po SET status = ? WHERE id = ?').run(status, p.id);
   return status;
+}
+
+/**
+ * Faktur gabungan: PO induk lalu semua susulannya yang sudah terbit (bukan draf / batal), dengan total keseluruhan.
+ * Nilai tiap PO sudah termasuk PPN-nya sendiri; totalnya jumlah per PO. `id` boleh induk atau susulan.
+ */
+function gabungan(db, id) {
+  const p = ambilKepala(db, id);
+  const idInduk = p.induk_id || p.id;
+  const ids = [idInduk, ...db.prepare("SELECT id FROM po WHERE induk_id = ? AND status NOT IN ('draf', 'batal') ORDER BY id").all(idInduk).map((x) => x.id)];
+  const daftarPo = ids.map((x) => detail(db, x));
+  const jumlah = (k) => daftarPo.reduce((s, x) => s + (x[k] || 0), 0);
+  return { po: daftarPo, total: { pcs: jumlah('total_pcs'), diterima: jumlah('total_diterima'), sisa: jumlah('total_sisa'), lebih: jumlah('total_lebih'), nilai: jumlah('total_nilai'), nilai_diterima: jumlah('nilai_diterima') } };
 }
 
 const ALASAN_TUTUP = ['Periode PO expired', 'PO selesai'];
@@ -266,4 +303,4 @@ function hargaPo(db, id) {
   }));
 }
 
-module.exports = { ALASAN_TUTUP, hitungPajak, STATUS, daftar, detail, simpanDraf, pesan, segarkanStatus, tutup, batalkan, terbuka, hargaPo, saranHarga, ambilKepala, pantauan, luarPo };
+module.exports = { gabungan, ALASAN_TUTUP, hitungPajak, STATUS, daftar, detail, simpanDraf, pesan, segarkanStatus, tutup, batalkan, terbuka, hargaPo, saranHarga, ambilKepala, pantauan, luarPo };
