@@ -31,6 +31,8 @@ CHANGELOG asli dipegang Muezzacorp; isinya digabung ke sini setelah diterima.
   pencarian keyboard), menggantikan tombol "+ Masuk / − Keluar" per barang di Stok Barang.
 - Detail PO: aksi dikelompokkan (Proses, Cetak, Kirim WA, Tutup); rincian tiap barang datang (ke-1, ke-2, …).
   Faktur gabungan menjadi satu tabel barang. Daftar PO: susulan tepat di bawah induknya.
+- **Tampilan responsif**: isi halaman memenuhi lebar layar (batas 1340 px dihapus). Di HP (≤ 700 px) setiap tabel
+  otomatis tampil sebagai kartu "label · nilai", termasuk tabel isian form dan baris total.
 
 ### Diubah
 - PO **otomatis Selesai hanya bila barang datang pas**. Lebih, kurang, atau ada barang di luar PO: ditutup manual
