@@ -45,6 +45,7 @@ const HASIL_SCAN = {
   belum_bayar: ['tolak', 'BELUM DIBAYAR', 'Pesanan ini belum dibayar pembeli. Jangan diproses dulu.', 'Belum dibayar. '],
   sudah_dikirim: ['awas', 'MENURUT MARKETPLACE SUDAH DIKIRIM', 'Di file marketplace pesanan ini sudah berstatus dikirim. Periksa lagi paketnya.', 'Sudah dikirim. '],
   lompat: ['tolak', 'BELUM LEWAT TAHAP SEBELUMNYA', 'Pesanan ini belum di-scan di tab sebelumnya. Urutannya: 1. Ambil Barang → 2. QC & Packing → 3. Siap Kirim.', 'Belum lewat tahap sebelumnya. '],
+  sku_belum_terdaftar: ['tolak', 'SKU BELUM DIDAFTARKAN ADMIN', 'Barang di pesanan ini belum terdaftar, jadi stoknya belum bisa dipotong. Minta Admin memprosesnya di Stok > SKU Menunggu, lalu scan lagi.', 'SKU belum terdaftar. '],
   belum_diproses: ['awas', 'PAKET INI BELUM PERNAH DIPROSES', 'Pesanan ini belum pernah di-scan di tab 1 sampai 3, jadi seharusnya tidak ada paketnya. Periksa lagi resinya.', 'Belum pernah diproses. '],
 };
 
@@ -145,6 +146,7 @@ HAL.scan = {
           } else {
             let ucap;
             [kelas, judul, pesan, ucap] = HASIL_SCAN[d.hasil] || HASIL_SCAN.sudah;
+            if (d.sku && d.sku.length) pesan = `SKU ${d.sku.join(', ')} belum didaftarkan Admin. Minta Admin memprosesnya di Stok > SKU Menunggu, lalu scan lagi.`;
             bunyi(kelas === 'awas' ? 'awas' : 'tolak');
             ucapkan(d.hasil === 'sudah' ? ucap + teksBarang(o.items) : ucap);
           }

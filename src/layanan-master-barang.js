@@ -122,6 +122,45 @@ function simpanZipFoto(db, folder, buffer, idP, oleh = '') {
   return { tersimpan, dilewati };
 }
 
+/**
+ * Daftarkan SKU dari daftar tunggu memakai data Desty yang tersimpan. Bundle ikut mendaftarkan isinya yang belum ada.
+ * Tiap SKU berdiri sendiri: yang gagal dilaporkan, yang lain tetap. Foto dikembalikan sebagai susulan untuk diunduh rutenya.
+ * @returns {{ dibuat: string[], ditolak: {sku: string, alasan: string}[], foto: {id: number, baris: number, susulan: {foto: string}}[] }}
+ */
+function ambilDariDesty(db, skus, idP, oleh = '') {
+  const p = idP || perusahaan.utama(db);
+  const hasil = { dibuat: [], ditolak: [], foto: [] };
+  for (const mentah of (Array.isArray(skus) ? skus : []).slice(0, 500)) {
+    const sku = rapikanSku(mentah);
+    const r = db.prepare('SELECT data FROM sku_tunggu WHERE sku = ? AND perusahaan_id IS ?').get(sku, p);
+    if (!r) { hasil.ditolak.push({ sku, alasan: 'Tidak ada data Desty, daftarkan manual.' }); continue; }
+    const d = JSON.parse(r.data);
+    db.exec('SAVEPOINT ambil_desty');
+    try {
+      const tambah = (isian) => {
+        const h = simpanBarang(db, isian, { perusahaan: p, oleh });
+        if (isian.foto && !stok.ambilBarang(db, h.id).foto) hasil.foto.push({ id: h.id, baris: hasil.foto.length + 1, susulan: { foto: isian.foto } });
+        return h;
+      };
+      if (d.bundle) {
+        if (!d.isi || !d.isi.length) throw new Error('Data isi bundle dari Desty kosong, daftarkan manual.');
+        for (const c of d.isi) if (!stok.cariBarang(db, c.kode, p)) tambah({ kode: c.kode, nama: c.nama });
+      }
+      const h = tambah({ kode: sku, nama: d.nama, harga_jual: d.harga || '', satuan: d.satuan, foto: d.foto });
+      if (d.bundle) produk.simpanRincian(db, h.id, { jenis: 'bundle', isi: d.isi.map((c) => ({ kode: c.kode, jumlah: c.jumlah })) });
+      db.prepare('DELETE FROM sku_tunggu WHERE sku = ? AND perusahaan_id IS ?').run(sku, p);
+      db.exec('RELEASE ambil_desty');
+      hasil.dibuat.push(sku);
+    } catch (e) {
+      db.exec('ROLLBACK TO ambil_desty'); db.exec('RELEASE ambil_desty');
+      hasil.foto = hasil.foto.filter((f) => db.prepare('SELECT 1 AS x FROM barang WHERE id = ?').get(f.id));
+      hasil.ditolak.push({ sku, alasan: e.message });
+    }
+  }
+  if (hasil.dibuat.length) riwayat.catat(db, oleh, 'Daftarkan SKU dari Desty', hasil.dibuat.join(', '));
+  return hasil;
+}
+
 /** Unduh foto dari kolom Link Foto untuk baris yang sudah tersimpan. Mengembalikan [{ baris, alasan }] yang gagal. */
 async function unduhFotoSusulan(db, folder, rincian, ambilFoto = fetch) {
   const { unduhFoto } = require('./layanan-desty-produk'); // dimuat di sini: layanan Desty juga memakai modul ini
@@ -137,4 +176,4 @@ async function unduhFotoSusulan(db, folder, rincian, ambilFoto = fetch) {
   return gagal;
 }
 
-module.exports = { unduhFotoSusulan, periksaZipFoto, simpanZipFoto, rapikanSku, simpanBarang, simpanRincianSilang, simpanBundle };
+module.exports = { ambilDariDesty, unduhFotoSusulan, periksaZipFoto, simpanZipFoto, rapikanSku, simpanBarang, simpanRincianSilang, simpanBundle };

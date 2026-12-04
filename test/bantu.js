@@ -1,10 +1,10 @@
-// Alat bantu uji: database kosong di memori + satu perusahaan, dan pembuat file Excel.
+// Alat bantu uji: database kosong di memori (sudah berisi "Perusahaan Utama"), dan pembuat file Excel.
 const XLSX = require('xlsx');
 const { bukaDb } = require('../src/db');
 
 function dbUji() {
   const db = bukaDb(':memory:');
-  const idP = Number(db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Uji', '2026-12-04')").run().lastInsertRowid);
+  const idP = db.prepare('SELECT MIN(id) AS id FROM perusahaan').get().id; // perusahaan utama, pemilik pesanan tanpa toko
   return { db, idP };
 }
 

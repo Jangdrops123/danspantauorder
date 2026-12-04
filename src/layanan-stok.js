@@ -41,7 +41,7 @@ function uraiBarang(db, idBarang) {
  * Pesanan yang barangnya sudah keluar memakai catatan saat keluar (kebutuhan_pesanan), bukan aturan SKU sekarang,
  * kecuali `hidup` = true.
  */
-function kebutuhanOrder(db, orderId, { buat = true, hidup = false } = {}) {
+function kebutuhanOrder(db, orderId, { hidup = false } = {}) {
   if (!hidup) {
     const potret = db.prepare('SELECT barang_id, jumlah FROM kebutuhan_pesanan WHERE order_id = ?').all(orderId);
     if (potret.length) return new Map(potret.map((r) => [r.barang_id, r.jumlah]));
@@ -50,8 +50,9 @@ function kebutuhanOrder(db, orderId, { buat = true, hidup = false } = {}) {
   const p = perusahaan.milikPesanan(db, orderId); // barangnya diambil dari stok perusahaan pemilik pesanan
   for (const it of db.prepare('SELECT sku, jumlah FROM order_items WHERE order_id = ?').all(orderId)) {
     for (const kode of pecahSku(it.sku)) {
-      const baris = buat ? { id: pastikanBarang(db, kode, p) } : cariBarang(db, kode, p);
-      if (!baris) continue;
+      // SKU yang belum didaftarkan Admin tidak dibuat otomatis (scan Ambil Barang menolak pesanan seperti ini).
+      const baris = cariBarang(db, kode, p);
+      if (!baris || baris.dihapus_pada) continue;
       for (const [idFisik, n] of uraiBarang(db, baris.id)) butuh.set(idFisik, (butuh.get(idFisik) || 0) + it.jumlah * n);
     }
   }
@@ -169,22 +170,51 @@ function sinkronStokOrder(db, o) {
   }
 }
 
-/** Buat baris barang untuk semua SKU yang pernah muncul di pesanan (supaya daftar terisi sendiri). */
-function daftarkanBarangDariOrder(db) {
-  const pertama = perusahaan.utama(db);
-  for (const r of db.prepare(`SELECT DISTINCT i.sku, COALESCE(t.perusahaan_id, ?) AS p FROM order_items i JOIN orders o ON o.id = i.order_id
-    LEFT JOIN toko t ON t.id = o.toko_id WHERE i.sku IS NOT NULL AND i.sku <> ''`).all(pertama)) {
-    for (const kode of pecahSku(r.sku)) pastikanBarang(db, kode, r.p);
+/** SKU di pesanan ini yang belum terdaftar sebagai barang (atau sudah dihapus). SKU gabungan "A+B" diperiksa per bagian. */
+function skuBelumTerdaftar(db, orderId) {
+  const p = perusahaan.milikPesanan(db, orderId);
+  const belum = new Set();
+  for (const it of db.prepare('SELECT sku FROM order_items WHERE order_id = ?').all(orderId)) {
+    for (const kode of pecahSku(it.sku)) {
+      const b = cariBarang(db, kode, p);
+      if (!b || b.dihapus_pada) belum.add(kode);
+    }
   }
+  return [...belum];
+}
+
+/**
+ * Daftar tunggu Admin: SKU yang belum terdaftar, dari pesanan yang belum diambil (status masuk) dan dari tarik produk Desty.
+ * `idP` = 0: semua perusahaan. [{ sku, perusahaan_id, sumber: pesanan|desty|keduanya, jumlah_pesanan, ada_data_desty }]
+ */
+function daftarTunggu(db, idP = 0) {
+  const lingkup = parseInt(idP, 10) || 0;
+  const peta = new Map();
+  const tambah = (sku, p, dariPesanan) => {
+    const b = cariBarang(db, sku, p);
+    if (b && !b.dihapus_pada) return;
+    const kunci = `${p}|${sku.toLowerCase()}`;
+    if (!peta.has(kunci)) peta.set(kunci, { sku, perusahaan_id: p, jumlah_pesanan: 0, pesanan: false, ada_data_desty: false });
+    const t = peta.get(kunci);
+    if (dariPesanan) { t.pesanan = true; t.jumlah_pesanan++; } else t.ada_data_desty = true;
+  };
+  const utama = perusahaan.utama(db);
+  for (const r of db.prepare(`SELECT i.sku, COALESCE(t.perusahaan_id, ?) AS p FROM order_items i JOIN orders o ON o.id = i.order_id
+    LEFT JOIN toko t ON t.id = o.toko_id WHERE o.status = 'masuk' AND i.sku IS NOT NULL AND i.sku <> ''`).all(utama)) {
+    if (lingkup && r.p !== lingkup) continue;
+    for (const kode of pecahSku(r.sku)) tambah(kode, r.p, true);
+  }
+  for (const r of db.prepare('SELECT sku, perusahaan_id AS p FROM sku_tunggu WHERE (? = 0 OR perusahaan_id = ?)').all(lingkup, lingkup)) tambah(r.sku, r.p, false);
+  return [...peta.values()].map(({ pesanan, ...t }) => ({ ...t, sumber: pesanan && t.ada_data_desty ? 'keduanya' : pesanan ? 'pesanan' : 'desty' }))
+    .sort((a, b) => b.jumlah_pesanan - a.jumlah_pesanan || a.sku.localeCompare(b.sku));
 }
 
 /** Daftar barang dan stoknya. `perusahaan` = 0 menampilkan barang semua perusahaan (tiap barisnya tetap milik satu perusahaan). */
 function daftarStok(db, { cari = '', denganModal = false, perusahaan: idP = 0 } = {}) {
-  daftarkanBarangDariOrder(db);
   // Berapa yang dibutuhkan orderan masuk yang barangnya belum diambil.
   const dibutuhkan = new Map();
   for (const o of db.prepare("SELECT id FROM orders WHERE status = 'masuk'").all()) {
-    const butuh = kebutuhanOrder(db, o.id, { buat: false });
+    const butuh = kebutuhanOrder(db, o.id);
     for (const [idBarang, n] of butuh) dibutuhkan.set(idBarang, (dibutuhkan.get(idBarang) || 0) + n);
     for (const [idDus, n] of kemasanUntuk(db, butuh)) dibutuhkan.set(idDus, (dibutuhkan.get(idDus) || 0) + n);
   }
@@ -229,6 +259,7 @@ function daftarStok(db, { cari = '', denganModal = false, perusahaan: idP = 0 } 
       nilaiStok: denganModal ? nilai : undefined,
       tanpaModal: denganModal ? aktif.filter((b) => !b.modal).length : undefined,
       kategori: [...new Set(baris.map((b) => b.kategori).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+      menunggu: daftarTunggu(db, lingkup).length,
     },
   };
 }
@@ -418,6 +449,6 @@ function semuaMutasi(db, { cari = '', jenis = '', dari = '', sampai = '', batas 
 
 module.exports = {
   semuaMutasi,
-  pecahSku, pastikanBarang, cariBarang, kebutuhanOrder, sinkronStokOrder, daftarStok, ambilBarang,
+  pecahSku, pastikanBarang, cariBarang, skuBelumTerdaftar, daftarTunggu, kebutuhanOrder, sinkronStokOrder, daftarStok, ambilBarang,
   buatBarang, ubahBarang, stokMasuk, stokKeluar, biayaKeluar, potretPesananLama, stokOpname, riwayatMutasi, catatMutasi, rataRata, uraiBarang, kemasanUntuk,
 };

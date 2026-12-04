@@ -273,6 +273,16 @@ CREATE TABLE IF NOT EXISTS kemasan_pesanan (
   PRIMARY KEY (order_id, barang_id)
 );
 
+-- SKU dari Desty yang belum didaftarkan Admin, beserta data produknya (dipakai tombol "Ambil dari Desty").
+-- SKU dari pesanan yang belum terdaftar tidak dicatat di sini: daftarnya dihitung langsung dari order_items.
+CREATE TABLE IF NOT EXISTS sku_tunggu (
+  perusahaan_id INTEGER,
+  sku TEXT NOT NULL COLLATE NOCASE,
+  data TEXT NOT NULL,
+  pada TEXT NOT NULL,
+  UNIQUE (sku, perusahaan_id)
+);
+
 CREATE TABLE IF NOT EXISTS barang_lokasi_lain (
   barang_id INTEGER NOT NULL REFERENCES barang(id),
   lokasi_id INTEGER NOT NULL REFERENCES lokasi(id),

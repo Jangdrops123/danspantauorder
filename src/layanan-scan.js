@@ -3,6 +3,7 @@ const { sqlLingkup } = require('./layanan-perusahaan');
 const { segarkanStatus } = require('./layanan-order');
 const { kelompokKurir } = require('./kurir');
 const { sekarang, hariIni } = require('./waktu');
+const { skuBelumTerdaftar } = require('./layanan-stok');
 const { sinkronRetur } = require('./layanan-rijek');
 
 const NAMA_TOKO = '(SELECT t.nama FROM toko t WHERE t.id = o.toko_id) AS toko';
@@ -80,6 +81,14 @@ function scanTahap(db, kodeMentah, tahap, oleh = '', lingkup = 0) {
       return { hasil: 'tidak_ditemukan', tahap, kode };
     }
     const hasil = periksa(order, tahap);
+    // Stok dipotong saat Ambil Barang: SKU yang belum didaftarkan Admin harus diproses dulu di Stok > SKU Menunggu.
+    if (hasil === 'ok' && tahap === 'ambil') {
+      const sku = skuBelumTerdaftar(db, order.id);
+      if (sku.length) {
+        catatLog(db, tahap, kode, 'sku_belum_terdaftar', order.id, oleh);
+        return { hasil: 'sku_belum_terdaftar', tahap, kode, sku, order };
+      }
+    }
     if (hasil === 'ok') {
       const kini = sekarang();
       db.prepare(`UPDATE orders SET ${t.kolom}_pada = ?, ${t.kolom}_oleh = ? WHERE id = ?`).run(kini, oleh, order.id);

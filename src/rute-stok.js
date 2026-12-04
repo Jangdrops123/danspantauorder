@@ -5,6 +5,7 @@ const { laporanKeuangan } = require('./layanan-keuangan');
 const fotoBarang = require('./layanan-foto-barang');
 const produk = require('./layanan-produk');
 const perusahaan = require('./layanan-perusahaan');
+const master = require('./layanan-master-barang');
 
 const unggahFoto = multer({ storage: multer.memoryStorage(), limits: { fileSize: 3 * 1024 * 1024, files: 1 } });
 
@@ -39,6 +40,14 @@ function pasangRuteStok(r, db, khususAdmin, butuh, folderFotoBarang) {
   });
   r.post('/stok/barang/:id/foto', khususAdmin, unggahFoto.single('file'), (req, res) => res.json({ foto: fotoBarang.simpanFoto(db, folderFotoBarang, id(req), req.file && req.file.buffer) }));
   r.post('/stok/barang/:id/foto/hapus', khususAdmin, (req, res) => { fotoBarang.hapusFoto(db, folderFotoBarang, id(req)); res.json({ ok: true }); });
+
+  // Daftar tunggu: SKU dari pesanan / Desty yang belum didaftarkan. Khusus admin.
+  r.get('/stok/tunggu', khususAdmin, (req, res) => res.json(stok.daftarTunggu(db, req.lingkup)));
+  r.post('/stok/tunggu/desty', khususAdmin, async (req, res) => {
+    const hasil = transaksi(db, () => master.ambilDariDesty(db, req.body.skus, perusahaan.kerja(db, req.lingkup), req.pengguna.nama));
+    const fotoGagal = await master.unduhFotoSusulan(db, folderFotoBarang, hasil.foto);
+    res.json({ dibuat: hasil.dibuat, ditolak: hasil.ditolak, fotoGagal: fotoGagal.length });
+  });
 
   // Barang baru / ubah barang: data dasar (kode, nama, HPP, stok minimum) lalu rinciannya (barcode, jenis, dus, dan lainnya).
   r.post('/stok/barang', khususAdmin, (req, res) => res.json({ id: transaksi(db, () => {

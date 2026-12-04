@@ -1,6 +1,7 @@
 // Daftar produk dari Desty (BACA SAJA). Dijalankan lewat tombol "Tarik produk", bukan tiap beberapa menit.
 // Yang diisi ke Stok Barang: nama, harga jual, satuan, foto, dan isi bundle. Aturannya:
 //   - Desty hanya MENGISI YANG KOSONG. Nama, harga jual, dan foto yang sudah diisi di aplikasi tidak ditimpa.
+//   - SKU yang belum terdaftar TIDAK dibuat: disimpan di daftar tunggu (sku_tunggu) untuk diproses Admin di Stok > SKU Menunggu.
 //   - HPP, stok, lokasi rak, dan dus tidak pernah disentuh. Stok Desty tidak diambil.
 //   - Perusahaan pemilik barang ditentukan dari toko tempat SKU itu dijual (toko harus sudah dipasangkan).
 //   - Kode bundle yang memakai tanda "+" tidak dibuat: aplikasi sudah memecahnya sendiri saat pesanan masuk.
@@ -61,11 +62,10 @@ function lengkapi(db, b, { nama, harga }) {
   return true;
 }
 
-/** Buat barang satuan baru dari satu SKU Desty. */
-function buatSatuan(db, kode, idP, { nama, harga, satuan }) {
-  const id = stok.pastikanBarang(db, kode, idP);
-  db.prepare('UPDATE barang SET nama = ?, harga_jual = ?, satuan = ? WHERE id = ?').run(nama || kode, harga, satuan || 'pcs', id);
-  return id;
+/** SKU Desty yang belum terdaftar disimpan di daftar tunggu Admin beserta datanya; barangnya tidak dibuat. */
+function simpanTunggu(db, kode, idP, data) {
+  db.prepare(`INSERT INTO sku_tunggu (perusahaan_id, sku, data, pada) VALUES (?, ?, ?, ?)
+    ON CONFLICT (sku, perusahaan_id) DO UPDATE SET data = excluded.data, pada = excluded.pada`).run(idP, kode, JSON.stringify(data), sekarang());
 }
 
 /**
@@ -88,33 +88,35 @@ function olahSku(db, p, s, peta, hasil, perluFoto) {
   const isian = { nama: namaSku(p, s), harga: hargaSah(s.salesPrice), satuan: teks(s.baseUnit, 20).toLowerCase() };
   const gambar = teks(s.image, 500);
 
+  const isi = bundle ? (Array.isArray(s.bundleChildSkuList) ? s.bundleChildSkuList : []).map((c) => ({ kode: teks(c && c.skuNumber, 200), nama: teks(c && c.productName, 200), jumlah: Math.round(Number(c && c.bundleQuantity)) || 1 })) : [];
+
   for (const idP of milik) {
     const lama = stok.cariBarang(db, kode, idP);
+    if (!lama || lama.dihapus_pada) {
+      // Barang baru tidak dibuat otomatis: Admin memprosesnya di Stok > SKU Menunggu.
+      simpanTunggu(db, kode, idP, { ...isian, foto: gambar, bundle, isi });
+      hasil.menunggu++;
+      continue;
+    }
     if (!bundle) {
-      let id;
-      if (!lama) { id = buatSatuan(db, kode, idP, isian); hasil.baru++; } else {
-        id = lama.id;
-        if (lengkapi(db, lama, isian)) hasil.dilengkapi++; else hasil.sama++;
-      }
-      if (gambar && !(lama && lama.foto)) perluFoto.push({ id, url: gambar });
+      if (lengkapi(db, lama, isian)) hasil.dilengkapi++; else hasil.sama++;
+      if (gambar && !lama.foto) perluFoto.push({ id: lama.id, url: gambar });
       continue;
     }
     // Bundle berkode biasa: isinya diambil dari Desty. Bundle yang isinya sudah diatur di aplikasi tidak diubah.
-    if (lama && lama.jenis === 'bundle' && produk.isiBundle(db, lama.id).length) {
+    if (lama.jenis === 'bundle' && produk.isiBundle(db, lama.id).length) {
       if (lengkapi(db, lama, isian)) hasil.dilengkapi++; else hasil.sama++;
       continue;
     }
-    const isi = (Array.isArray(s.bundleChildSkuList) ? s.bundleChildSkuList : []).map((c) => ({ kode: teks(c && c.skuNumber, 200), nama: teks(c && c.productName, 200), jumlah: Math.round(Number(c && c.bundleQuantity)) || 1 }));
     db.exec('SAVEPOINT bundle_desty');
     try {
       if (!isi.length) throw new Error('Desty tidak memberi isi bundle-nya.');
       for (const c of isi) {
         if (!c.kode || c.kode.includes('+') || c.kode.length > 80) throw new Error(`kode isi "${c.kode.slice(0, 40)}" tidak bisa dipakai`);
-        if (!stok.cariBarang(db, c.kode, idP)) buatSatuan(db, c.kode, idP, { nama: c.nama, harga: 0, satuan: '' });
+        if (!stok.cariBarang(db, c.kode, idP)) throw new Error(`isi "${c.kode}" belum terdaftar`);
       }
-      const id = lama ? lama.id : stok.pastikanBarang(db, kode, idP);
-      produk.simpanRincian(db, id, { jenis: 'bundle', isi: isi.map((c) => ({ kode: c.kode, jumlah: c.jumlah })) });
-      lengkapi(db, db.prepare('SELECT * FROM barang WHERE id = ?').get(id), isian);
+      produk.simpanRincian(db, lama.id, { jenis: 'bundle', isi: isi.map((c) => ({ kode: c.kode, jumlah: c.jumlah })) });
+      lengkapi(db, db.prepare('SELECT * FROM barang WHERE id = ?').get(lama.id), isian);
       db.exec('RELEASE bundle_desty');
       hasil.bundle++;
     } catch (e) {
@@ -154,7 +156,7 @@ async function tarikProduk(db, { ambil = fetch, ambilFoto = fetch, folderFoto = 
   if (berjalan) return { sibuk: true };
   berjalan = true;
   kemajuan = { tahap: 'produk', selesai: 0, dari: 0 };
-  const hasil = { mulai: sekarang(), oleh, produk: 0, sku: 0, baru: 0, dilengkapi: 0, sama: 0, bundle: 0, bundleGagal: 0, gabungan: 0, tanpaToko: 0, tanpaKode: 0,
+  const hasil = { mulai: sekarang(), oleh, produk: 0, sku: 0, baru: 0, menunggu: 0, dilengkapi: 0, sama: 0, bundle: 0, bundleGagal: 0, gabungan: 0, tanpaToko: 0, tanpaKode: 0,
     gagal: 0, produkGagal: 0, foto: 0, fotoGagal: 0, fotoDilewati: 0, catatan: [], selesai: true, pesan: '' };
   try {
     const kunci = nilaiPengaturan(db, 'desty_kunci');
@@ -231,4 +233,4 @@ function tarikDiLatar(db, opsi = {}) {
   return { mulai: true, sibuk: false };
 }
 
-module.exports = { tarikProduk, tarikDiLatar, keadaan, unduhFoto };
+module.exports = { tarikProduk, tarikDiLatar, keadaan, unduhFoto, olahSku };
