@@ -160,7 +160,7 @@ HAL['purchase-order'] = {
           <button class="tombol" id="cetak-po">Cetak PO</button>
           ${p.status !== 'draf' ? '<button class="tombol" id="wa-po">Kirim gambar (WA)</button>' : ''}
           ${p.status !== 'draf' && (p.induk || p.susulan.some((x) => !['draf', 'batal'].includes(x.status))) ? '<button class="tombol" id="gabungan-po">Faktur gabungan</button><button class="tombol" id="wa-gabungan-po">Kirim gambar gabungan (WA)</button>' : ''}
-          <label class="centang" style="flex:0 0 auto"><input type="checkbox" id="barcode-faktur"> Tampilkan barcode di faktur</label>
+
           ${p.status !== 'draf' ? `<button class="tombol" data-pdf="semua">PDF ringkasan</button>
           <button class="tombol" data-pdf="sisa">PDF sisa</button>
           <button class="tombol" data-pdf="selisih">PDF sisa & selisih</button>` : ''}
@@ -172,13 +172,12 @@ HAL['purchase-order'] = {
         </div>`;
       const galat = document.getElementById('galat-po');
       document.getElementById('kembali-po').onclick = tampilDaftar;
-      const pakaiBarcode = () => document.getElementById('barcode-faktur').checked;
-      const isiCetakPo = () => `${rincian}${tabelBarang(true, pakaiBarcode())}${p.catatan ? `<p><b>Catatan:</b> ${esc(p.catatan)}</p>` : ''}
+      const isiCetakPo = () => `${rincian}${tabelBarang(true)}${p.catatan ? `<p><b>Catatan:</b> ${esc(p.catatan)}</p>` : ''}
         <div class="ttd"><div>Dipesan oleh</div><div>Disetujui oleh</div><div>Pemasok</div></div>`;
       const namaGambar = (awal, nomor) => `${awal}-${String(nomor || 'draf').replace(/\//g, '-')}.png`;
       document.getElementById('cetak-po').onclick = () => cetakDokumenMilik(p.perusahaan_id, `Purchase Order ${p.nomor || ''}`, isiCetakPo());
       pasangAksi('wa-po', galat, () => kirimGambarDokumen(`Purchase Order ${p.nomor || ''}`, isiCetakPo(), p.perusahaan_id, namaGambar('PO', p.nomor)));
-      const gabungan = async () => { const g = await api(`/po/${p.id}/gabungan`); return { g, judul: `Faktur Gabungan ${g.po[0].nomor}`, isi: isiFakturGabungan(g, { barcode: pakaiBarcode() }) }; };
+      const gabungan = async () => { const g = await api(`/po/${p.id}/gabungan`); return { g, judul: `Faktur Gabungan ${g.po[0].nomor}`, isi: isiFakturGabungan(g) }; };
       pasangAksi('gabungan-po', galat, async () => { const x = await gabungan(); cetakDokumenMilik(p.perusahaan_id, x.judul, x.isi); });
       pasangAksi('wa-gabungan-po', galat, async () => { const x = await gabungan(); await kirimGambarDokumen(x.judul, x.isi, p.perusahaan_id, namaGambar('Faktur-gabungan', x.g.po[0].nomor)); });
       for (const t of isi.querySelectorAll('[data-pdf]')) t.onclick = () => cetakPenerimaanPo(p, t.dataset.pdf);
