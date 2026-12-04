@@ -25,7 +25,7 @@ function ambilKepala(db, id) {
 /** Barang (bukan bundle) yang stoknya ada di satu perusahaan: untuk memilih apa yang diminta. Tanpa HPP. */
 function stokPerusahaan(db, idPerusahaan) {
   return stok.daftarStok(db, { perusahaan: perusahaan.ambil(db, idPerusahaan).id }).baris
-    .filter((b) => b.aktif && b.jenis !== 'bundle' && b.stok > 0).map((b) => ({ kode: b.kode, nama: b.nama || b.kode, stok: b.stok, satuan: b.satuan || 'pcs' }));
+    .filter((b) => b.aktif && b.jenis !== 'bundle' && b.stok > 0).map((b) => ({ kode: b.kode, nama: b.nama || b.kode, barcode: b.barcode || '', stok: b.stok, satuan: b.satuan || 'pcs' }));
 }
 
 function detail(db, id, { lihatHpp = false } = {}) {

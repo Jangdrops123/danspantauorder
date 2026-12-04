@@ -24,3 +24,12 @@ test('maks 50', () => {
   const daftar = Array.from({ length: 60 }, (_, i) => ({ kode: `A ${i}` }));
   assert.strictEqual(ctx.saringBarang(daftar, 'a').saran.length, 50);
 });
+
+test('stok pengirim transfer membawa barcode', () => {
+  const { dbUji } = require('./bantu');
+  const master = require('../src/layanan-master-barang');
+  const transfer = require('../src/layanan-transfer');
+  const { db, idP } = dbUji();
+  master.simpanBarang(db, { kode: 'A1', barcode: '899001', stok: 3 }, { perusahaan: idP });
+  assert.strictEqual(transfer.stokPerusahaan(db, idP)[0].barcode, '899001');
+});

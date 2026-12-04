@@ -3,7 +3,7 @@
 /**
  * Tabel isian barang yang bisa ditambah / dihapus barisnya.
  *   harga   = tampilkan kolom harga per pcs        catatan = tampilkan kolom catatan
- *   kode    = daftar kode barang untuk saran ketik [{ kode }]
+ *   kode    = daftar barang untuk pencarian [{ kode, nama, barcode, stok }]
  *   saranHarga = { "kode huruf kecil": harga } untuk mengisi kolom harga yang masih kosong (tetap bisa diubah)
  * Baris dengan `rijek_id` (dari menu Barang Rijek) tidak bisa diubah, hanya dihapus.
  * Mengembalikan { kumpulkan(), isi(items), tambah(items) }.
@@ -72,7 +72,8 @@ function pasangIsianBarang(wadah, { items = [], harga = false, catatan = false, 
   };
   pasangCariKeTabel(wadah.querySelector('[data-cari-barang]'), badan, {
     barang: () => kode,
-    kodeBaris: (tr) => tr.querySelector('[name=kode]').value,
+    // Baris dari Barang Rijek tidak bisa diubah, jadi tidak dianggap kembar: barang yang sama boleh ditambah sebagai baris biasa.
+    kodeBaris: (tr) => (tr.dataset.rijek ? '' : tr.querySelector('[name=kode]').value),
     tambahBaris: (b) => {
       // Baris kosong pertama dipakai dulu; kalau tidak ada, tambah baris baru.
       let tr = [...badan.children].find((x) => !x.querySelector('[name=kode]').value.trim() && !x.dataset.rijek);
