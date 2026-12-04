@@ -65,6 +65,12 @@ function pasangRuteStok(r, db, khususAdmin, butuh, folderFotoBarang) {
     transaksi(db, () => { stok.ubahBarang(db, id(req), req.body); produk.simpanRincian(db, id(req), req.body); });
     res.json({ ok: true });
   });
+  // Menu Gudang > Stok Masuk / Stok Keluar: banyak barang sekaligus. Harga beli hanya dari akun yang boleh melihat HPP.
+  r.post('/stok/masuk', butuh('stok-masuk'), (req, res) => {
+    const items = (Array.isArray(req.body.items) ? req.body.items : []).map((i) => ({ ...i, harga: bolehModal(req) ? i.harga : undefined }));
+    res.json(stok.stokMasukBanyak(db, { keterangan: req.body.keterangan, items }, req.pengguna.nama, perusahaan.kerja(db, req.lingkup)));
+  });
+  r.post('/stok/keluar', butuh('stok-keluar'), (req, res) => res.json(stok.stokKeluarBanyak(db, { alasan: req.body.alasan, biaya: req.body.biaya, items: req.body.items }, req.pengguna.nama, perusahaan.kerja(db, req.lingkup))));
   r.post('/stok/barang/:id/masuk', butuh('stok'), (req, res) => {
     // Harga beli hanya boleh diisi oleh yang berhak melihat modal.
     const isian = { jumlah: req.body.jumlah, catatan: req.body.catatan, modal: bolehModal(req) ? req.body.modal : undefined };

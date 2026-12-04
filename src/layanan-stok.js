@@ -3,6 +3,7 @@
 // dari buku mutasi (setiap masuk / keluar dicatat), supaya asal-usul tiap angka bisa dilacak.
 const { sekarang, syaratTanggal } = require('./waktu');
 const perusahaan = require('./layanan-perusahaan');
+const { transaksi } = require('./db');
 
 /**
  * SKU pesanan bisa berisi beberapa barang yang digabung dengan tanda "+",
@@ -389,6 +390,38 @@ function stokKeluar(db, id, { jumlah, alasan = '', biaya }, oleh = '') {
   return ambilBarang(db, id);
 }
 
+/** Baris barang dari form Stok Masuk / Stok Keluar menjadi [{ id, kode, jumlah, harga, catatan }]; kode harus terdaftar. */
+function barisGerak(db, items, idP) {
+  if (!Array.isArray(items) || !items.length) throw new Error('Isi minimal satu barang.');
+  if (items.length > 500) throw new Error('Maksimal 500 baris barang sekali simpan.');
+  return items.filter((i) => i && String(i.kode || '').trim()).map((i) => {
+    const b = cariBarang(db, i.kode, idP);
+    if (!b) throw new Error(`Barang "${String(i.kode).trim()}" tidak ada di daftar barang.`);
+    return { id: b.id, kode: b.kode, jumlah: i.jumlah, harga: i.harga, catatan: String(i.catatan || '').replace(/\s+/g, ' ').trim().slice(0, 120) };
+  });
+}
+const gabungCatatan = (umum, khusus) => [String(umum || '').replace(/\s+/g, ' ').trim(), khusus].filter(Boolean).join(' · ');
+
+/** Stok Masuk banyak barang sekaligus (menu Gudang). Satu salah = tidak ada yang tersimpan. `harga` kosong = HPP tetap. */
+function stokMasukBanyak(db, { keterangan = '', items } = {}, oleh = '', idP = 0) {
+  return transaksi(db, () => {
+    const baris = barisGerak(db, items, idP);
+    if (!baris.length) throw new Error('Isi minimal satu barang.');
+    for (const b of baris) stokMasuk(db, b.id, { jumlah: b.jumlah, catatan: gabungCatatan(keterangan, b.catatan), modal: b.harga }, oleh);
+    return { jumlah: baris.length, pcs: baris.reduce((s, b) => s + Number(b.jumlah), 0) };
+  });
+}
+
+/** Stok Keluar banyak barang sekaligus: satu alasan dan pilihan biaya untuk semua barang. Satu salah = tidak ada yang tersimpan. */
+function stokKeluarBanyak(db, { alasan = '', biaya, items } = {}, oleh = '', idP = 0) {
+  return transaksi(db, () => {
+    const baris = barisGerak(db, items, idP);
+    if (!baris.length) throw new Error('Isi minimal satu barang.');
+    for (const b of baris) stokKeluar(db, b.id, { jumlah: b.jumlah, alasan: gabungCatatan(alasan, b.catatan), biaya }, oleh);
+    return { jumlah: baris.length, pcs: baris.reduce((s, b) => s + Number(b.jumlah), 0) };
+  });
+}
+
 /** Barang keluar manual yang dicatat sebagai biaya pada satu bulan ("YYYY-MM"): jumlah pcs dan nilainya. */
 function biayaKeluar(db, bulan, idPerusahaan = 0) {
   const p = parseInt(idPerusahaan, 10) || 0;
@@ -441,5 +474,5 @@ function semuaMutasi(db, { cari = '', jenis = '', dari = '', sampai = '', batas 
 module.exports = {
   semuaMutasi,
   pecahSku, pastikanBarang, cariBarang, skuBelumTerdaftar, daftarTunggu, kebutuhanOrder, sinkronStokOrder, daftarStok, ambilBarang,
-  ubahBarang, stokMasuk, stokKeluar, biayaKeluar, potretPesananLama, stokOpname, riwayatMutasi, catatMutasi, rataRata, uraiBarang, kemasanUntuk,
+  ubahBarang, stokMasuk, stokKeluar, stokMasukBanyak, stokKeluarBanyak, biayaKeluar, potretPesananLama, stokOpname, riwayatMutasi, catatMutasi, rataRata, uraiBarang, kemasanUntuk,
 };

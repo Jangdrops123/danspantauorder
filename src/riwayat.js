@@ -15,6 +15,8 @@ const AKSI = [
   [/^\/retur\/\d+$/, 'Catat barang retur'],
   [/^\/retur\/\d+\/batal$/, 'Hapus catatan retur'],
   [/^\/stok\/barang$/, 'Tambah barang', 'stok'],
+  [/^\/stok\/masuk$/, 'Stok masuk', 'stok'],
+  [/^\/stok\/keluar$/, 'Stok keluar', 'stok'],
   [/^\/stok\/barang\/\d+$/, 'Ubah barang (nama, modal, stok minimum)', 'stok'],
   [/^\/stok\/barang\/\d+\/masuk$/, 'Barang masuk', 'stok'],
   [/^\/stok\/barang\/\d+\/opname$/, 'Hitung fisik stok', 'stok'],
