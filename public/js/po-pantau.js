@@ -44,19 +44,36 @@ async function tampilPantauanPo(isi, { kembali, buka }) {
  *   mode 'sisa'    = hanya barang yang belum datang semua
  *   mode 'selisih' = yang belum datang semua, yang datang lebih, dan barang di luar PO
  */
-function tabelPenerimaanPo(p, mode = 'semua') {
+function tabelPenerimaanPo(p, mode = 'semua', { barcode = false } = {}) {
   const baris = p.items.filter((i) => (mode === 'semua' ? true : mode === 'sisa' ? i.sisa > 0 : (i.sisa > 0 || i.lebih > 0)));
   const luar = mode === 'sisa' ? [] : (p.luar_po || []);
   if (!baris.length && !luar.length) return `<p><b>${mode === 'sisa' ? 'Tidak ada sisa: semua barang PO ini sudah datang.' : 'Tidak ada sisa maupun selisih: barang yang datang sama persis dengan PO.'}</b></p>`;
   const jumlah = (k) => baris.reduce((s, i) => s + i[k], 0);
+  const adaCatatan = baris.some((i) => i.catatan);
+  const ekstra = (i) => `${barcode ? `<td class="mono">${esc(i.barcode || '-')}</td>` : ''}${adaCatatan ? `<td>${esc(i.catatan || '')}</td>` : ''}`;
+  const kosong = `${barcode ? '<td></td>' : ''}${adaCatatan ? '<td></td>' : ''}`;
   return `<table>
-    <tr><th>No</th><th>Kode barang</th><th class="kanan">Dipesan</th><th class="kanan">Diterima</th><th class="kanan">Sisa (belum datang)</th>${mode === 'sisa' ? '' : '<th class="kanan">Selisih lebih</th>'}<th>Keterangan</th></tr>
-    ${baris.map((i, n) => `<tr><td>${n + 1}</td><td><b>${esc(i.kode)}</b></td><td class="kanan">${i.jumlah}</td><td class="kanan">${i.diterima}</td>
+    <tr><th>No</th><th>Kode barang</th>${barcode ? '<th>Barcode</th>' : ''}${adaCatatan ? '<th>Catatan</th>' : ''}<th class="kanan">Dipesan</th><th class="kanan">Diterima</th><th class="kanan">Sisa (belum datang)</th>${mode === 'sisa' ? '' : '<th class="kanan">Selisih lebih</th>'}<th>Keterangan</th></tr>
+    ${baris.map((i, n) => `<tr><td>${n + 1}</td><td><b>${esc(i.kode)}</b></td>${ekstra(i)}<td class="kanan">${i.jumlah}</td><td class="kanan">${i.diterima}</td>
       <td class="kanan">${i.sisa || '-'}</td>${mode === 'sisa' ? '' : `<td class="kanan">${i.lebih || '-'}</td>`}
       <td>${i.lebih ? 'Datang lebih dari pesanan' : i.sisa ? (i.diterima ? 'Datang sebagian' : 'Belum datang') : 'Lengkap'}</td></tr>`).join('')}
-    ${luar.map((x, n) => `<tr><td>${baris.length + n + 1}</td><td><b>${esc(x.kode)}</b></td><td class="kanan">-</td><td class="kanan">${x.diterima}</td><td class="kanan">-</td><td class="kanan">${x.diterima}</td><td>Tidak ada di PO (ikut datang)</td></tr>`).join('')}
-    <tr><th colspan="2">Total</th><th class="kanan">${jumlah('jumlah')}</th><th class="kanan">${jumlah('diterima') + luar.reduce((s, x) => s + x.diterima, 0)}</th><th class="kanan">${jumlah('sisa')}</th>${mode === 'sisa' ? '' : `<th class="kanan">${jumlah('lebih') + luar.reduce((s, x) => s + x.diterima, 0)}</th>`}<th></th></tr>
-  </table>`;
+    ${luar.map((x, n) => `<tr><td>${baris.length + n + 1}</td><td><b>${esc(x.kode)}</b></td>${kosong}<td class="kanan">-</td><td class="kanan">${x.diterima}</td><td class="kanan">-</td><td class="kanan">${x.diterima}</td><td>Tidak ada di PO (ikut datang)</td></tr>`).join('')}
+    <tr><th colspan="${2 + (barcode ? 1 : 0) + (adaCatatan ? 1 : 0)}">Total</th><th class="kanan">${jumlah('jumlah')}</th><th class="kanan">${jumlah('diterima') + luar.reduce((s, x) => s + x.diterima, 0)}</th><th class="kanan">${jumlah('sisa')}</th>${mode === 'sisa' ? '' : `<th class="kanan">${jumlah('lebih') + luar.reduce((s, x) => s + x.diterima, 0)}</th>`}<th></th></tr>
+  </table>${p.catatan ? `<p><b>Catatan PO:</b> ${esc(p.catatan)}</p>` : ''}`;
+}
+
+/** Isi faktur status gabungan: satu bagian per PO (induk lalu susulan), lalu total keseluruhan. `g` = jawaban GET /po/:id/gabungan. */
+function isiFakturGabungan(g, { barcode = false } = {}) {
+  const bagian = g.po.map((p, n) => `<h2 style="font-size:15px;margin:18px 0 4px">${n === 0 ? 'PO induk' : `PO susulan ${n}`}: ${esc(p.nomor || '(draf)')}</h2>
+    <dl><dt>Tanggal</dt><dd>${tgl(p.tanggal, false)}</dd><dt>Pemasok</dt><dd>${esc(p.pemasok.nama)}</dd><dt>Status</dt><dd>${esc(p.nama_status)}${p.alasan_tutup ? ` (${esc(p.alasan_tutup)})` : ''}</dd>
+      <dt>Nilai dipesan</dt><dd>${rp(p.total_nilai)}</dd><dt>Nilai sudah datang</dt><dd>${rp(p.nilai_diterima)}</dd></dl>
+    ${tabelPenerimaanPo(p, 'semua', { barcode })}`).join('');
+  const t = g.total;
+  return `${bagian}
+    <h2 style="font-size:15px;margin:18px 0 4px">Total keseluruhan (${g.po.length} PO)</h2>
+    <table><tr><th class="kanan">Dipesan</th><th class="kanan">Datang</th><th class="kanan">Sisa</th><th class="kanan">Lebih</th><th class="kanan">Nilai dipesan</th><th class="kanan">Nilai sudah datang</th></tr>
+      <tr><td class="kanan">${t.pcs}</td><td class="kanan">${t.diterima}</td><td class="kanan">${t.sisa}</td><td class="kanan">${t.lebih}</td><td class="kanan">${rp(t.nilai)}</td><td class="kanan">${rp(t.nilai_diterima)}</td></tr></table>
+    <p style="font-size:11px;color:#555">Nilai tiap PO sudah termasuk PPN-nya sendiri. Barang di luar PO tidak ikut nilai.</p>`;
 }
 
 /** Buka jendela cetak (untuk disimpan sebagai PDF) berisi ringkasan atau sisa satu PO. */

@@ -107,17 +107,21 @@ HAL['purchase-order'] = {
     const tampilSatu = async (id) => {
       const p = await api(`/po/${id}`);
       const berjalan = ['dipesan', 'sebagian'].includes(p.status);
-      // cetak = versi untuk pemasok: tanpa kolom "sudah datang" dan "sisa".
-      const tabelBarang = (cetak = false) => `<table>
-        <tr><th>No</th><th>Kode barang</th><th class="kanan">Dipesan</th>${cetak ? '' : '<th class="kanan">Sudah datang</th><th class="kanan">Sisa</th>'}<th class="kanan">Harga</th><th class="kanan">Subtotal</th></tr>
-        ${p.items.map((i, n) => `<tr><td>${n + 1}</td><td>${kodeBerfoto(i.kode)}</td><td class="kanan">${i.jumlah}</td>
+      // cetak = versi untuk pemasok: tanpa kolom "sudah datang" dan "sisa". Kolom Catatan muncul bila ada barang bercatatan.
+      const adaCatatan = p.items.some((i) => i.catatan);
+      const tabelBarang = (cetak = false, barcode = false) => {
+        const kolom = 5 + (cetak ? 0 : 2) + (barcode ? 1 : 0) + (adaCatatan ? 1 : 0); // jumlah kolom tabel
+        return `<table>
+        <tr><th>No</th><th>Kode barang</th>${barcode ? '<th>Barcode</th>' : ''}${adaCatatan ? '<th>Catatan</th>' : ''}<th class="kanan">Dipesan</th>${cetak ? '' : '<th class="kanan">Sudah datang</th><th class="kanan">Sisa</th>'}<th class="kanan">Harga</th><th class="kanan">Subtotal</th></tr>
+        ${p.items.map((i, n) => `<tr><td>${n + 1}</td><td>${kodeBerfoto(i.kode)}</td>${barcode ? `<td class="mono">${esc(i.barcode || '-')}</td>` : ''}${adaCatatan ? `<td>${esc(i.catatan || '')}</td>` : ''}<td class="kanan">${i.jumlah}</td>
           ${cetak ? '' : `<td class="kanan">${i.diterima}${i.diterima > i.jumlah ? ' <span class="lencana s-dikirim">lebih</span>' : ''}</td><td class="kanan">${i.sisa || '-'}</td>`}
           <td class="kanan">${rp(i.harga)}</td><td class="kanan">${rp(i.harga * i.jumlah)}</td></tr>`).join('')}
-        <tr><th colspan="2">Total</th><th class="kanan">${p.total_pcs}</th>${cetak ? '' : `<th class="kanan">${p.total_diterima}</th><th></th>`}<th></th><th class="kanan">${rp(p.subtotal)}</th></tr>
-        ${p.ppn_persen ? `<tr><td colspan="${cetak ? 4 : 6}" class="kanan">${p.harga_termasuk_ppn ? 'Dasar pengenaan pajak (harga sudah termasuk PPN)' : 'Dasar pengenaan pajak'}</td><td class="kanan">${rp(p.dpp)}</td></tr>
-        <tr><td colspan="${cetak ? 4 : 6}" class="kanan">PPN ${p.ppn_persen}%</td><td class="kanan">${rp(p.ppn_nilai)}</td></tr>
-        <tr><th colspan="${cetak ? 4 : 6}" class="kanan">Total yang harus dibayar</th><th class="kanan">${rp(p.total_nilai)}</th></tr>` : ''}
+        <tr><th colspan="${2 + (barcode ? 1 : 0) + (adaCatatan ? 1 : 0)}">Total</th><th class="kanan">${p.total_pcs}</th>${cetak ? '' : `<th class="kanan">${p.total_diterima}</th><th></th>`}<th></th><th class="kanan">${rp(p.subtotal)}</th></tr>
+        ${p.ppn_persen ? `<tr><td colspan="${kolom - 1}" class="kanan">${p.harga_termasuk_ppn ? 'Dasar pengenaan pajak (harga sudah termasuk PPN)' : 'Dasar pengenaan pajak'}</td><td class="kanan">${rp(p.dpp)}</td></tr>
+        <tr><td colspan="${kolom - 1}" class="kanan">PPN ${p.ppn_persen}%</td><td class="kanan">${rp(p.ppn_nilai)}</td></tr>
+        <tr><th colspan="${kolom - 1}" class="kanan">Total yang harus dibayar</th><th class="kanan">${rp(p.total_nilai)}</th></tr>` : ''}
       </table>`;
+      };
       const rincian = `<dl class="rinci">
         <dt>Nomor PO</dt><dd class="mono">${esc(p.nomor || '(draf)')}</dd>
         <dt>Tanggal</dt><dd>${tgl(p.tanggal, false)}</dd>
@@ -154,6 +158,9 @@ HAL['purchase-order'] = {
         <div class="baris">
           <button class="tombol" id="kembali-po">Kembali ke daftar</button>
           <button class="tombol" id="cetak-po">Cetak PO</button>
+          ${p.status !== 'draf' ? '<button class="tombol" id="wa-po">Kirim gambar (WA)</button>' : ''}
+          ${p.status !== 'draf' && (p.induk || p.susulan.some((x) => !['draf', 'batal'].includes(x.status))) ? '<button class="tombol" id="gabungan-po">Faktur gabungan</button><button class="tombol" id="wa-gabungan-po">Kirim gambar gabungan (WA)</button>' : ''}
+          <label class="centang" style="flex:0 0 auto"><input type="checkbox" id="barcode-faktur"> Tampilkan barcode di faktur</label>
           ${p.status !== 'draf' ? `<button class="tombol" data-pdf="semua">PDF ringkasan</button>
           <button class="tombol" data-pdf="sisa">PDF sisa</button>
           <button class="tombol" data-pdf="selisih">PDF sisa & selisih</button>` : ''}
@@ -165,9 +172,15 @@ HAL['purchase-order'] = {
         </div>`;
       const galat = document.getElementById('galat-po');
       document.getElementById('kembali-po').onclick = tampilDaftar;
-      document.getElementById('cetak-po').onclick = () => cetakDokumenMilik(p.perusahaan_id, `Purchase Order ${p.nomor || ''}`,
-        `${rincian}${tabelBarang(true)}
-        <div class="ttd"><div>Dipesan oleh</div><div>Disetujui oleh</div><div>Pemasok</div></div>`);
+      const pakaiBarcode = () => document.getElementById('barcode-faktur').checked;
+      const isiCetakPo = () => `${rincian}${tabelBarang(true, pakaiBarcode())}${p.catatan ? `<p><b>Catatan:</b> ${esc(p.catatan)}</p>` : ''}
+        <div class="ttd"><div>Dipesan oleh</div><div>Disetujui oleh</div><div>Pemasok</div></div>`;
+      const namaGambar = (awal, nomor) => `${awal}-${String(nomor || 'draf').replace(/\//g, '-')}.png`;
+      document.getElementById('cetak-po').onclick = () => cetakDokumenMilik(p.perusahaan_id, `Purchase Order ${p.nomor || ''}`, isiCetakPo());
+      pasangAksi('wa-po', galat, () => kirimGambarDokumen(`Purchase Order ${p.nomor || ''}`, isiCetakPo(), p.perusahaan_id, namaGambar('PO', p.nomor)));
+      const gabungan = async () => { const g = await api(`/po/${p.id}/gabungan`); return { g, judul: `Faktur Gabungan ${g.po[0].nomor}`, isi: isiFakturGabungan(g, { barcode: pakaiBarcode() }) }; };
+      pasangAksi('gabungan-po', galat, async () => { const x = await gabungan(); cetakDokumenMilik(p.perusahaan_id, x.judul, x.isi); });
+      pasangAksi('wa-gabungan-po', galat, async () => { const x = await gabungan(); await kirimGambarDokumen(x.judul, x.isi, p.perusahaan_id, namaGambar('Faktur-gabungan', x.g.po[0].nomor)); });
       for (const t of isi.querySelectorAll('[data-pdf]')) t.onclick = () => cetakPenerimaanPo(p, t.dataset.pdf);
       const terima = document.getElementById('terima-po');
       if (terima) terima.onclick = () => { location.hash = `#/barang-masuk?po=${p.id}`; };
