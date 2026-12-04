@@ -79,7 +79,7 @@ async function jadiDataUrl(alamat) {
 /**
  * Jadikan dokumen cetak gambar PNG (lebar 900 px, skala 2), lalu bagikan lewat menu bagikan bawaan (HP: pilih WhatsApp)
  * atau unduh bila browser tidak bisa membagikan berkas (PC). Tanpa pustaka: HTML -> SVG foreignObject -> canvas.
- * @returns {Promise<'dibagikan'|'diunduh'>}
+ * @returns {Promise<'siap'|'diunduh'>} 'siap' = dialog Bagikan sudah tampil
  */
 async function kirimGambarDokumen(judul, isiHtml, idPerusahaan, namaFile) {
   const LEBAR = 900;
@@ -96,22 +96,45 @@ async function kirimGambarDokumen(judul, isiHtml, idPerusahaan, namaFile) {
   const gaya = [...doc.querySelectorAll('style')].map((g) => g.textContent).join(' ');
   const badan = new XMLSerializer().serializeToString(doc.body).replace(/<body/, '<div').replace(/<\/body>$/, '</div>');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${LEBAR}" height="${tinggi}"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml"><style>${gaya.replace(/body \{/g, 'div.badan-faktur {')}</style>${badan.replace('<div', '<div class="badan-faktur"')}</div></foreignObject></svg>`;
+  const skala = skalaGambar(LEBAR, tinggi);
+  if (!skala) throw new Error('Faktur terlalu panjang untuk dijadikan gambar. Pakai Cetak lalu simpan sebagai PDF.');
   const gambar = new Image();
   await new Promise((ok, gagal) => { gambar.onload = ok; gambar.onerror = () => gagal(new Error('Gambar faktur gagal dibuat.')); gambar.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`; });
   const kanvas = document.createElement('canvas');
-  kanvas.width = LEBAR * 2; kanvas.height = tinggi * 2;
+  kanvas.width = Math.floor(LEBAR * skala); kanvas.height = Math.floor(tinggi * skala);
   const k = kanvas.getContext('2d');
-  k.scale(2, 2); k.fillStyle = '#fff'; k.fillRect(0, 0, LEBAR, tinggi); k.drawImage(gambar, 0, 0);
+  k.scale(skala, skala); k.fillStyle = '#fff'; k.fillRect(0, 0, LEBAR, tinggi); k.drawImage(gambar, 0, 0);
   const blob = await new Promise((ok) => kanvas.toBlob(ok, 'image/png'));
+  if (!blob) throw new Error('Faktur terlalu panjang untuk dijadikan gambar. Pakai Cetak lalu simpan sebagai PDF.');
   const berkas = new File([blob], namaFile, { type: 'image/png' });
+  const unduh = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = namaFile; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  };
   if (navigator.canShare && navigator.canShare({ files: [berkas] })) {
-    try { await navigator.share({ files: [berkas], title: judul }); return 'dibagikan'; } catch (e) { if (e.name === 'AbortError') return 'dibagikan'; }
+    // HP (terutama iPhone) hanya mengizinkan menu bagikan langsung dari ketukan; gambar sudah jadi, jadi minta satu ketukan lagi.
+    const pratinjau = URL.createObjectURL(blob);
+    bukaDialog(`<div class="baris" style="justify-content:space-between"><h2 style="margin:0">${esc(judul)}</h2><button type="button" class="tombol kecil" id="batal-dialog">Tutup</button></div>
+      <img src="${pratinjau}" alt="Gambar ${esc(judul)}" style="width:100%;max-height:50vh;object-fit:contain;background:#fff;border-radius:8px;margin:10px 0">
+      <div class="baris"><button type="button" class="tombol utama" id="bagikan-gambar">Bagikan (pilih WhatsApp)</button><button type="button" class="tombol" id="unduh-gambar">Unduh</button></div>`);
+    document.getElementById('batal-dialog').onclick = () => { tutupDialog(); URL.revokeObjectURL(pratinjau); };
+    document.getElementById('unduh-gambar').onclick = unduh;
+    document.getElementById('bagikan-gambar').onclick = () => navigator.share({ files: [berkas], title: judul }).then(tutupDialog).catch((e) => { if (e.name !== 'AbortError') unduh(); });
+    return 'siap';
   }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = namaFile; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  unduh();
   alert('Gambar terunduh. Lampirkan di WhatsApp Web.');
   return 'diunduh';
+}
+
+/**
+ * Skala gambar faktur (biasanya 2 agar tajam), diperkecil supaya kanvas tetap di bawah batas browser
+ * (tinggi ≤ 16.000 px dan luas ≤ 16 juta piksel, batas iPhone). 0 = terlalu panjang untuk dijadikan gambar.
+ */
+function skalaGambar(lebar, tinggi) {
+  const s = Math.min(2, Math.sqrt(16e6 / (lebar * tinggi)), 16000 / tinggi);
+  return s < 0.5 ? 0 : s;
 }
 
 /** Sama dengan cetakDokumen, tetapi perusahaan pemilik dokumennya disebut di depan. */
