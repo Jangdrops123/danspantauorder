@@ -261,6 +261,7 @@ const JENIS = {
       ['isi', 'Isi Bundle', false, '', '', 'Untuk bundle: "A x1 + B x2". Barangnya harus sudah ada di daftar atau di file yang sama.', ['isi']],
       ['stok', 'Stok', false, 25, 500, 'Stok fisik sekarang. Kosong = stok tidak diubah.', ['stok fisik', 'stok awal', 'jumlah', 'qty']],
       ['min', 'Stok Minimum', false, 5, 100, '', ['stok min', 'min', 'minimum']],
+      ['foto_link', 'Link Foto', false, 'https://contoh.com/aulet-cream-40.jpg', '', 'Alamat foto (https://). Diunduh setelah disimpan dan mengganti foto lama.', ['foto', 'url foto', 'link gambar']],
     ],
     simpan: (db, b, oleh, lingkup) => master.simpanBarang(db, b, { perusahaan: perusahaanKerja(db, lingkup), oleh }),
     rincian: (db, b, oleh, lingkup) => master.simpanRincianSilang(db, b, { perusahaan: perusahaanKerja(db, lingkup) }),
@@ -394,7 +395,7 @@ function proses(db, kunci, buffer, { simulasi = true, lingkup = 0 } = {}, oleh =
         const h = j.simpan(db, isi, oleh, lingkup);
         const r = typeof h === 'string' ? { status: h } : h;
         hitung[r.status]++;
-        rincian.push({ baris: b.baris, status: r.status, ubah: r.ubah || [] });
+        rincian.push({ baris: b.baris, status: r.status, ubah: r.ubah || [], ...(r.susulan ? { id: r.id, susulan: r.susulan } : {}) });
         tersimpan.push({ baris: b.baris, isi });
         db.exec('RELEASE satu_baris');
       } catch (e) {
@@ -439,4 +440,4 @@ function daftarJenis(boleh, admin = false) {
   }));
 }
 
-module.exports = { JENIS, HANYA_CONTOH, fileContoh, proses, bacaDaftarBarang, daftarJenis, ambilJenis };
+module.exports = { JENIS, HANYA_CONTOH, fileContoh, proses, bacaDaftarBarang, daftarJenis, ambilJenis, perusahaanKerja };

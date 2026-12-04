@@ -5,7 +5,11 @@ const stok = require('./layanan-stok');
 const produk = require('./layanan-produk');
 const perusahaan = require('./layanan-perusahaan');
 const riwayat = require('./riwayat');
+const path = require('node:path');
+const XLSX = require('xlsx');
 const { teks, angka } = require('./baca-file');
+const fotoBarang = require('./layanan-foto-barang');
+const { jenisGambar } = require('./layanan-profil');
 
 /** SKU dirapikan seperti `cariBarang`: spasi ganda jadi satu, di-trim. */
 const rapikanSku = (kode) => String(kode ?? '').replace(/\s+/g, ' ').trim();
@@ -23,6 +27,8 @@ const PANTAU = [['nama', 'Kode Item'], ['barcode', 'Barcode'], ['modal', 'HPP'],
 function simpanBarang(db, isian, { perusahaan: idP, oleh = '' } = {}) {
   const kode = rapikanSku(isian.kode);
   if (!kode) throw new Error('Nama Barang (SKU) wajib diisi.');
+  const link = teks(isian.foto_link);
+  if (link && !/^https:\/\/[^\s]+$/i.test(link)) throw new Error('Link Foto harus alamat yang diawali https://');
   if (kode.includes('+')) throw new Error('SKU tidak boleh memakai tanda + (itu pemisah SKU gabungan di marketplace).');
   if (kode.length > 80) throw new Error('SKU maksimal 80 karakter.');
   const p = idP || perusahaan.utama(db);
@@ -56,7 +62,8 @@ function simpanBarang(db, isian, { perusahaan: idP, oleh = '' } = {}) {
   const perubahan = status === 'baru' ? [] : PANTAU
     .filter(([k]) => (sebelum[k] ?? null) !== (sesudah[k] ?? null))
     .map(([k, label]) => ({ kolom: label, lama: sebelum[k] ?? null, baru: sesudah[k] ?? null }));
-  return { id, status, ubah: perubahan };
+  // Foto dari link diunduh SETELAH transaksi selesai (oleh rutenya), bukan di sini.
+  return { id, status, ubah: perubahan, ...(link ? { susulan: { foto: link } } : {}) };
 }
 
 /** Rincian yang menunjuk barang lain (jenis, dus, isi bundle). Dijalankan setelah semua barang di file terdaftar. */
@@ -80,4 +87,54 @@ function simpanBundle(db, k, { perusahaan: idP, oleh = '' } = {}) {
   return hasil;
 }
 
-module.exports = { rapikanSku, simpanBarang, simpanRincianSilang, simpanBundle };
+/** Isi file ZIP: [{ nama, buf }] untuk tiap file (folder di dalam ZIP diabaikan, nama = nama file saja). */
+function bacaZip(buffer) {
+  let z;
+  try { z = XLSX.CFB.read(buffer, { type: 'buffer' }); } catch (e) { throw new Error('File ZIP tidak bisa dibuka.'); }
+  return z.FileIndex.map((f, i) => ({ f, nama: path.posix.basename(z.FullPaths[i]) }))
+    .filter(({ f, nama }) => f.type === 2 && nama && !nama.startsWith('\x01') && !nama.startsWith('.'))
+    .map(({ f, nama }) => ({ nama, buf: Buffer.from(f.content || []) }));
+}
+
+/** Pratinjau ZIP foto: nama file tanpa ekstensi = SKU (tidak peka huruf besar/kecil). */
+function periksaZipFoto(db, buffer, idP) {
+  const p = idP || perusahaan.utama(db);
+  const rincian = bacaZip(buffer).map(({ nama, buf }) => {
+    const b = stok.cariBarang(db, rapikanSku(nama.replace(/\.[^.]*$/, '')), p);
+    const sku = b && !b.dihapus_pada ? b.kode : '';
+    const status = !jenisGambar(buf) ? 'bukan_gambar' : sku ? 'cocok' : 'sku_tak_dikenal';
+    return { nama, sku, status };
+  });
+  if (!rincian.length) throw new Error('ZIP ini tidak berisi file.');
+  return { rincian };
+}
+
+/** Pasang foto dari ZIP ke barang yang SKU-nya cocok; foto lama diganti. */
+function simpanZipFoto(db, folder, buffer, idP, oleh = '') {
+  const p = idP || perusahaan.utama(db);
+  let tersimpan = 0; let dilewati = 0;
+  for (const { nama, buf } of bacaZip(buffer)) {
+    const b = stok.cariBarang(db, rapikanSku(nama.replace(/\.[^.]*$/, '')), p);
+    if (!b || b.dihapus_pada || !jenisGambar(buf)) { dilewati++; continue; }
+    try { fotoBarang.simpanFoto(db, folder, b.id, buf); tersimpan++; } catch (e) { dilewati++; }
+  }
+  riwayat.catat(db, oleh, 'Upload foto barang (ZIP)', `${tersimpan} foto dipasang, ${dilewati} dilewati`);
+  return { tersimpan, dilewati };
+}
+
+/** Unduh foto dari kolom Link Foto untuk baris yang sudah tersimpan. Mengembalikan [{ baris, alasan }] yang gagal. */
+async function unduhFotoSusulan(db, folder, rincian, ambilFoto = fetch) {
+  const { unduhFoto } = require('./layanan-desty-produk'); // dimuat di sini: layanan Desty juga memakai modul ini
+  const gagal = [];
+  for (const r of rincian) {
+    if (!r.susulan || !r.susulan.foto) continue;
+    try {
+      const buf = await unduhFoto(ambilFoto, r.susulan.foto);
+      if (!buf) throw new Error('Foto tidak bisa diunduh dari alamat itu.');
+      fotoBarang.simpanFoto(db, folder, r.id, buf);
+    } catch (e) { gagal.push({ baris: r.baris, alasan: e.message }); }
+  }
+  return gagal;
+}
+
+module.exports = { unduhFotoSusulan, periksaZipFoto, simpanZipFoto, rapikanSku, simpanBarang, simpanRincianSilang, simpanBundle };

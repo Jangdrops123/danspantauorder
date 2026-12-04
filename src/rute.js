@@ -307,7 +307,7 @@ function buatRute(db, { folderVideo, folderLogo, folderFoto, folderLampiran, fol
   pasangRuteKas(r, db, khususAdmin, butuh);
   pasangRuteBuku(r, db, khususAdmin, butuh);
   pasangRutePegawai(r, db, khususAdmin, butuh);
-  pasangRuteImpor(r, db);
+  pasangRuteImpor(r, db, folderFotoBarang || path.join(os.tmpdir(), 'dans-pantau-order-foto-barang'));
   pasangRuteBiaya(r, db, khususAdmin, butuh, folderLampiran || path.join(os.tmpdir(), 'dans-pantau-order-lampiran'));
   pasangRuteGudang(r, db, khususAdmin, butuh, folderFoto || path.join(os.tmpdir(), 'dans-pantau-order-foto-rijek'));
 
