@@ -371,3 +371,4 @@ dialog::backdrop { background: rgba(3, 6, 14, .7); }
 .detail-barang dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; flex: 1; min-width: 240px; }
 .detail-barang dt { color: var(--redup); }
 .detail-barang dd { margin: 0; overflow-wrap: anywhere; }
+.saran-barang { max-height: 560px; overflow-y: auto; } /* 10 baris x 56px; sisanya digulir */
