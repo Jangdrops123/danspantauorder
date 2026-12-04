@@ -109,14 +109,14 @@ HAL['purchase-order'] = {
       const berjalan = ['dipesan', 'sebagian'].includes(p.status);
       // cetak = versi untuk pemasok: tanpa kolom "sudah datang" dan "sisa". Kolom Catatan muncul bila ada barang bercatatan.
       const adaCatatan = p.items.some((i) => i.catatan);
-      const tabelBarang = (cetak = false, barcode = false) => {
-        const kolom = 5 + (cetak ? 0 : 2) + (barcode ? 1 : 0) + (adaCatatan ? 1 : 0); // jumlah kolom tabel
+      const tabelBarang = (cetak = false) => {
+        const kolom = 5 + (cetak ? 0 : 2) + (adaCatatan ? 1 : 0); // jumlah kolom tabel
         return `<table>
-        <tr><th>No</th><th>Kode barang</th>${barcode ? '<th>Barcode</th>' : ''}${adaCatatan ? '<th>Catatan</th>' : ''}<th class="kanan">Dipesan</th>${cetak ? '' : '<th class="kanan">Sudah datang</th><th class="kanan">Sisa</th>'}<th class="kanan">Harga</th><th class="kanan">Subtotal</th></tr>
-        ${p.items.map((i, n) => `<tr><td>${n + 1}</td><td>${kodeBerfoto(i.kode)}</td>${barcode ? `<td class="mono">${esc(i.barcode || '-')}</td>` : ''}${adaCatatan ? `<td>${esc(i.catatan || '')}</td>` : ''}<td class="kanan">${i.jumlah}</td>
+        <tr><th>No</th><th>Kode barang</th>${adaCatatan ? '<th>Catatan</th>' : ''}<th class="kanan">Dipesan</th>${cetak ? '' : '<th class="kanan">Sudah datang</th><th class="kanan">Sisa</th>'}<th class="kanan">Harga</th><th class="kanan">Subtotal</th></tr>
+        ${p.items.map((i, n) => `<tr><td>${n + 1}</td><td>${kodeBerfoto(i.kode)}</td>${adaCatatan ? `<td>${esc(i.catatan || '')}</td>` : ''}<td class="kanan">${i.jumlah}</td>
           ${cetak ? '' : `<td class="kanan">${i.diterima}${i.diterima > i.jumlah ? ' <span class="lencana s-dikirim">lebih</span>' : ''}</td><td class="kanan">${i.sisa || '-'}</td>`}
           <td class="kanan">${rp(i.harga)}</td><td class="kanan">${rp(i.harga * i.jumlah)}</td></tr>`).join('')}
-        <tr><th colspan="${2 + (barcode ? 1 : 0) + (adaCatatan ? 1 : 0)}">Total</th><th class="kanan">${p.total_pcs}</th>${cetak ? '' : `<th class="kanan">${p.total_diterima}</th><th></th>`}<th></th><th class="kanan">${rp(p.subtotal)}</th></tr>
+        <tr><th colspan="${2 + (adaCatatan ? 1 : 0)}">Total</th><th class="kanan">${p.total_pcs}</th>${cetak ? '' : `<th class="kanan">${p.total_diterima}</th><th></th>`}<th></th><th class="kanan">${rp(p.subtotal)}</th></tr>
         ${p.ppn_persen ? `<tr><td colspan="${kolom - 1}" class="kanan">${p.harga_termasuk_ppn ? 'Dasar pengenaan pajak (harga sudah termasuk PPN)' : 'Dasar pengenaan pajak'}</td><td class="kanan">${rp(p.dpp)}</td></tr>
         <tr><td colspan="${kolom - 1}" class="kanan">PPN ${p.ppn_persen}%</td><td class="kanan">${rp(p.ppn_nilai)}</td></tr>
         <tr><th colspan="${kolom - 1}" class="kanan">Total yang harus dibayar</th><th class="kanan">${rp(p.total_nilai)}</th></tr>` : ''}

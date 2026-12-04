@@ -101,6 +101,8 @@ function detail(db, id) {
   // Nilai barang yang benar-benar sudah datang (dasar tagihan, sudah dengan PPN), dibatasi jumlah pesanan.
   p.nilai_diterima = hitungPajak(p, p.items.reduce((s, i) => s + Math.min(i.diterima, i.jumlah) * (i.harga || 0), 0)).total;
   p.penerimaan = db.prepare("SELECT id, nomor, tanggal, status FROM terima WHERE po_id = ? AND status <> 'batal' ORDER BY id").all(p.id);
+  const barangDatang = db.prepare('SELECT b.kode, i.jumlah FROM terima_item i JOIN barang b ON b.id = i.barang_id WHERE i.terima_id = ? ORDER BY i.id');
+  for (const t of p.penerimaan) t.items = barangDatang.all(t.id); // rincian tiap kiriman (ke-1, ke-2, ...)
   p.tagihan = db.prepare(`SELECT t.id, t.nomor, t.no_faktur, t.tanggal, t.jumlah,
       COALESCE((SELECT SUM(b.jumlah) FROM tagihan_bayar b WHERE b.tagihan_id = t.id), 0) AS dibayar
     FROM tagihan t WHERE t.po_id = ? AND t.batal = 0 ORDER BY t.id`).all(p.id);
@@ -227,7 +229,23 @@ function gabungan(db, id) {
   const ids = [idInduk, ...db.prepare("SELECT id FROM po WHERE induk_id = ? AND status NOT IN ('draf', 'batal') ORDER BY id").all(idInduk).map((x) => x.id)];
   const daftarPo = ids.map((x) => detail(db, x));
   const jumlah = (k) => daftarPo.reduce((s, x) => s + (x[k] || 0), 0);
-  return { po: daftarPo, total: { pcs: jumlah('total_pcs'), diterima: jumlah('total_diterima'), sisa: jumlah('total_sisa'), lebih: jumlah('total_lebih'), nilai: jumlah('total_nilai'), nilai_diterima: jumlah('nilai_diterima') } };
+  // Satu tabel barang: barang yang sama dari induk dan susulan dijumlahkan per baris.
+  const perBarang = new Map();
+  for (const x of daftarPo) {
+    for (const i of x.items) {
+      const b = perBarang.get(i.barang_id) || { kode: i.kode, catatan: [], jumlah: 0, diterima: 0, sisa: 0, lebih: 0 };
+      b.jumlah += i.jumlah; b.diterima += i.diterima; b.sisa += i.sisa; b.lebih += i.lebih;
+      if (i.catatan && !b.catatan.includes(i.catatan)) b.catatan.push(i.catatan);
+      perBarang.set(i.barang_id, b);
+    }
+  }
+  const luar = new Map();
+  for (const x of daftarPo) for (const l of x.luar_po) luar.set(l.kode, (luar.get(l.kode) || 0) + l.diterima);
+  return {
+    barang: [...perBarang.values()].map((b) => ({ ...b, catatan: b.catatan.join('; ') })),
+    luar_po: [...luar].map(([kode, diterima]) => ({ kode, diterima })),
+    po: daftarPo,
+    total: { pcs: jumlah('total_pcs'), diterima: jumlah('total_diterima'), sisa: jumlah('total_sisa'), lebih: jumlah('total_lebih'), nilai: jumlah('total_nilai'), nilai_diterima: jumlah('nilai_diterima') } };
 }
 
 const ALASAN_TUTUP = ['Periode PO expired', 'PO selesai'];

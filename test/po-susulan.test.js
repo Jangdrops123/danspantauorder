@@ -80,3 +80,23 @@ test('susulan ikut perusahaan induk', () => {
   const lain = Number(db.prepare("SELECT id FROM perusahaan WHERE nama = 'PT Dua'").get().id);
   assert.throws(() => po.simpanDraf(db, 0, { induk_id: induk, perusahaan_id: lain, tanggal: '2026-12-04', items: [{ kode: 'B', jumlah: 1, harga: 1000 }] }, 'uji'), /perusahaan lain/);
 });
+
+test('gabungan satu tabel', () => {
+  const { db, idP } = dbUji();
+  const induk = buatPo(db, idP, [{ kode: 'A', jumlah: 10, catatan: 'a' }]);
+  const s = buatPo(db, idP, [{ kode: 'A', jumlah: 5, catatan: 'b' }, { kode: 'B', jumlah: 3 }], { induk_id: induk });
+  terimaBarang(db, induk, [{ kode: 'A', jumlah: 12 }]);
+  terimaBarang(db, s, [{ kode: 'C', jumlah: 1 }]);
+  const g = po.gabungan(db, induk);
+  assert.deepStrictEqual(g.barang.map((b) => [b.kode, b.jumlah, b.diterima, b.sisa, b.lebih, b.catatan]), [['A', 15, 12, 5, 2, 'a; b'], ['B', 3, 0, 3, 0, '']]);
+  assert.deepStrictEqual(g.luar_po.map((x) => [x.kode, x.diterima]), [['C', 1]]);
+});
+
+test('rincian penerimaan', () => {
+  const { db, idP } = dbUji();
+  const id = buatPo(db, idP, [{ kode: 'A', jumlah: 10 }, { kode: 'B', jumlah: 4 }]);
+  terimaBarang(db, id, [{ kode: 'A', jumlah: 3 }]);
+  terimaBarang(db, id, [{ kode: 'A', jumlah: 2 }, { kode: 'B', jumlah: 4 }]);
+  const p = po.detail(db, id);
+  assert.deepStrictEqual(p.penerimaan.map((t) => t.items.map((i) => `${i.kode}:${i.jumlah}`).join(',')), ['A:3', 'A:2,B:4']);
+});
