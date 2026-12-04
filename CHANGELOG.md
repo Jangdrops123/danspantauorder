@@ -20,7 +20,7 @@ CHANGELOG asli dipegang Muezzacorp; isinya digabung ke sini setelah diterima.
 - Barang baru / Duplikasi: SKU, Kode Item, dan Barcode tidak boleh kembar.
 - Pengujian otomatis pertama (`npm test`, folder `test/`).
 - **Pencarian barang dengan keyboard** di Pengajuan, PO, Retur ke Pemasok, Barang Masuk (termasuk barang di luar PO),
-  Transfer, dan Rijek: Enter menampilkan pilihan (maks 10 baris terlihat), ↑/↓ pindah, Enter pilih; Tab ke Qty lalu
+  Transfer, dan Rijek: Enter menampilkan pilihan (5 baris terlihat), ↑/↓ pindah, Enter pilih; Tab ke Qty lalu
   Harga, Enter kembali ke pencarian; angka tidak berubah karena panah / roda mouse; barang yang sama tidak dobel.
 - **PO susulan**: pesanan tambahan dari PO induk (pemasok dan PPN mengikuti induk, barang masuk dicatat terpisah;
   susulan tidak bisa punya susulan).
