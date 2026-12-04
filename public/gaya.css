@@ -372,3 +372,12 @@ dialog::backdrop { background: rgba(3, 6, 14, .7); }
 .detail-barang dt { color: var(--redup); }
 .detail-barang dd { margin: 0; overflow-wrap: anywhere; }
 .saran-barang { max-height: 280px; overflow-y: auto; } /* 5 baris x 56px; sisanya digulir */
+
+/* Menu aksi per kelompok (detail PO) */
+.menu-aksi { position: relative; }
+.menu-aksi > summary { list-style: none; cursor: pointer; }
+.menu-aksi > summary::-webkit-details-marker { display: none; }
+.menu-aksi .isi-menu { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; min-width: 220px; display: flex; flex-direction: column; gap: 4px; padding: 6px; background: var(--panel); border: 1px solid var(--garis); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
+.menu-aksi .isi-menu .tombol { width: 100%; text-align: left; justify-content: flex-start; }
+.bilah-aksi-po { align-items: flex-start; }
+.baris-susulan td:first-child { padding-left: 28px; border-left: 3px solid rgba(124, 108, 255, .5); }

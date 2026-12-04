@@ -133,7 +133,16 @@ function daftar(db, { status = '', cari = '', perusahaan: idP = 0 } = {}) {
     FROM po p JOIN pemasok s ON s.id = p.pemasok_id ${syarat.length ? `WHERE ${syarat.join(' AND ')}` : ''} ORDER BY p.id DESC LIMIT 300`).all(...nilai);
   const hitung = Object.fromEntries(Object.keys(STATUS).map((k) => [k, 0]));
   for (const r of db.prepare('SELECT status, COUNT(*) AS n FROM po WHERE (? = 0 OR perusahaan_id = ?) GROUP BY status').all(p0, p0)) hitung[r.status] = r.n;
-  return { baris: baris.map((b) => ({ ...b, nama_status: STATUS[b.status] || b.status })), hitung };
+  // Susulan diletakkan tepat di bawah induknya (kalau induknya ikut tampil), urut nomor; sisanya tetap terbaru dulu.
+  const adaInduk = new Set(baris.map((b) => b.id));
+  const anak = new Map();
+  for (const b of baris) if (b.induk_id && adaInduk.has(b.induk_id)) anak.set(b.induk_id, [...(anak.get(b.induk_id) || []), b]);
+  const urut = [];
+  for (const b of baris) {
+    if (b.induk_id && adaInduk.has(b.induk_id)) continue;
+    urut.push(b, ...(anak.get(b.id) || []).sort((x, y) => x.id - y.id));
+  }
+  return { baris: urut.map((b) => ({ ...b, nama_status: STATUS[b.status] || b.status })), hitung };
 }
 
 /** Simpan draf baru (id kosong) atau ubah draf. `pengajuan_id` menautkan PO ke pengajuan yang disetujui. */
@@ -281,7 +290,7 @@ function batalkan(db, id, alasan = '', oleh = '') {
  */
 function terbuka(db, { denganHarga = false, perusahaan: idP = 0 } = {}) {
   const p0 = parseInt(idP, 10) || 0;
-  return db.prepare(`SELECT p.id, p.nomor, p.tanggal, s.nama AS pemasok FROM po p JOIN pemasok s ON s.id = p.pemasok_id
+  return db.prepare(`SELECT p.id, p.nomor, p.tanggal, s.nama AS pemasok, (SELECT x.nomor FROM po x WHERE x.id = p.induk_id) AS induk_nomor FROM po p JOIN pemasok s ON s.id = p.pemasok_id
     WHERE p.status IN ('dipesan', 'sebagian') AND (? = 0 OR p.perusahaan_id = ?) ORDER BY p.id DESC LIMIT 200`).all(p0, p0)
     .map((p) => {
       const harga = denganHarga ? hargaPo(db, p.id) : null;

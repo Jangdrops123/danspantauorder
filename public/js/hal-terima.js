@@ -66,7 +66,7 @@ HAL['barang-masuk'] = {
         ${kepala(dok ? 'Lanjutkan draf barang masuk' : 'Barang masuk baru', 'Simpan sebagai draf dulu kalau belum yakin. Stok baru bertambah saat diposting.')}
         <form id="form-terima">
           <div class="kartu">
-            ${poTerbuka.length ? `<label>Untuk PO (opsional)<select name="po_id"><option value="">— bukan dari PO —</option>${poTerbuka.map((p) => `<option value="${p.id}" ${dok && dok.po_id === p.id ? 'selected' : ''}>${esc(p.nomor)} · ${esc(p.pemasok)}</option>`).join('')}</select></label>
+            ${poTerbuka.length ? `<label>Untuk PO (opsional)<select name="po_id"><option value="">— bukan dari PO —</option>${poTerbuka.map((p) => `<option value="${p.id}" ${dok && dok.po_id === p.id ? 'selected' : ''}>${esc(p.nomor)} · ${esc(p.pemasok)}${p.induk_nomor ? ` · susulan dari ${esc(p.induk_nomor)}` : ''}</option>`).join('')}</select></label>
             <div id="ringkas-po"></div>
             <p class="redup kecil-teks" style="margin-top:-6px">Memilih PO mengisi pemasok, sisa barang yang belum datang, dan harga belinya. Kalau harga saat barang datang berbeda dari PO, ubah di sini; perubahannya ditampilkan dulu untuk disetujui sebelum diposting.</p>` : ''}
             <div class="baris">

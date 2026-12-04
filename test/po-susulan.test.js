@@ -100,3 +100,20 @@ test('rincian penerimaan', () => {
   const p = po.detail(db, id);
   assert.deepStrictEqual(p.penerimaan.map((t) => t.items.map((i) => `${i.kode}:${i.jumlah}`).join(',')), ['A:3', 'A:2,B:4']);
 });
+
+test('susulan di bawah induk', () => {
+  const { db, idP } = dbUji();
+  const induk = buatPo(db, idP, [{ kode: 'A', jumlah: 1 }]);
+  const lain = buatPo(db, idP, [{ kode: 'B', jumlah: 1 }]);
+  const s = buatPo(db, idP, [{ kode: 'C', jumlah: 1 }], { induk_id: induk });
+  assert.deepStrictEqual(po.daftar(db, {}).baris.map((b) => b.id), [lain, induk, s]);
+  assert.strictEqual(po.terbuka(db, {}).find((x) => x.id === s).induk_nomor, po.ambilKepala(db, induk).nomor);
+});
+
+test('susulan tanpa induk di hasil', () => {
+  const { db, idP } = dbUji();
+  const induk = buatPo(db, idP, [{ kode: 'A', jumlah: 1 }]);
+  const s = buatPo(db, idP, [{ kode: 'C', jumlah: 1 }], { induk_id: induk });
+  terimaBarang(db, s, [{ kode: 'C', jumlah: 1 }]); // susulan selesai, induk masih dipesan
+  assert.deepStrictEqual(po.daftar(db, { status: 'selesai' }).baris.map((b) => b.id), [s]);
+});
