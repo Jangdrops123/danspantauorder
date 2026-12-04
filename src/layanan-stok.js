@@ -22,9 +22,9 @@ function pastikanBarang(db, kode, idPerusahaan) {
   return Number(r.lastInsertRowid);
 }
 
-/** Cari barang lewat kodenya di satu perusahaan (tanpa membuatnya). */
+/** Cari barang lewat kodenya di satu perusahaan (tanpa membuatnya). Barang yang sudah dihapus (lunak) dianggap tidak ada. */
 function cariBarang(db, kode, idPerusahaan) {
-  return db.prepare('SELECT * FROM barang WHERE kode = ? AND perusahaan_id IS ?').get(String(kode || '').replace(/\s+/g, ' ').trim(), idPerusahaan || perusahaan.utama(db)) || null;
+  return db.prepare('SELECT * FROM barang WHERE kode = ? AND perusahaan_id IS ? AND dihapus_pada IS NULL').get(String(kode || '').replace(/\s+/g, ' ').trim(), idPerusahaan || perusahaan.utama(db)) || null;
 }
 
 /** Satu kode jual diurai menjadi barang fisiknya: bundle menjadi isinya, barang biasa tetap dirinya. Map id -> jumlah per 1 kode. */

@@ -31,8 +31,10 @@ function simpanBarang(db, isian, { perusahaan: idP, oleh = '' } = {}) {
   if (link && !/^https:\/\/[^\s]+$/i.test(link)) throw new Error('Link Foto harus alamat yang diawali https://');
   if (kode.includes('+')) throw new Error('SKU tidak boleh memakai tanda + (itu pemisah SKU gabungan di marketplace).');
   if (kode.length > 80) throw new Error('SKU maksimal 80 karakter.');
+  if (teks(isian.jenis).toLowerCase() === 'bundle' && ada(isian.stok)) throw new Error('Bundle tidak punya stok sendiri; kosongkan kolom Stok.');
   const p = idP || perusahaan.utama(db);
-  const lama = stok.cariBarang(db, kode, p);
+  // Termasuk barang yang sudah dihapus (lunak): SKU-nya didaftarkan lagi dengan menghidupkan baris lama.
+  const lama = db.prepare('SELECT * FROM barang WHERE kode = ? AND perusahaan_id IS ?').get(kode, p) || null;
   const status = lama && !lama.dihapus_pada ? 'diperbarui' : 'baru';
   const id = lama ? lama.id : stok.pastikanBarang(db, kode, p);
   const sebelum = lama ? stok.ambilBarang(db, id) : {};
@@ -143,6 +145,14 @@ const AKSI = { aktifkan: 'Aktifkan barang', nonaktifkan: 'Nonaktifkan barang', h
 /** Alasan satu barang tidak boleh dihapus, atau '' kalau boleh. */
 function alasanTidakBolehHapus(db, b) {
   if (b.stok !== 0) return `stoknya masih ${b.stok} (nolkan dulu lewat Stok Opname)`;
+  // Dokumen yang belum selesai akan menulis stok / HPP ke barang ini saat diposting.
+  const DOKUMEN = [
+    ['Barang Masuk', "SELECT 1 AS x FROM terima_item i JOIN terima t ON t.id = i.terima_id WHERE i.barang_id = ? AND t.status = 'draf' LIMIT 1"],
+    ['Purchase Order', "SELECT 1 AS x FROM po_item i JOIN po t ON t.id = i.po_id WHERE i.barang_id = ? AND t.status IN ('draf', 'dipesan', 'sebagian') LIMIT 1"],
+    ['Pengajuan', "SELECT 1 AS x FROM pengajuan_item i JOIN pengajuan t ON t.id = i.pengajuan_id WHERE i.barang_id = ? AND t.status IN ('diajukan', 'disetujui') LIMIT 1"],
+    ['Retur ke Pemasok', "SELECT 1 AS x FROM retur_beli_item i JOIN retur_beli t ON t.id = i.retur_id WHERE i.barang_id = ? AND t.status = 'draf' LIMIT 1"],
+  ];
+  for (const [nama, sql] of DOKUMEN) if (db.prepare(sql).get(b.id)) return `masih ada di dokumen yang belum selesai (${nama})`;
   if (db.prepare('SELECT 1 AS x FROM bundle_isi WHERE barang_id = ? LIMIT 1').get(b.id)) return 'menjadi isi bundle lain';
   if (db.prepare('SELECT 1 AS x FROM barang WHERE kemasan_id = ? AND dihapus_pada IS NULL LIMIT 1').get(b.id)) return 'dipakai sebagai dus barang lain';
   for (const o of db.prepare("SELECT id FROM orders WHERE status = 'masuk'").all()) {
