@@ -32,15 +32,17 @@ function kepalaCetak(idPerusahaan) {
   };
 }
 
-/** Buka jendela cetak berisi satu dokumen. `isiHtml` harus sudah di-esc() oleh pemanggil. */
-function cetakDokumen(judul, isiHtml, idPerusahaan) {
+/**
+ * HTML lengkap satu dokumen cetak (kop perusahaan + isi). Dipakai jendela cetak dan gambar PNG, supaya isinya sama persis.
+ * `isiHtml` harus sudah di-esc() oleh pemanggil. `logo` = pengganti alamat logo (data URL untuk gambar).
+ */
+function htmlDokumen(judul, isiHtml, idPerusahaan, { logo } = {}) {
   const kop = kepalaCetak(idPerusahaan);
+  const gambarLogo = logo === undefined ? kop.logo : logo;
   isiHtml = String(isiHtml).replace(/<a class="tautan-foto"[^>]*>[ \t\r\n]*<img[^>]*>[ \t\r\n]*<\/a>/g, '');
   const usaha = (document.querySelector('[data-nama-usaha]') || {}).textContent || '';
-  const j = window.open('', '_blank');
-  if (!j) { alert('Jendela cetak diblokir browser. Izinkan pop-up untuk alamat ini, lalu coba lagi.'); return; }
-  j.document.write(`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>${esc(judul)}</title><style>
-    body { font: 13px/1.45 Arial, sans-serif; color: #111; margin: 24px; }
+  return `<!doctype html><html lang="id"><head><meta charset="utf-8"><title>${esc(judul)}</title><style>
+    body { font: 13px/1.45 Arial, sans-serif; color: #111; margin: 24px; background: #fff; }
     h1 { font-size: 18px; margin: 0 0 2px; } .usaha { font-size: 15px; font-weight: 700; }
     .atas { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #111; padding-bottom: 8px; margin-bottom: 12px; }
     table { width: 100%; border-collapse: collapse; margin-top: 10px; }
@@ -50,12 +52,66 @@ function cetakDokumen(judul, isiHtml, idPerusahaan) {
     .ttd { display: flex; gap: 40px; margin-top: 46px; } .ttd div { flex: 1; text-align: center; border-top: 1px solid #111; padding-top: 4px; }
     @media print { body { margin: 10mm; } }
   </style></head><body>
-    <div class="atas"><div style="display:flex;gap:12px;align-items:center">${kop.logo ? `<img src="${esc(kop.logo)}" alt="" style="max-height:54px;max-width:120px">` : ''}<div><div class="usaha">${esc(kop.nama || usaha)}</div>${kop.rincian ? `<div style="font-size:11px;color:#444">${esc(kop.rincian)}</div>` : ''}<h1>${esc(judul)}</h1></div></div><div>Dicetak ${esc(new Date().toLocaleString('id-ID'))}</div></div>
+    <div class="atas"><div style="display:flex;gap:12px;align-items:center">${gambarLogo ? `<img src="${esc(gambarLogo)}" alt="" style="max-height:54px;max-width:120px">` : ''}<div><div class="usaha">${esc(kop.nama || usaha)}</div>${kop.rincian ? `<div style="font-size:11px;color:#444">${esc(kop.rincian)}</div>` : ''}<h1>${esc(judul)}</h1></div></div><div>Dicetak ${esc(new Date().toLocaleString('id-ID'))}</div></div>
     ${isiHtml}
-  </body></html>`);
+  </body></html>`;
+}
+
+/** Buka jendela cetak berisi satu dokumen. `isiHtml` harus sudah di-esc() oleh pemanggil. */
+function cetakDokumen(judul, isiHtml, idPerusahaan) {
+  const j = window.open('', '_blank');
+  if (!j) { alert('Jendela cetak diblokir browser. Izinkan pop-up untuk alamat ini, lalu coba lagi.'); return; }
+  j.document.write(htmlDokumen(judul, isiHtml, idPerusahaan));
   j.document.close();
   j.focus();
   setTimeout(() => j.print(), 250);
+}
+
+/** Gambar dari alamat (logo) sebagai data URL, supaya ikut tergambar di PNG. Gagal -> ''. */
+async function jadiDataUrl(alamat) {
+  if (!alamat) return '';
+  try {
+    const b = await (await fetch(alamat, { credentials: 'same-origin' })).blob();
+    return await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => ok(''); r.readAsDataURL(b); });
+  } catch (e) { return ''; }
+}
+
+/**
+ * Jadikan dokumen cetak gambar PNG (lebar 900 px, skala 2), lalu bagikan lewat menu bagikan bawaan (HP: pilih WhatsApp)
+ * atau unduh bila browser tidak bisa membagikan berkas (PC). Tanpa pustaka: HTML -> SVG foreignObject -> canvas.
+ * @returns {Promise<'dibagikan'|'diunduh'>}
+ */
+async function kirimGambarDokumen(judul, isiHtml, idPerusahaan, namaFile) {
+  const LEBAR = 900;
+  const logo = await jadiDataUrl(kepalaCetak(idPerusahaan).logo);
+  const doc = new DOMParser().parseFromString(htmlDokumen(judul, isiHtml, idPerusahaan, { logo }), 'text/html');
+  // Ukur tinggi isi di bingkai tersembunyi selebar gambar.
+  const bingkai = document.createElement('iframe');
+  bingkai.style.cssText = `position:fixed;left:-10000px;top:0;width:${LEBAR}px;height:10px;border:0`;
+  document.body.append(bingkai);
+  bingkai.contentDocument.open(); bingkai.contentDocument.write(doc.documentElement.outerHTML); bingkai.contentDocument.close();
+  await new Promise((ok) => setTimeout(ok, 150));
+  const tinggi = Math.ceil(bingkai.contentDocument.documentElement.scrollHeight);
+  bingkai.remove();
+  const gaya = [...doc.querySelectorAll('style')].map((g) => g.textContent).join(' ');
+  const badan = new XMLSerializer().serializeToString(doc.body).replace(/<body/, '<div').replace(/<\/body>$/, '</div>');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${LEBAR}" height="${tinggi}"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml"><style>${gaya.replace(/body \{/g, 'div.badan-faktur {')}</style>${badan.replace('<div', '<div class="badan-faktur"')}</div></foreignObject></svg>`;
+  const gambar = new Image();
+  await new Promise((ok, gagal) => { gambar.onload = ok; gambar.onerror = () => gagal(new Error('Gambar faktur gagal dibuat.')); gambar.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`; });
+  const kanvas = document.createElement('canvas');
+  kanvas.width = LEBAR * 2; kanvas.height = tinggi * 2;
+  const k = kanvas.getContext('2d');
+  k.scale(2, 2); k.fillStyle = '#fff'; k.fillRect(0, 0, LEBAR, tinggi); k.drawImage(gambar, 0, 0);
+  const blob = await new Promise((ok) => kanvas.toBlob(ok, 'image/png'));
+  const berkas = new File([blob], namaFile, { type: 'image/png' });
+  if (navigator.canShare && navigator.canShare({ files: [berkas] })) {
+    try { await navigator.share({ files: [berkas], title: judul }); return 'dibagikan'; } catch (e) { if (e.name === 'AbortError') return 'dibagikan'; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = namaFile; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  alert('Gambar terunduh. Lampirkan di WhatsApp Web.');
+  return 'diunduh';
 }
 
 /** Sama dengan cetakDokumen, tetapi perusahaan pemilik dokumennya disebut di depan. */
