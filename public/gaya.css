@@ -381,3 +381,4 @@ dialog::backdrop { background: rgba(3, 6, 14, .7); }
 .menu-aksi .isi-menu .tombol { width: 100%; text-align: left; justify-content: flex-start; }
 .bilah-aksi-po { align-items: flex-start; }
 .baris-susulan td:first-child { padding-left: 28px; border-left: 3px solid rgba(124, 108, 255, .5); }
+.menu-aksi.ke-atas .isi-menu { top: auto; bottom: calc(100% + 4px); }

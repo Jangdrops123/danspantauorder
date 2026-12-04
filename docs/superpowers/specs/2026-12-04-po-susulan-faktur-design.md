@@ -116,3 +116,4 @@ ketajaman), uji untuk: aturan selesai (pas / lebih / kurang / luar PO), validasi
 | R5 | **Daftar PO: susulan tepat di bawah PO induknya** (menjorok), walau nomornya lebih baru. | §5.6 |
 | R6 | Pilihan PO di Barang Masuk memberi tanda "susulan dari <nomor induk>". | temuan uji ulang |
 | R7 | Perbaikan bug: kolom catatan per barang bernama `catatan_barang` agar catatan umum PO / keperluan Pengajuan tidak tersimpan kosong. | temuan uji ulang |
+| R8 | Menu aksi per kelompok membuka **ke bawah**, atau **ke atas** bila ruang di bawah layar tidak cukup dan ruang di atas lebih lega. | R4 (arah menu) |

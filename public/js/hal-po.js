@@ -9,6 +9,16 @@ function menuAksi(label, isiTombol, utama = false) {
 document.addEventListener('click', (e) => {
   for (const m of document.querySelectorAll('details.menu-aksi[open]')) if (!m.contains(e.target) || e.target.closest('.isi-menu .tombol')) m.open = false;
 });
+// Menu membuka ke bawah; kalau ruang di bawah tidak cukup dan di atas lebih lega, membuka ke atas.
+document.addEventListener('toggle', (e) => {
+  const m = e.target;
+  if (!m.matches || !m.matches('details.menu-aksi') || !m.open) return;
+  m.classList.remove('ke-atas');
+  const isi = m.querySelector('.isi-menu');
+  const kotak = m.getBoundingClientRect();
+  const bawah = window.innerHeight - kotak.bottom;
+  if (bawah < isi.offsetHeight + 8 && kotak.top > bawah) m.classList.add('ke-atas');
+}, true);
 
 HAL['purchase-order'] = {
   async muat(isi, param) {
