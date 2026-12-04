@@ -3,7 +3,7 @@
 // limpahan). Jumlah stok per rak tidak dipisah: stok tetap satu angka per barang. Lokasi ikut tampil di Stok Barang, lembar hitung opname,
 // dan saat resi di-scan di tab "Ambil Barang" supaya petugas tahu harus ke rak mana.
 const { sekarang } = require('./waktu');
-const { pecahSku, pastikanBarang } = require('./layanan-stok');
+const { pecahSku, cariBarang } = require('./layanan-stok');
 
 function rapikanKode(kode) {
   const k = String(kode || '').replace(/\s+/g, ' ').trim().toUpperCase();
@@ -118,27 +118,19 @@ function barangDenganLokasi(db, { cari = '', lokasi = '', perusahaan: idP = 0 } 
 }
 
 /**
- * Isi lokasi banyak barang dari file: [{ kode, lokasi }]. Lokasi yang belum ada dibuat.
- * Beberapa rak ditulis dipisah koma ("A-01, B-07"): yang pertama rak utama, sisanya rak lain.
+ * Atur rak satu barang dari satu baris file Upload Massal: { kode, lokasi }. Rak yang belum ada dibuat.
+ * Beberapa rak ditulis dipisah koma ("A-01, B-07"): yang pertama rak utama, sisanya rak lain. Barang harus sudah terdaftar.
  */
-function aturDariDaftar(db, baris, idPerusahaan) {
-  let diatur = 0; let lokasiBaru = 0; const galat = [];
-  const jumlahAwal = db.prepare('SELECT COUNT(*) AS n FROM lokasi').get().n;
-  for (const b of baris) {
-    try {
-      const kode = pecahSku(b.kode)[0];
-      if (!kode || String(b.kode).includes('+')) throw new Error('kode barang tidak sah');
-      const idBarang = pastikanBarang(db, kode.slice(0, 80), idPerusahaan);
-      const idRak = [...new Set(String(b.lokasi || '').split(/[,;|]/).map((x) => x.trim()).filter(Boolean).map((x) => pastikanLokasi(db, x)))];
-      db.prepare('UPDATE barang SET lokasi_id = ? WHERE id = ?').run(idRak[0] || null, idBarang);
-      aturLokasiLain(db, idBarang, idRak.slice(1));
-      diatur++;
-    } catch (e) {
-      if (galat.length < 10) galat.push(`${b.kode}: ${e.message}`);
-    }
-  }
-  lokasiBaru = db.prepare('SELECT COUNT(*) AS n FROM lokasi').get().n - jumlahAwal;
-  return { diatur, lokasiBaru, galat };
+function aturDariBaris(db, b, idPerusahaan) {
+  const kode = pecahSku(b.kode)[0];
+  if (!kode || String(b.kode).includes('+')) throw new Error('Kode barang tidak sah.');
+  const barang = cariBarang(db, kode, idPerusahaan);
+  if (!barang || barang.dihapus_pada) throw new Error(`SKU "${kode}" belum terdaftar. Daftarkan dulu barangnya di Stok Barang.`);
+  const idRak = [...new Set(String(b.lokasi || '').split(/[,;|]/).map((x) => x.trim()).filter(Boolean).map((x) => pastikanLokasi(db, x)))];
+  if (!idRak.length) throw new Error('Lokasi wajib diisi.');
+  db.prepare('UPDATE barang SET lokasi_id = ? WHERE id = ?').run(idRak[0], barang.id);
+  aturLokasiLain(db, barang.id, idRak.slice(1));
+  return 'diperbarui';
 }
 
 /** Lokasi untuk satu SKU pesanan (SKU gabungan "A + B" bisa punya dua lokasi): "A-01 + B-02". */
@@ -160,5 +152,5 @@ function lokasiLainUntukSku(db, sku, idPerusahaan) {
 module.exports = {
   aturLokasiLain, lokasiLainUntukSku, SQL_LAIN,
   daftarLokasi, ambilLokasi, pastikanLokasi, buatLokasi, buatBerurutan, ubahLokasi, hapusLokasi,
-  aturLokasiBarang, barangDenganLokasi, aturDariDaftar, lokasiUntukSku,
+  aturLokasiBarang, barangDenganLokasi, aturDariBaris, lokasiUntukSku,
 };

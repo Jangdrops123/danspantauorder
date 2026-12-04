@@ -294,14 +294,16 @@ const JENIS = {
     },
     simpan: (db, b, oleh, lingkup) => master.simpanBundle(db, b, { perusahaan: perusahaanKerja(db, lingkup), oleh }),
   },
+  lokasi: {
+    nama: 'Lokasi Rak Barang', izin: 'lokasi', menu: '#/lokasi', ket: 'Rak tempat tiap barang disimpan. Barangnya harus sudah terdaftar; rak yang belum ada dibuat otomatis.',
+    kolom: [['kode', 'Kode', true, 'Aulet Cream 40', 'Bellina Black 39', 'Nama Barang (SKU).', ['kode barang', 'sku', 'kode sku', 'nama barang (sku)']], ['lokasi', 'Lokasi', true, 'A-01-1', 'A-01-2, B-03-1', 'Kode rak. Beberapa rak dipisah koma; yang pertama rak utama.', ['rak', 'lokasi rak', 'kode lokasi', 'kode rak']]],
+    simpan: (db, b, oleh, lingkup) => require('./layanan-lokasi').aturDariBaris(db, b, perusahaanKerja(db, lingkup)),
+  },
 };
 
 // Upload yang punya halaman sendiri: di sini hanya disediakan file contohnya dan tautan ke halamannya.
 const HANYA_CONTOH = {
-  lokasi: {
-    nama: 'Lokasi Rak Barang', izin: 'lokasi', menu: '#/lokasi', ket: 'Rak tempat tiap barang disimpan. Di-upload dari tombol "Upload dari file" di menu Lokasi & Rak.',
-    kolom: [['kode', 'Kode', true, 'Aulet Cream 40', 'Bellina Black 39', 'Kode barang.'], ['lokasi', 'Lokasi', true, 'A-01-1', 'A-01-2, B-03-1', 'Kode rak. Beberapa rak dipisah koma; yang pertama rak utama.']],
-  },
+
   'daftar-barang': {
     nama: 'Daftar barang untuk dokumen (Pengajuan, PO, Barang Masuk, Retur)', izin: '', menu: '', ket: 'Dipakai lewat tombol "Isi dari file" di formulir Pengajuan, Purchase Order, Barang Masuk, dan Retur ke Pemasok.',
     kolom: [['kode', 'Kode', true, 'Aulet Cream 40', 'Bellina Black 39', 'Kode barang.', ['kode barang', 'sku', 'kode sku']], ['jumlah', 'Jumlah', true, 24, 12, 'Jumlah pcs.', ['qty', 'jumlah masuk', 'pcs']],

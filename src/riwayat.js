@@ -27,7 +27,6 @@ const AKSI = [
   [/^\/pos\/jual\/\d+\/batal$/, 'Kasir: batalkan penjualan'],
   [/^\/lokasi$/, 'Tambah lokasi rak', 'stok'],
   [/^\/lokasi\/berurutan$/, 'Tambah banyak lokasi rak', 'stok'],
-  [/^\/lokasi\/unggah$/, 'Upload lokasi barang dari file', 'stok'],
   [/^\/lokasi\/\d+$/, 'Ubah lokasi rak', 'stok'],
   [/^\/lokasi\/\d+\/hapus$/, 'Hapus lokasi rak', 'stok'],
   [/^\/terima\/\d+\/posting$/, 'Posting barang masuk (stok bertambah)', 'stok'],

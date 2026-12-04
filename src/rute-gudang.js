@@ -11,7 +11,6 @@ const foto = require('./layanan-foto-rijek');
 const unggah = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
 const unggahFoto = multer({ storage: multer.memoryStorage(), limits: { fileSize: 3 * 1024 * 1024, files: 1 } });
 
-const ALIAS_LOKASI = { kode: ['kode', 'kode barang', 'sku', 'kode sku'], lokasi: ['lokasi', 'rak', 'lokasi rak', 'kode lokasi', 'kode rak'] };
 const ALIAS_OPNAME = { kode: ['kode', 'kode barang', 'sku', 'kode sku'], hitung: ['hasil hitung', 'hitung', 'stok fisik', 'jumlah', 'qty'] };
 const ALIAS_TERIMA = {
   kode: ['kode', 'kode barang', 'sku', 'kode sku'],
@@ -59,12 +58,6 @@ function pasangRuteGudang(r, db, khususAdmin, butuh, folderFoto) {
   r.post('/lokasi/berurutan', butuh('lokasi'), (req, res) => res.json(transaksi(db, () => lokasi.buatBerurutan(db, req.body))));
   r.post('/lokasi/barang/:id', butuh('lokasi'), (req, res) => { transaksi(db, () => lokasi.aturLokasiBarang(db, id(req), req.body.lokasi_id)); res.json({ ok: true }); });
   r.post('/lokasi/barang/:id/lain', butuh('lokasi'), (req, res) => res.json({ jumlah: transaksi(db, () => lokasi.aturLokasiLain(db, id(req), req.body.lokasi_ids)) }));
-  r.post('/lokasi/unggah', butuh('lokasi'), unggah.single('file'), (req, res) => {
-    if (!req.file) return res.status(400).json({ pesan: 'Pilih file dulu.' });
-    const baris = bacaTabel(req.file.buffer, ALIAS_LOKASI, ['kode', 'lokasi']);
-    if (!baris) return res.status(400).json({ pesan: 'Kolom "Kode" dan "Lokasi" tidak ditemukan di file.' });
-    res.json(transaksi(db, () => lokasi.aturDariDaftar(db, baris.map((b) => ({ kode: b.kode, lokasi: teks(b.ambil('lokasi')) })), require('./layanan-perusahaan').kerja(db, req.lingkup))));
-  });
   r.post('/lokasi/:id', butuh('lokasi'), (req, res) => { lokasi.ubahLokasi(db, id(req), req.body); res.json({ ok: true }); });
   r.post('/lokasi/:id/hapus', khususAdmin, (req, res) => { lokasi.hapusLokasi(db, id(req)); res.json({ ok: true }); });
 

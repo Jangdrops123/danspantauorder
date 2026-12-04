@@ -15,7 +15,7 @@ HAL.lokasi = {
         </div>
         <div class="kartu">
           <div class="kepala-kartu"><h2>Barang dan lokasinya</h2>
-            <div><button class="tombol kecil" id="unggah-lokasi">Upload dari file</button><input type="file" id="file-lokasi" accept=".xlsx,.xls,.csv" hidden></div></div>
+            <div>${tombolImpor('lokasi', 'Upload dari file')}</div></div>
           <div class="baris" style="margin-bottom:10px">
             <input id="cari-barang-lokasi" placeholder="Cari kode / nama barang…">
             <select id="saring-lokasi" style="flex:0 0 190px"></select>
@@ -151,23 +151,6 @@ HAL.lokasi = {
         } catch (err) { galatDiDialog(err); }
       };
     };
-
-    const fileLokasi = document.getElementById('file-lokasi');
-    document.getElementById('unggah-lokasi').onclick = () => {
-      if (confirm('Upload file berisi kolom "Kode" (kode barang) dan "Lokasi".\nBeberapa rak ditulis dipisah koma (A-01, B-07): yang pertama rak utama, sisanya rak lain.\nLokasi yang belum ada dibuat otomatis; lokasi yang dikosongkan menghapus lokasi barang itu.\n\nLanjut pilih file?')) fileLokasi.click();
-    };
-    fileLokasi.addEventListener('change', async () => {
-      const file = fileLokasi.files[0];
-      fileLokasi.value = '';
-      if (!file) return;
-      info.innerHTML = `<div class="peringatan biru">Membaca <b>${esc(file.name)}</b>…</div>`;
-      try {
-        const d = await api('/lokasi/unggah', { file });
-        info.innerHTML = `<div class="peringatan ${d.galat.length ? 'kuning' : 'hijau'}"><div><b>${d.diatur} barang diatur lokasinya</b>, ${d.lokasiBaru} lokasi baru dibuat.
-          ${d.galat.length ? `<br>Yang dilewati: ${d.galat.map(esc).join('; ')}` : ''}</div></div>`;
-        await muatSemua();
-      } catch (err) { info.innerHTML = `<div class="peringatan merah"><div><b>File ditolak:</b> ${esc(err.message)}</div></div>`; }
-    });
 
     await muatSemua();
   },
