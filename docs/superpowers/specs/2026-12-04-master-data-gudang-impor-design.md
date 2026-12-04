@@ -156,3 +156,10 @@ Tidak ada DROP, recreate, atau ganti nama kolom.
 Susunan modul dan nama fungsi, bentuk JSON pratinjau, tampilan pop-up (ikut gaya `gaya.css`), batas ukuran ZIP,
 dan pembuatan folder `test/` beserta uji untuk: aturan lewati-baris, sel kosong tidak menimpa, daftar tunggu dari Desty/pesanan,
 penolakan scan, aksi massal dengan id asing, dan duplikasi yang bentrok.
+
+## 9. Revisi pemilik (4 Desember 2026)
+| # | Revisi |
+|---|---|
+| G1 | Tombol per baris **"+ Masuk", "− Keluar", dan ikon Hapus** di Stok Barang dihapus. Kolom aksi tinggal Edit dan Duplikasi. Hapus hanya lewat centang → bilah aksi massal (khusus Admin). |
+| G2 | Halaman baru di menu Gudang: **Stok Masuk** dan **Stok Keluar**, form seperti Pengajuan (pencarian keyboard + tabel barang + catatan per barang). Stok Masuk: keterangan, jumlah, harga beli opsional (kosong = HPP tetap; hanya untuk akun yang boleh melihat HPP). Stok Keluar: alasan wajib + "dicatat sebagai biaya?" untuk semua barang di form, jumlah tidak boleh melebihi stok, bundle ditolak. Semua barang tersimpan bersama atau tidak sama sekali; hasilnya di Riwayat Keluar-Masuk (tanpa nomor dokumen baru). Hak akses: kunci `stok-masuk` / `stok-keluar`, otomatis diberikan ke peran yang sudah punya `stok`. |
+| G3 | Menu **Barang Masuk** dipindah dari Gudang ke **Pembelian**, tepat di bawah Purchase Order. Isi dan hak akses tidak berubah. |
