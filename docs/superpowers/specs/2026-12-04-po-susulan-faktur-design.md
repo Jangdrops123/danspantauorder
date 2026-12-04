@@ -105,3 +105,14 @@ atau riwayat penerimaan PO lama berubah.
 ## 8. Diserahkan ke pembangun
 Susunan fungsi, tampilan tombol dan kotak ringkasan (ikut gaya yang ada), ukuran gambar (lebar ±900 px, skala 2 untuk
 ketajaman), uji untuk: aturan selesai (pas / lebih / kurang / luar PO), validasi `induk_id`, daftar susulan di detail.
+
+## 9. Revisi pemilik (4 Desember 2026, setelah uji ulang)
+| # | Revisi | Menggantikan |
+|---|---|---|
+| R1 | Pilihan **"Tampilkan barcode di faktur" dihapus** beserta kolom barcode. | §5.4 pilihan barcode, §7 "kolom barcode default mati" |
+| R2 | **Faktur gabungan = satu tabel barang**: barang yang sama dari induk + susulan dijumlahkan per baris (dipesan, datang, sisa, lebih, catatan). Di atasnya daftar PO yang ikut (nomor, status, nilai); di bawahnya total. Daftar PO di layar tetap terpisah. | §5.4 "satu bagian per PO" |
+| R3 | **Rincian tiap barang datang**: kartu "Barang masuk untuk PO ini" memberi urutan ke-1, ke-2, …; klik membuka pop-up barang + jumlah kiriman itu. Data ikut di `GET /po/:id` (tanpa izin Barang Masuk tambahan). | baru |
+| R4 | **Aksi detail PO dikelompokkan**: satu tombol menu per kelompok — Proses (Catat barang datang, Catat tagihan, Buat PO susulan), Cetak (Cetak PO, Faktur gabungan, PDF ringkasan / sisa / sisa & selisih), Kirim WA (Gambar PO, Gambar faktur gabungan), Tutup (Tutup PO, Batalkan PO). Isi menu mengikuti status. | §5.2/§5.5 tombol terpisah |
+| R5 | **Daftar PO: susulan tepat di bawah PO induknya** (menjorok), walau nomornya lebih baru. | §5.6 |
+| R6 | Pilihan PO di Barang Masuk memberi tanda "susulan dari <nomor induk>". | temuan uji ulang |
+| R7 | Perbaikan bug: kolom catatan per barang bernama `catatan_barang` agar catatan umum PO / keperluan Pengajuan tidak tersimpan kosong. | temuan uji ulang |

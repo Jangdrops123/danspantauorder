@@ -37,3 +37,6 @@ berubah karena panah/roda mouse; form tidak bisa lagi diisi dengan mouse.
 
 ## Diserahkan ke pembangun
 Bentuk fungsi komponen, gaya pop-up (ikut `.baris-saran` yang ada), dan pemeriksaan di browser per form.
+
+## Revisi pemilik (4 Desember 2026, setelah uji ulang)
+- Pop-up hasil pencarian menampilkan **5 baris** (bukan 10); sisanya digulir. Berlaku di semua form.
