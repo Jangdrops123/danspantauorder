@@ -56,7 +56,7 @@ function pasangRutePembelian(r, db, khususAdmin, butuh, folderLampiran) {
   r.post('/po', butuh('purchase-order'), (req, res) => res.json({ id: po.simpanDraf(db, 0, denganPerusahaan(req), oleh(req)) }));
   r.post('/po/:id', butuh('purchase-order'), (req, res) => res.json({ id: po.simpanDraf(db, id(req), denganPerusahaan(req), oleh(req)) }));
   r.post('/po/:id/pesan', butuh('purchase-order'), (req, res) => res.json({ nomor: po.pesan(db, id(req), oleh(req)) }));
-  r.post('/po/:id/tutup', butuh('purchase-order'), (req, res) => { po.tutup(db, id(req), req.body.alasan, oleh(req)); res.json({ ok: true }); });
+  r.post('/po/:id/tutup', butuh('purchase-order'), (req, res) => { po.tutup(db, id(req), { alasan: req.body.alasan, catatan: req.body.catatan }, oleh(req)); res.json({ ok: true }); });
   r.post('/po/:id/batal', butuh('purchase-order'), (req, res) => {
     if (po.ambilKepala(db, id(req)).status !== 'draf' && !admin(req)) return res.status(403).json({ pesan: 'Hanya admin yang boleh membatalkan PO yang sudah dipesan.' });
     po.batalkan(db, id(req), req.body.alasan, oleh(req));

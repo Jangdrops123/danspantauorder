@@ -177,26 +177,29 @@ function pesan(db, id, oleh = '') {
 }
 
 /**
- * Samakan status PO dengan barang yang sudah datang. Dipanggil setiap kali dokumen Barang Masuk
+ * Samakan status PO dengan barang yang sudah datang (selesai hanya bila semua barang datang pas). Dipanggil setiap kali dokumen Barang Masuk
  * untuk PO ini diposting atau dibatalkan. PO yang ditutup manual tidak dibuka lagi.
  */
 function segarkanStatus(db, id) {
   const p = db.prepare('SELECT * FROM po WHERE id = ?').get(parseInt(id, 10) || 0);
   if (!p || ['draf', 'batal'].includes(p.status) || p.ditutup_pada) return p ? p.status : null;
   const items = barisItem(db, p.id);
-  const lengkap = items.every((i) => i.diterima >= i.jumlah);
+  // Selesai otomatis hanya bila datangnya PAS. Lebih, kurang, atau ada barang di luar PO: ditutup manual dengan alasan.
+  const lengkap = items.every((i) => i.diterima === i.jumlah) && !luarPo(db, p.id).length;
   const ada = db.prepare("SELECT 1 AS x FROM terima WHERE po_id = ? AND status = 'selesai'").get(p.id);
   const status = lengkap ? 'selesai' : ada ? 'sebagian' : 'dipesan';
   if (status !== p.status) db.prepare('UPDATE po SET status = ? WHERE id = ?').run(status, p.id);
   return status;
 }
 
-/** Tutup PO walau barangnya belum datang semua (sisanya tidak jadi dikirim pemasok). */
-function tutup(db, id, alasan = '', oleh = '') {
+const ALASAN_TUTUP = ['Periode PO expired', 'PO selesai'];
+
+/** Tutup PO yang datangnya kurang / lebih: alasan dipilih dari ALASAN_TUTUP, catatan opsional. */
+function tutup(db, id, { alasan, catatan } = {}, oleh = '') {
   const p = ambilKepala(db, id);
   if (!['dipesan', 'sebagian'].includes(p.status)) throw new Error('Hanya PO yang sedang berjalan yang bisa ditutup.');
-  const sebab = teks(alasan, 200);
-  if (sebab.length < 3) throw new Error('Tulis alasan menutup PO.');
+  if (!ALASAN_TUTUP.includes(alasan)) throw new Error('Pilih alasan menutup PO.');
+  const sebab = teks(catatan, 200) ? `${alasan}: ${teks(catatan, 200)}` : alasan;
   db.prepare("UPDATE po SET status = 'selesai', ditutup_oleh = ?, ditutup_pada = ?, alasan_tutup = ? WHERE id = ?").run(oleh, sekarang(), sebab, p.id);
   return true;
 }
@@ -263,4 +266,4 @@ function hargaPo(db, id) {
   }));
 }
 
-module.exports = { hitungPajak, STATUS, daftar, detail, simpanDraf, pesan, segarkanStatus, tutup, batalkan, terbuka, hargaPo, saranHarga, ambilKepala, pantauan, luarPo };
+module.exports = { ALASAN_TUTUP, hitungPajak, STATUS, daftar, detail, simpanDraf, pesan, segarkanStatus, tutup, batalkan, terbuka, hargaPo, saranHarga, ambilKepala, pantauan, luarPo };
