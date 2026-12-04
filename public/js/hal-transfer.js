@@ -51,7 +51,7 @@ HAL['transfer-stok'] = {
     document.getElementById('transfer-baru').onclick = () => {
       if (d.perusahaan.length < 2) { alert('Perusahaannya baru satu. Tambahkan perusahaan kedua di menu Admin > Perusahaan.'); return; }
       const pilihan = (kecuali) => d.perusahaan.filter((p) => p.id !== kecuali).map((p) => `<option value="${p.id}">${esc(p.nama)}</option>`).join('');
-      const barisBarang = () => `<div class="baris baris-transfer"><input name="kode" list="daftar-kode-transfer" placeholder="Kode barang" maxlength="80" style="flex:2">
+      const barisBarang = () => `<div class="baris baris-transfer"><input name="kode" placeholder="Kode barang" maxlength="80" style="flex:2">
         <input name="jumlah" type="number" min="1" placeholder="Jumlah" style="flex:1"><button type="button" class="tombol kecil" data-buang>Hapus</button></div>`;
       bukaDialog(`<form id="form-transfer">
         <h2>Minta barang dari perusahaan lain</h2>
@@ -62,7 +62,7 @@ HAL['transfer-stok'] = {
         </div>
         <label>Tanggal<input name="tanggal" type="date" required value="${hariIniTeks()}"></label>
         <p style="margin:10px 0 4px"><b>Barang yang diminta</b> <span class="redup kecil-teks" id="ket-stok-transfer"></span></p>
-        <datalist id="daftar-kode-transfer"></datalist>
+        <div class="kasir-cari" style="margin-bottom:8px"><input id="cari-transfer" placeholder="Cari barang pengirim: SKU / Kode Item / barcode, lalu Enter" aria-label="Cari barang"></div>
         <div id="baris-transfer">${barisBarang()}</div>
         <button type="button" class="tombol kecil" id="tambah-baris-transfer">+ Tambah barang</button>
         <label style="margin-top:10px">Catatan (opsional)<input name="catatan" maxlength="300" placeholder="misalnya: untuk stok toko minggu ini"></label>
@@ -72,15 +72,26 @@ HAL['transfer-stok'] = {
       const f = document.getElementById('form-transfer');
       const wadah = document.getElementById('baris-transfer');
       const idPenerima = () => (d.aktif === 0 ? Number(f.ke_id.value) : d.aktif);
+      let stokPengirim = [];
       // Stok perusahaan pengirim (jumlahnya saja) supaya tahu apa yang bisa diminta.
       const muatStok = async () => {
         const ket = document.getElementById('ket-stok-transfer');
         try {
           const s = await api(`/transfer-stok/stok/${f.dari_id.value}`);
-          document.getElementById('daftar-kode-transfer').innerHTML = s.map((b) => `<option value="${esc(b.kode)}">stok ${b.stok} ${esc(b.satuan)}${b.nama !== b.kode ? ` · ${esc(b.nama)}` : ''}</option>`).join('');
+          stokPengirim = s;
           ket.textContent = s.length ? `(${s.length} barang berstok di ${namaP(Number(f.dari_id.value))})` : `(${namaP(Number(f.dari_id.value))} belum punya barang berstok)`;
-        } catch (err) { ket.textContent = ''; }
+        } catch (err) { stokPengirim = []; ket.textContent = ''; }
       };
+      pasangCariKeTabel(document.getElementById('cari-transfer'), wadah, {
+        barang: () => stokPengirim,
+        kodeBaris: (baris) => baris.querySelector('[name=kode]').value,
+        tambahBaris: (b) => {
+          let baris = [...wadah.children].find((x) => !x.querySelector('[name=kode]').value.trim());
+          if (!baris) { wadah.insertAdjacentHTML('beforeend', barisBarang()); baris = wadah.lastElementChild; }
+          baris.querySelector('[name=kode]').value = b.kode;
+          return baris;
+        },
+      });
       const aturPengirim = () => { f.dari_id.innerHTML = pilihan(idPenerima()); muatStok(); };
       if (d.aktif === 0) f.ke_id.onchange = aturPengirim;
       f.dari_id.onchange = muatStok;

@@ -131,7 +131,7 @@ function pasangRuteGudang(r, db, khususAdmin, butuh, folderFoto) {
     sumber: rijek.SUMBER, tindak: rijek.TINDAK, bolehNilai: bolehModal(req),
     ...rijek.daftar(db, { status: String(req.query.status || ''), sumber: String(req.query.sumber || ''), cari: String(req.query.cari || ''), dari: req.query.dari, sampai: req.query.sampai, denganNilai: bolehModal(req), perusahaan: req.lingkup }),
   }));
-  r.get('/rijek/barang', butuh('rijek'), (req, res) => res.json(stok.daftarStok(db, { perusahaan: req.lingkup }).baris.filter((b) => b.aktif).map((b) => ({ kode: b.kode, stok: b.stok }))));
+  r.get('/rijek/barang', butuh('rijek'), (req, res) => res.json(stok.daftarStok(db, { perusahaan: req.lingkup }).baris.filter((b) => b.aktif).map((b) => ({ kode: b.kode, nama: b.nama, barcode: b.barcode || '', stok: b.stok }))));
   r.post('/rijek', butuh('rijek'), (req, res) => res.json({ id: rijek.catat(db, denganPerusahaan(req), oleh(req)) }));
   r.post('/rijek/:id/tindak', butuh('rijek'), (req, res) => { rijek.tindak(db, id(req), req.body, oleh(req)); res.json({ ok: true }); });
   r.post('/rijek/:id/batal-tindak', khususAdmin, (req, res) => { rijek.batalTindak(db, id(req), oleh(req)); res.json({ ok: true }); });

@@ -63,8 +63,7 @@ HAL.rijek = {
       bukaDialog(`<form id="form-rijek">
         <h2>Catat barang rijek</h2>
         <p class="redup">Untuk barang cacat yang ditemukan di gudang. Stok bagus langsung berkurang sejumlah ini. Retur pembeli yang rijek tidak perlu dicatat di sini, sudah masuk otomatis dari menu Retur.</p>
-        <label>Kode barang<input name="kode" list="daftar-kode-rijek" required maxlength="80" autofocus></label>
-        <datalist id="daftar-kode-rijek">${barang.map((b) => `<option value="${esc(b.kode)}">stok ${b.stok}</option>`).join('')}</datalist>
+        <label>Kode barang<input name="kode" required maxlength="80" autofocus placeholder="Cari SKU / barcode, lalu Enter"></label>
         <div class="baris"><label>Jumlah (pcs)<input name="jumlah" type="number" min="1" required></label>
           <label>Tanggal<input name="tanggal" type="date" required value="${hariIniTeks()}"></label></div>
         <label>Sumber<select name="sumber">${Object.entries(d.sumber).filter(([k]) => k !== 'retur').map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('')}</select></label>
@@ -74,6 +73,8 @@ HAL.rijek = {
         <div class="baris"><button class="tombol utama">Simpan</button><button type="button" class="tombol" id="batal-dialog">Batal</button></div>
       </form>`);
       document.getElementById('batal-dialog').onclick = tutupDialog;
+      const fr = document.getElementById('form-rijek');
+      pasangCariBarang(fr.kode, { barang: () => barang, pilih: (b) => { fr.kode.value = b.kode; fr.jumlah.focus(); } });
       document.getElementById('form-rijek').onsubmit = async (ev) => {
         ev.preventDefault();
         const f = ev.target;
