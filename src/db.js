@@ -904,6 +904,8 @@ function bukaDb(lokasi) {
   tambahKolom(db, 'barang', 'kategori', 'TEXT');
   tambahKolom(db, 'barang', 'harga_jual', 'REAL NOT NULL DEFAULT 0');
   tambahKolom(db, 'barang', 'kemasan_id', 'INTEGER'); // dus / kemasan (barang lain) yang ikut berkurang tiap barang ini keluar
+  tambahKolom(db, 'barang', 'dihapus_pada', 'TEXT'); // hapus lunak: barang tidak tampil lagi, riwayatnya tetap
+  tambahKolom(db, 'barang', 'dihapus_oleh', 'TEXT');
 
   tambahKolom(db, 'terima_item', 'modal_sesudah', 'REAL'); // HPP rata-rata sesudah dokumen diposting (untuk pembatalan)
   tambahKolom(db, 'terima_item', 'harga_terakhir_sebelum', 'REAL'); // harga beli terakhir sebelum dokumen ini (untuk pembatalan)

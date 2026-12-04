@@ -16,6 +16,8 @@ const biaya = require('./layanan-pengeluaran');
 const hp = require('./layanan-hutang-piutang');
 const kas = require('./layanan-kas');
 const tagihan = require('./layanan-tagihan');
+const master = require('./layanan-master-barang');
+const produk = require('./layanan-produk');
 
 const BARIS_MAKS = 2000;
 const tanggalSaja = (v) => bacaTanggal(v).slice(0, 10);
@@ -23,6 +25,7 @@ const yaTidak = (v) => /^(ya|y|yes|1|true|benar|ikut)$/i.test(teks(v));
 /** Angka dari sel; tulisan yang sama sekali bukan angka ditolak (bukan diam-diam dianggap 0). */
 const angkaAman = (v) => { if (teks(v) !== '' && !/[0-9]/.test(teks(v))) throw new Error(`"${teks(v)}" bukan angka.`); return angka(v); };
 const samakan = (v) => teks(v).toLowerCase().replace(/\s+/g, ' ');
+const perusahaanKerja = (db, lingkup) => require('./layanan-perusahaan').kerja(db, lingkup);
 
 /** Jam "HH:mm" dari sel Excel (bisa berupa tanggal, pecahan hari, atau teks "8.05" / "08:05"). */
 function jam(v) {
@@ -242,17 +245,58 @@ const JENIS = {
       return 'baru';
     },
   },
+  barang: {
+    nama: 'Barang (SKU, Kode Item, stok, HPP, harga jual, dus, bundle)', izin: 'stok', khususAdmin: true, menu: '#/stok', kunciUnik: 'kode',
+    ket: 'Barang baru dan rinciannya. SKU yang sudah ada diperbarui; sel yang kosong tidak mengubah isian lama. Kolom Stok menimpa stok sekarang (tercatat sebagai koreksi "Dari file upload").',
+    kolom: [
+      ['kode', 'Nama Barang (SKU)', true, 'Aulet Cream 40', 'Dus Sepatu', 'Harus sama persis dengan SKU di marketplace.', ['kode', 'kode barang', 'sku', 'kode sku', 'nama barang (sku)']],
+      ['barcode', 'Barcode', false, '8990001112223', '', 'Tidak boleh sama dengan barang lain.', ['kode barcode', 'barcode/sku']],
+      ['nama', 'Kode Item', false, 'DG00001', 'DUS01', 'Kode dari ERP / katalog. Kosong = sama dengan SKU.', ['nama', 'kode item']],
+      ['jenis', 'Jenis', false, 'Satuan', 'Satuan', 'Satuan atau Bundle.', ['jenis barang']],
+      ['satuan', 'Satuan', false, 'pasang', 'pcs', 'Kosong = pcs.'],
+      ['kategori', 'Kategori', false, 'Heels', 'Kemasan', ''],
+      ['modal', 'Harga Beli (HPP)', false, 85000, 2500, 'Harga modal per pcs.', ['modal', 'hpp', 'harga modal', 'harga beli', 'harga beli/hpp']],
+      ['harga_jual', 'Harga Jual', false, 149000, 0, ''],
+      ['kemasan', 'Kemasan', false, 'Dus Sepatu', '', 'SKU dus. Harus sudah ada di daftar atau di file yang sama.', ['dus', 'dus/kemasan']],
+      ['isi', 'Isi Bundle', false, '', '', 'Untuk bundle: "A x1 + B x2". Barangnya harus sudah ada di daftar atau di file yang sama.', ['isi']],
+      ['stok', 'Stok', false, 25, 500, 'Stok fisik sekarang. Kosong = stok tidak diubah.', ['stok fisik', 'stok awal', 'jumlah', 'qty']],
+      ['min', 'Stok Minimum', false, 5, 100, '', ['stok min', 'min', 'minimum']],
+    ],
+    simpan: (db, b, oleh, lingkup) => master.simpanBarang(db, b, { perusahaan: perusahaanKerja(db, lingkup), oleh }),
+    rincian: (db, b, oleh, lingkup) => master.simpanRincianSilang(db, b, { perusahaan: perusahaanKerja(db, lingkup) }),
+  },
+  bundle: {
+    nama: 'Bundle (SKU bundle dan barang isinya)', izin: 'stok', khususAdmin: true, menu: '#/stok',
+    ket: 'Satu baris per barang isi; SKU bundle yang sama ditulis berulang. Barang isinya harus sudah terdaftar.',
+    kolom: [
+      ['sku', 'SKU Bundle', true, 'Paket Aulet Bellina 40', 'Paket Aulet Bellina 40', 'SKU bundle di marketplace.', ['kode bundle', 'bundle', 'sku']],
+      ['nama', 'Nama Bundle', false, 'Paket hemat 2 pasang', '', 'Kode Item bundle (cukup di baris pertama).', ['nama']],
+      ['harga_jual', 'Harga Jual', false, 279000, '', ''],
+      ['kode_isi', 'Kode Isi', false, 'Aulet Cream 40', 'Bellina Black 40', 'SKU barang isi.', ['isi produk', 'kode produk', 'produk isi', 'kode barang', 'produk']],
+      ['jumlah_isi', 'Jumlah Isi', false, 1, 1, 'Kosong = 1.', ['jumlah', 'qty']],
+      ['isi_teks', 'Isi Bundle', false, '', '', 'Boleh juga ditulis satu baris: "A x1 + B x1".'],
+    ],
+    /** Baris-baris dengan SKU bundle yang sama digabung menjadi satu bundle (nomor baris = baris pertamanya). */
+    kelompok(baris) {
+      const peta = new Map();
+      for (const b of baris) {
+        const kunci = samakan(b.isi.sku);
+        if (!kunci) { peta.set(Symbol('kosong'), { baris: b.baris, isi: { ...b.isi, isi: [] } }); continue; }
+        if (!peta.has(kunci)) peta.set(kunci, { baris: b.baris, isi: { sku: b.isi.sku, nama: '', harga_jual: '', isi: [] } });
+        const k = peta.get(kunci).isi;
+        if (teks(b.isi.nama)) k.nama = teks(b.isi.nama);
+        if (teks(b.isi.harga_jual)) k.harga_jual = b.isi.harga_jual;
+        if (teks(b.isi.kode_isi)) k.isi.push({ kode: teks(b.isi.kode_isi), jumlah: teks(b.isi.jumlah_isi) ? Number(angkaAman(b.isi.jumlah_isi)) : 1 });
+        if (teks(b.isi.isi_teks)) k.isi.push(...produk.bacaIsi(b.isi.isi_teks));
+      }
+      return [...peta.values()];
+    },
+    simpan: (db, b, oleh, lingkup) => master.simpanBundle(db, b, { perusahaan: perusahaanKerja(db, lingkup), oleh }),
+  },
 };
 
 // Upload yang punya halaman sendiri: di sini hanya disediakan file contohnya dan tautan ke halamannya.
 const HANYA_CONTOH = {
-  stok: {
-    nama: 'Data Produk (barang, stok, HPP, harga jual, dus, bundle)', izin: 'stok', menu: '#/stok', ket: 'Barang baru dan seluruh rinciannya. Di-upload dari tombol "Impor Excel" di menu Stok Barang; contoh lengkapnya (termasuk dus dan bundle) ada di tombol "Contoh file impor" di sana.',
-    kolom: [['kode', 'Kode', true, 'Aulet Cream 40', 'Bellina Black 39', 'Harus sama dengan SKU di marketplace.'], ['nama', 'Nama', false, 'Heels Aulet Cream 40', '', ''],
-      ['stok', 'Stok', false, 25, 10, 'Stok fisik sekarang. Kosong = stok tidak diubah.'], ['modal', 'Harga Beli (HPP)', false, 85000, 92000, 'Harga modal per pcs.'], ['min', 'Stok Minimum', false, 5, 3, ''],
-      ['barcode', 'Barcode', false, '8990001112223', '', 'Tidak boleh kembar.'], ['satuan', 'Satuan', false, 'pasang', 'pasang', 'Kosong = pcs.'], ['kategori', 'Kategori', false, 'Heels', 'Heels', ''],
-      ['harga_jual', 'Harga Jual', false, 149000, 159000, ''], ['kemasan', 'Kemasan', false, 'Dus Sepatu', 'Dus Sepatu', 'Kode barang dus. Harus sudah ada di daftar atau di file yang sama.']],
-  },
   lokasi: {
     nama: 'Lokasi Rak Barang', izin: 'lokasi', menu: '#/lokasi', ket: 'Rak tempat tiap barang disimpan. Di-upload dari tombol "Upload dari file" di menu Lokasi & Rak.',
     kolom: [['kode', 'Kode', true, 'Aulet Cream 40', 'Bellina Black 39', 'Kode barang.'], ['lokasi', 'Lokasi', true, 'A-01-1', 'A-01-2, B-03-1', 'Kode rak. Beberapa rak dipisah koma; yang pertama rak utama.']],
@@ -324,12 +368,14 @@ function bacaBaris(j, buffer) {
  */
 function proses(db, kunci, buffer, { simulasi = true, lingkup = 0 } = {}, oleh = '') {
   const j = ambilJenis(kunci, { bisaSimpan: true });
-  const baris = bacaBaris(j, buffer);
+  const baris = j.kelompok ? j.kelompok(bacaBaris(j, buffer)) : bacaBaris(j, buffer);
   if (!baris.length) throw new Error('Tidak ada baris data di file ini. Isi lembar "Data" di bawah baris judul (baris contoh tidak dihitung).');
   if (baris.length > BARIS_MAKS) throw new Error(`Paling banyak ${BARIS_MAKS} baris dalam satu file. File ini ${baris.length} baris; pecah menjadi beberapa file.`);
   const galat = [];
   const hitung = { baru: 0, diperbarui: 0 };
   const rincian = [];
+  const pertama = new Map(); // kunci unik -> nomor baris pertama di file
+  const tersimpan = []; // baris yang lolos putaran pertama, untuk putaran kedua (rincian)
   db.exec('BEGIN');
   let simpan = false;
   try {
@@ -339,16 +385,33 @@ function proses(db, kunci, buffer, { simulasi = true, lingkup = 0 } = {}, oleh =
       db.exec('SAVEPOINT satu_baris');
       try {
         if (kosong.length) throw new Error(`Kolom wajib kosong: ${kosong.join(', ')}.`);
+        if (j.kunciUnik) {
+          const kunci = samakan(b.isi[j.kunciUnik]);
+          if (pertama.has(kunci)) throw new Error(`SKU ganda di file, baris ${pertama.get(kunci)}.`);
+          pertama.set(kunci, b.baris);
+        }
         const isi = Object.fromEntries(Object.entries(b.isi).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
         const h = j.simpan(db, isi, oleh, lingkup);
         const r = typeof h === 'string' ? { status: h } : h;
         hitung[r.status]++;
         rincian.push({ baris: b.baris, status: r.status, ubah: r.ubah || [] });
+        tersimpan.push({ baris: b.baris, isi });
         db.exec('RELEASE satu_baris');
       } catch (e) {
         db.exec('ROLLBACK TO satu_baris'); db.exec('RELEASE satu_baris');
-        if (e && e.name === 'Error' && !e.code) galat.push({ baris: b.baris, pesan: e.message, isi: j.kolom.slice(0, 3).map((k) => teks(b.isi[k[0]])).filter(Boolean).join(' · ').slice(0, 80) });
+        if (e && e.name === 'Error' && !e.code) galat.push({ baris: b.baris, pesan: e.message, isi: j.kolom.slice(0, 3).map((k) => (typeof b.isi[k[0]] === 'object' ? '' : teks(b.isi[k[0]]))).filter(Boolean).join(' · ').slice(0, 80) });
         else throw e;
+      }
+    }
+    // Putaran kedua: rincian yang menunjuk data lain (dus, isi bundle) setelah semua baris pertama terdaftar.
+    if (j.rincian) {
+      for (const b of tersimpan) {
+        db.exec('SAVEPOINT satu_rincian');
+        try { j.rincian(db, b.isi, oleh, lingkup); db.exec('RELEASE satu_rincian'); } catch (e) {
+          db.exec('ROLLBACK TO satu_rincian'); db.exec('RELEASE satu_rincian');
+          if (e && e.name === 'Error' && !e.code) galat.push({ baris: b.baris, pesan: `Rincian tidak disimpan: ${e.message}`, isi: teks(b.isi[j.kolom[0][0]]).slice(0, 80) });
+          else throw e;
+        }
       }
     }
     simpan = !simulasi;
@@ -369,8 +432,8 @@ function bacaDaftarBarang(buffer) {
 }
 
 /** Daftar jenis yang boleh dipakai akun ini. `boleh(kunciMenu)` = pemeriksa hak akses. */
-function daftarJenis(boleh) {
-  return Object.entries(SEMUA).filter(([, j]) => !j.izin || boleh(j.izin)).map(([kunci, j]) => ({
+function daftarJenis(boleh, admin = false) {
+  return Object.entries(SEMUA).filter(([, j]) => (!j.izin || boleh(j.izin)) && (!j.khususAdmin || admin)).map(([kunci, j]) => ({
     kunci, nama: j.nama, ket: j.ket, menu: j.menu, bisaUpload: !!JENIS[kunci],
     kolom: j.kolom.map((k) => ({ judul: k[1], wajib: !!k[2], ket: k[5] || '' })),
   }));

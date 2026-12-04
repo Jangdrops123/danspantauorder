@@ -118,7 +118,7 @@ function simpanRincian(db, id, isian = {}) {
   } else db.prepare('DELETE FROM bundle_isi WHERE bundle_id = ?').run(id);
 }
 
-// ---------- Excel: ekspor, contoh, impor ----------
+// ---------- Excel: ekspor (impornya lewat Upload Massal, jenis barang dan bundle) ----------
 const KOLOM = ['Kode', 'Nama', 'Barcode', 'Jenis', 'Satuan', 'Kategori', 'Harga Beli (HPP)', 'Harga Jual', 'Kemasan', 'Isi Bundle', 'Stok', 'Stok Minimum'];
 const tulisIsi = (isi) => (isi || []).map((i) => `${i.kode} x${i.jumlah}`).join(' + ');
 
@@ -138,15 +138,6 @@ function eksporExcel(db, idPerusahaan = 0) {
   ]), 'Barang');
 }
 
-/** Contoh file impor: judul kolom yang sama dengan ekspor, ditambah tiga baris contoh. */
-function contohExcel() {
-  return bukuExcel([
-    ['Dus Sepatu', 'Dus sepatu polos', '', 'Satuan', 'pcs', 'Kemasan', 2500, 0, '', '', 500, 100],
-    ['Aulet Cream 40', 'Heels Aulet Cream 40', '8990001112223', 'Satuan', 'pasang', 'Heels', 85000, 149000, 'Dus Sepatu', '', 25, 5],
-    ['Paket Aulet Bellina 40', 'Paket hemat 2 pasang', '', 'Bundle', 'paket', 'Paket', '', 279000, '', 'Aulet Cream 40 x1 + Bellina Black 40 x1', '', ''],
-  ], 'Contoh');
-}
-
 // ---------- Excel khusus bundle ----------
 // Satu baris per barang isi; SKU bundle yang sama ditulis berulang:
 //   SKU Bundle | Nama Bundle | Harga Jual | Kode Isi | Jumlah Isi
@@ -163,14 +154,6 @@ function bukuBundle(baris, nama) {
   return XLSX.write(buku, { type: 'buffer', bookType: 'xlsx' });
 }
 
-function contohBundleExcel() {
-  return bukuBundle([
-    ['Paket Aulet Bellina 40', 'Paket hemat 2 pasang', 279000, 'Aulet Cream 40', 1],
-    ['Paket Aulet Bellina 40', '', '', 'Bellina Black 40', 1],
-    ['Aulet Cream 40 Isi 3', 'Aulet Cream 40 tiga pasang', 399000, 'Aulet Cream 40', 3],
-  ], 'Contoh');
-}
-
 /** Semua bundle yang ada, dalam bentuk yang sama dengan file impornya. */
 function eksporBundleExcel(db, idPerusahaan = 0) {
   const baris = [];
@@ -181,43 +164,4 @@ function eksporBundleExcel(db, idPerusahaan = 0) {
   return bukuBundle(baris, 'Bundle');
 }
 
-/**
- * Buat atau perbarui bundle dari baris file: [{ sku, nama, harga_jual, kodeIsi, jumlahIsi, isiTeks }].
- * Tiap bundle berdiri sendiri: yang salah dilaporkan dan tidak mengubah apa pun, yang benar tetap masuk.
- * SKU yang sudah ada sebagai barang (misalnya terdaftar otomatis dari pesanan marketplace) dijadikan bundle.
- */
-function imporBundle(db, baris, idPerusahaan) {
-  const kumpulan = new Map();
-  for (const b of baris.slice(0, 20000)) {
-    const sku = teks(b.sku, 80);
-    if (!sku) continue;
-    const kunci = sku.toLowerCase();
-    if (!kumpulan.has(kunci)) kumpulan.set(kunci, { sku, nama: '', harga_jual: undefined, isi: [] });
-    const k = kumpulan.get(kunci);
-    if (teks(b.nama, 120)) k.nama = teks(b.nama, 120);
-    if (b.harga_jual !== undefined && b.harga_jual !== null && b.harga_jual !== '') k.harga_jual = b.harga_jual;
-    if (teks(b.kodeIsi, 80)) k.isi.push({ kode: teks(b.kodeIsi, 80), jumlah: b.jumlahIsi === undefined || b.jumlahIsi === null || b.jumlahIsi === '' ? 1 : Number(b.jumlahIsi) });
-    if (teks(b.isiTeks, 600)) k.isi.push(...bacaIsi(b.isiTeks));
-  }
-  const hasil = { bundle: 0, baru: 0, diubah: 0, galat: [] };
-  for (const k of kumpulan.values()) {
-    db.exec('SAVEPOINT impor_bundle');
-    try {
-      if (k.sku.includes('+')) throw new Error('kode bundle tidak boleh memakai tanda + (itu pemisah SKU gabungan di marketplace)');
-      const lama = cariKode(db, k.sku, idPerusahaan);
-      const id = lama ? lama.id : stok.pastikanBarang(db, k.sku, idPerusahaan);
-      simpanRincian(db, id, { jenis: 'bundle', isi: k.isi, ...(k.harga_jual === undefined ? {} : { harga_jual: k.harga_jual }) });
-      if (k.nama) db.prepare('UPDATE barang SET nama = ? WHERE id = ?').run(k.nama, id);
-      db.exec('RELEASE impor_bundle');
-      hasil.bundle++;
-      if (lama) hasil.diubah++; else hasil.baru++;
-    } catch (e) {
-      db.exec('ROLLBACK TO impor_bundle');
-      db.exec('RELEASE impor_bundle');
-      if (hasil.galat.length < 20) hasil.galat.push(`${k.sku}: ${e.message}`);
-    }
-  }
-  return hasil;
-}
-
-module.exports = { JENIS, KOLOM, KOLOM_BUNDLE, isiBundle, bacaIsi, simpanRincian, eksporExcel, contohExcel, contohBundleExcel, eksporBundleExcel, imporBundle };
+module.exports = { JENIS, KOLOM, KOLOM_BUNDLE, isiBundle, bacaIsi, simpanRincian, eksporExcel, eksporBundleExcel };

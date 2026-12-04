@@ -13,11 +13,11 @@ function pasangRuteImpor(r, db) {
   const jenisSah = (req, res, bisaSimpan) => {
     let j;
     try { j = impor.ambilJenis(req.params.jenis, { bisaSimpan }); } catch (e) { res.status(404).json({ pesan: e.message }); return null; }
-    if (!boleh(req, j.izin)) { res.status(403).json({ pesan: 'Akun ini tidak punya akses ke bagian itu.' }); return null; }
+    if (!boleh(req, j.izin) || (j.khususAdmin && req.pengguna.peran !== 'admin')) { res.status(403).json({ pesan: 'Akun ini tidak punya akses ke bagian itu.' }); return null; }
     return j;
   };
 
-  r.get('/impor', (req, res) => res.json(impor.daftarJenis((k) => boleh(req, k))));
+  r.get('/impor', (req, res) => res.json(impor.daftarJenis((k) => boleh(req, k), req.pengguna.peran === 'admin')));
   // Daftar barang dari file untuk mengisi formulir dokumen (tidak menyimpan apa pun).
   // Dipakai formulir dokumen di Gudang dan Pembelian, jadi hanya untuk akun yang boleh membuka salah satunya.
   const MENU_DOKUMEN = ['pengajuan', 'purchase-order', 'barang-masuk', 'retur-pemasok', 'tagihan-pemasok', 'opname', 'stok'];
