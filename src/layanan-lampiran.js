@@ -16,45 +16,45 @@ function jenisFile(buf) {
   return jenisGambar(buf);
 }
 
-function daftar(db, jenis, refId) {
+async function daftar(db, jenis, refId) {
   return db.prepare('SELECT id, nama_asli, ukuran, tipe, oleh, dibuat FROM lampiran WHERE jenis = ? AND ref_id = ? ORDER BY id').all(jenis, refId);
 }
 
-function simpan(db, folder, jenis, refId, { buf, nama = '' }, oleh = '') {
+async function simpan(db, folder, jenis, refId, { buf, nama = '' }, oleh = '') {
   if (!JENIS_DOK.includes(jenis)) throw new Error('Dokumen ini tidak bisa diberi lampiran.');
   if (!buf || !buf.length) throw new Error('Pilih file dulu.');
   if (buf.length > UKURAN_MAKS) throw new Error('File terlalu besar (maksimal 5 MB).');
   const tipe = jenisFile(buf);
   if (!tipe) throw new Error('Lampiran harus berupa PDF atau gambar (JPG, PNG, WEBP).');
-  if (daftar(db, jenis, refId).length >= LAMPIRAN_MAKS) throw new Error(`Maksimal ${LAMPIRAN_MAKS} lampiran per dokumen. Hapus salah satu dulu.`);
+  if ((await daftar(db, jenis, refId)).length >= LAMPIRAN_MAKS) throw new Error(`Maksimal ${LAMPIRAN_MAKS} lampiran per dokumen. Hapus salah satu dulu.`);
   fs.mkdirSync(folder, { recursive: true });
   const file = `${jenis}-${refId}-${Date.now()}${String(Math.floor(Math.random() * 1000)).padStart(3, '0')}.${tipe}`;
   fs.writeFileSync(path.join(folder, file), buf);
   // Nama asli hanya untuk ditampilkan; tidak pernah dipakai sebagai nama file di disk.
   const namaTampil = String(nama || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100) || `lampiran.${tipe}`;
-  return Number(db.prepare('INSERT INTO lampiran (jenis, ref_id, file, nama_asli, ukuran, tipe, oleh, dibuat) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(jenis, refId, file, namaTampil, buf.length, tipe, oleh, sekarang()).lastInsertRowid);
+  return Number((await db.prepare('INSERT INTO lampiran (jenis, ref_id, file, nama_asli, ukuran, tipe, oleh, dibuat) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(jenis, refId, file, namaTampil, buf.length, tipe, oleh, sekarang())).lastInsertRowid);
 }
 
 /** Lokasi file di disk beserta keterangannya, atau null. */
-function lokasi(db, folder, id) {
-  const l = db.prepare('SELECT * FROM lampiran WHERE id = ?').get(parseInt(id, 10) || 0);
+async function lokasi(db, folder, id) {
+  const l = await db.prepare('SELECT * FROM lampiran WHERE id = ?').get(parseInt(id, 10) || 0);
   if (!l || !POLA_FILE.test(l.file)) return null;
   const tempat = path.join(folder, l.file);
   return fs.existsSync(tempat) ? { lokasi: tempat, tipe: l.tipe, mime: TIPE[l.tipe], nama: l.nama_asli, jenis: l.jenis, ref_id: l.ref_id } : null;
 }
 
 /** Jenis dokumen pemilik lampiran ini (untuk memeriksa hak akses), atau null. */
-function jenisDari(db, id) {
-  const l = db.prepare('SELECT jenis FROM lampiran WHERE id = ?').get(parseInt(id, 10) || 0);
+async function jenisDari(db, id) {
+  const l = await db.prepare('SELECT jenis FROM lampiran WHERE id = ?').get(parseInt(id, 10) || 0);
   return l ? l.jenis : null;
 }
 
-function hapus(db, folder, id) {
-  const l = db.prepare('SELECT * FROM lampiran WHERE id = ?').get(parseInt(id, 10) || 0);
+async function hapus(db, folder, id) {
+  const l = await db.prepare('SELECT * FROM lampiran WHERE id = ?').get(parseInt(id, 10) || 0);
   if (!l) throw new Error('Lampiran tidak ditemukan.');
   if (POLA_FILE.test(l.file)) fs.rmSync(path.join(folder, l.file), { force: true });
-  db.prepare('DELETE FROM lampiran WHERE id = ?').run(l.id);
+  await db.prepare('DELETE FROM lampiran WHERE id = ?').run(l.id);
   return true;
 }
 

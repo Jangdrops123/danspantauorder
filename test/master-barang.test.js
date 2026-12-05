@@ -6,7 +6,7 @@ const stok = require('../src/layanan-stok');
 
 const JUDUL = ['Nama Barang (SKU)', 'Kode Item', 'Barcode', 'Stok', 'Harga Beli (HPP)', 'Kemasan'];
 const simpan = async (db, idP, baris, judul = JUDUL) => await impor.proses(db, 'barang', fileExcel([judul, ...baris]), { simulasi: false, lingkup: idP }, 'uji');
-const jumlahBarang = (db) => db.prepare('SELECT COUNT(*) AS n FROM barang').get().n;
+const jumlahBarang = async (db) => (await db.prepare('SELECT COUNT(*) AS n FROM barang').get()).n;
 
 test('normalisasi sku', async () => {
   const { db, idP } = dbUji();
@@ -73,7 +73,7 @@ test('kemasan tak dikenal', async () => {
 test('hidup lagi', async () => {
   const { db, idP } = dbUji();
   await simpan(db, idP, [['A1', '', '', '', '', '']]);
-  db.prepare("UPDATE barang SET aktif = 0, dihapus_pada = '2026-12-01', dihapus_oleh = 'x'").run();
+  await db.prepare("UPDATE barang SET aktif = 0, dihapus_pada = '2026-12-01', dihapus_oleh = 'x'").run();
   const h = await simpan(db, idP, [['A1', '', '', '', '', '']]);
   assert.strictEqual(h.baru, 1);
   const b = await stok.cariBarang(db, 'A1', idP);

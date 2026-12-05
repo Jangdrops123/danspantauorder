@@ -8,6 +8,7 @@
 //      Upload ulang file yang sama aman karena data yang sudah ada diperbarui, bukan dibuat dobel.
 // Baris contoh (yang memuat tulisan "(contoh)") dan baris kosong dilewati.
 const XLSX = require('xlsx');
+const { transaksi, titikSimpan } = require('./db');
 const { bacaFile, teks, angka, tanggal: bacaTanggal, cariJudul, ambil, rapikanJudul } = require('./baca-file');
 const pemasok = require('./layanan-pemasok');
 const karyawan = require('./layanan-karyawan');
@@ -25,7 +26,7 @@ const yaTidak = (v) => /^(ya|y|yes|1|true|benar|ikut)$/i.test(teks(v));
 /** Angka dari sel; tulisan yang sama sekali bukan angka ditolak (bukan diam-diam dianggap 0). */
 const angkaAman = (v) => { if (teks(v) !== '' && !/[0-9]/.test(teks(v))) throw new Error(`"${teks(v)}" bukan angka.`); return angka(v); };
 const samakan = (v) => teks(v).toLowerCase().replace(/\s+/g, ' ');
-const perusahaanKerja = (db, lingkup) => require('./layanan-perusahaan').kerja(db, lingkup);
+const perusahaanKerja = async (db, lingkup) => require('./layanan-perusahaan').kerja(db, lingkup);
 
 /** Jam "HH:mm" dari sel Excel (bisa berupa tanggal, pecahan hari, atau teks "8.05" / "08:05"). */
 function jam(v) {
@@ -45,9 +46,9 @@ function cariNama(daftar, nilai, apa, ambilNama = (x) => x.nama) {
   if (!ketemu) throw new Error(`${apa} "${teks(nilai)}" tidak ditemukan. Pilihan: ${daftar.slice(0, 12).map(ambilNama).join(', ')}${daftar.length > 12 ? ', …' : ''}.`);
   return ketemu;
 }
-const akunKas = (db, nilai) => { const a = cariNama(kas.daftarAkun(db).filter((x) => x.aktif), nilai, 'Akun Kas & Bank'); return a ? a.id : ''; };
-function cariKaryawan(db, b) {
-  const semua = karyawan.daftar(db);
+const akunKas = async (db, nilai) => { const a = cariNama((await kas.daftarAkun(db)).filter((x) => x.aktif), nilai, 'Akun Kas & Bank'); return a ? a.id : ''; };
+async function cariKaryawan(db, b) {
+  const semua = await karyawan.daftar(db);
   const nip = samakan(b.nip);
   const k = nip ? semua.find((x) => samakan(x.nip) === nip) : semua.find((x) => samakan(x.nama) === samakan(b.nama));
   if (!k) throw new Error(`Karyawan ${nip ? `nomor "${teks(b.nip)}"` : `"${teks(b.nama)}"`} tidak ditemukan di Data Karyawan.`);
@@ -60,7 +61,7 @@ function kunciDari(peta, nilai, apa) {
   if (!ketemu) throw new Error(`${apa} "${teks(nilai)}" tidak dikenal. Pilihan: ${Object.values(peta).join(', ')}.`);
   return ketemu[0];
 }
-const sudahAda = (db, sql, ...nilai) => { if (db.prepare(sql).get(...nilai)) throw new Error('Sepertinya sudah pernah dicatat (tanggal, jumlah, dan keterangannya sama). Hapus baris ini dari file, atau ubah keterangannya kalau memang transaksi lain.'); };
+const sudahAda = async (db, sql, ...nilai) => { if (await db.prepare(sql).get(...nilai)) throw new Error('Sepertinya sudah pernah dicatat (tanggal, jumlah, dan keterangannya sama). Hapus baris ini dari file, atau ubah keterangannya kalau memang transaksi lain.'); };
 
 // Tiap kolom: [kunci, judul di file, wajib?, contoh 1, contoh 2, penjelasan, nama lain judul kolom]
 const JENIS = {
@@ -76,9 +77,9 @@ const JENIS = {
       ['termin_hari', 'Termin (hari)', false, 30, 0, 'Berapa hari setelah tagihan harus dibayar. 0 = tunai.', ['termin', 'termin pembayaran', 'tempo']],
       ['catatan', 'Catatan', false, '', '', ''],
     ],
-    simpan(db, b) {
-      const lama = pemasok.daftar(db).find((p) => samakan(p.nama) === samakan(b.nama));
-      pemasok.simpan(db, lama ? lama.id : 0, { ...b, termin_hari: b.termin_hari === '' ? '' : angkaAman(b.termin_hari) });
+    async simpan(db, b) {
+      const lama = (await pemasok.daftar(db)).find((p) => samakan(p.nama) === samakan(b.nama));
+      await pemasok.simpan(db, lama ? lama.id : 0, { ...b, termin_hari: b.termin_hari === '' ? '' : angkaAman(b.termin_hari) });
       return lama ? 'diperbarui' : 'baru';
     },
   },
@@ -102,8 +103,8 @@ const JENIS = {
       ['npwp', 'NPWP', false, '', '', ''],
       ['alamat', 'Alamat', false, '', '', ''],
     ],
-    simpan(db, b, oleh, lingkup = 0) {
-      const semua = karyawan.daftar(db);
+    async simpan(db, b, oleh, lingkup = 0) {
+      const semua = await karyawan.daftar(db);
       const lama = samakan(b.nip) ? semua.find((k) => samakan(k.nip) === samakan(b.nip)) : semua.find((k) => samakan(k.nama) === samakan(b.nama));
       const isian = { nama: b.nama, nip: b.nip, jabatan: b.jabatan, tanggal_masuk: tanggalSaja(b.tanggal_masuk), telepon: b.telepon, rekening: b.rekening, nik: b.nik, npwp: b.npwp, alamat: b.alamat };
       if (!isian.tanggal_masuk) throw new Error(`Tanggal masuk "${teks(b.tanggal_masuk)}" tidak terbaca.`);
@@ -112,7 +113,7 @@ const JENIS = {
       for (const k of ['gaji_pokok', 'tunjangan', 'tarif_lembur', 'jatah_cuti']) if (teks(b[k]) !== '') isian[k] = angka(b[k]);
       if (teks(b.bpjs) !== '') isian.bpjs = yaTidak(b.bpjs);
       // Karyawan baru masuk perusahaan yang sedang dibuka; yang sudah ada tidak dipindahkan.
-      karyawan.simpan(db, lama ? lama.id : 0, lama ? isian : { ...isian, bagi: lingkup > 0 ? lingkup : undefined });
+      await karyawan.simpan(db, lama ? lama.id : 0, lama ? isian : { ...isian, bagi: lingkup > 0 ? lingkup : undefined });
       return lama ? 'diperbarui' : 'baru';
     },
   },
@@ -129,15 +130,15 @@ const JENIS = {
       ['akun', 'Akun', false, 'BCA Usaha', '', 'Nama akun Kas & Bank sumber uangnya (untuk yang Lunas). Kosong = tidak dicatat di Kas & Bank.', ['dibayar dari', 'akun kas']],
       ['jatuh_tempo', 'Jatuh Tempo', false, '', '2026-11-30', 'Untuk yang Belum dibayar.'],
     ],
-    simpan(db, b, oleh, lingkup = 0) {
-      const k = cariNama(biaya.daftarKategori(db).filter((x) => x.aktif), b.kategori, 'Kategori');
+    async simpan(db, b, oleh, lingkup = 0) {
+      const k = cariNama((await biaya.daftarKategori(db)).filter((x) => x.aktif), b.kategori, 'Kategori');
       const tgl = tanggalSaja(b.tanggal);
       if (!tgl) throw new Error(`Tanggal "${teks(b.tanggal)}" tidak terbaca.`);
       const jumlah = angkaAman(b.jumlah);
       const nanti = /^(belum|nanti|hutang|tempo)/i.test(teks(b.bayar));
-      sudahAda(db, 'SELECT 1 AS x FROM pengeluaran WHERE batal = 0 AND tanggal = ? AND jumlah = ? AND keterangan = ? AND kategori_id = ?', tgl, Math.round(jumlah), teks(b.keterangan).replace(/\s+/g, ' ').slice(0, 200), k.id);
-      biaya.buat(db, { bagi: lingkup > 0 ? lingkup : undefined, tanggal: tgl, kategori_id: k.id, keterangan: b.keterangan, penerima: b.penerima, jumlah, ppn: teks(b.ppn) === '' ? '' : angkaAman(b.ppn),
-        bayar: nanti ? 'nanti' : 'lunas', akun_id: nanti ? '' : akunKas(db, b.akun), jatuh_tempo: tanggalSaja(b.jatuh_tempo) }, oleh);
+      await sudahAda(db, 'SELECT 1 AS x FROM pengeluaran WHERE batal = 0 AND tanggal = ? AND jumlah = ? AND keterangan = ? AND kategori_id = ?', tgl, Math.round(jumlah), teks(b.keterangan).replace(/\s+/g, ' ').slice(0, 200), k.id);
+      await biaya.buat(db, { bagi: lingkup > 0 ? lingkup : undefined, tanggal: tgl, kategori_id: k.id, keterangan: b.keterangan, penerima: b.penerima, jumlah, ppn: teks(b.ppn) === '' ? '' : angkaAman(b.ppn),
+        bayar: nanti ? 'nanti' : 'lunas', akun_id: nanti ? '' : await akunKas(db, b.akun), jatuh_tempo: tanggalSaja(b.jatuh_tempo) }, oleh);
       return 'baru';
     },
   },
@@ -153,14 +154,14 @@ const JENIS = {
       ['akun', 'Akun', false, '', '', 'Nama akun Kas & Bank kalau ada uang yang berpindah SEKARANG. Untuk saldo awal / hutang lama, kosongkan.'],
       ['keterangan', 'Keterangan', false, '', '', ''],
     ],
-    simpan(db, b, oleh, lingkup = 0) {
+    async simpan(db, b, oleh, lingkup = 0) {
       const jenis = kunciDari(hp.JENIS, b.jenis, 'Jenis');
       const kategori = kunciDari(hp.KATEGORI[jenis], b.kategori, 'Kategori');
       if (kategori === 'kasbon') throw new Error('Kasbon karyawan dicatat dari menu Kasbon, supaya terhubung dengan potongan gaji.');
       const tgl = tanggalSaja(b.tanggal);
       if (!tgl) throw new Error(`Tanggal "${teks(b.tanggal)}" tidak terbaca.`);
-      sudahAda(db, 'SELECT 1 AS x FROM hutang_piutang WHERE batal = 0 AND jenis = ? AND tanggal = ? AND jumlah = ? AND lower(pihak) = ?', jenis, tgl, Math.round(angkaAman(b.jumlah)), samakan(b.pihak));
-      hp.buat(db, { perusahaan_id: lingkup > 0 ? lingkup : undefined, jenis, kategori, pihak: b.pihak, tanggal: tgl, jatuh_tempo: tanggalSaja(b.jatuh_tempo), jumlah: angkaAman(b.jumlah), akun_id: akunKas(db, b.akun), keterangan: b.keterangan }, oleh);
+      await sudahAda(db, 'SELECT 1 AS x FROM hutang_piutang WHERE batal = 0 AND jenis = ? AND tanggal = ? AND jumlah = ? AND lower(pihak) = ?', jenis, tgl, Math.round(angkaAman(b.jumlah)), samakan(b.pihak));
+      await hp.buat(db, { perusahaan_id: lingkup > 0 ? lingkup : undefined, jenis, kategori, pihak: b.pihak, tanggal: tgl, jatuh_tempo: tanggalSaja(b.jatuh_tempo), jumlah: angkaAman(b.jumlah), akun_id: await akunKas(db, b.akun), keterangan: b.keterangan }, oleh);
       return 'baru';
     },
   },
@@ -174,17 +175,17 @@ const JENIS = {
       ['jumlah', 'Jumlah', true, 5000000, 500000, 'Angka saja.', ['nominal', 'nilai']],
       ['keterangan', 'Keterangan', false, 'Tambahan modal (contoh)', 'Ambil untuk pribadi (contoh)', ''],
     ],
-    simpan(db, b, oleh, lingkup = 0) {
+    async simpan(db, b, oleh, lingkup = 0) {
       const arah = /^(masuk|in|kredit)/i.test(teks(b.arah)) ? 'masuk' : /^(keluar|out|debit|debet)/i.test(teks(b.arah)) ? 'keluar' : '';
       if (!arah) throw new Error(`Kolom Masuk / Keluar berisi "${teks(b.arah)}". Isi dengan Masuk atau Keluar.`);
       const kategori = kunciDari(kas.kategoriManual()[arah], b.kategori, 'Kategori');
       const tgl = tanggalSaja(b.tanggal);
       if (!tgl) throw new Error(`Tanggal "${teks(b.tanggal)}" tidak terbaca.`);
-      const akun = akunKas(db, b.akun);
+      const akun = await akunKas(db, b.akun);
       const n = Math.round(angkaAman(b.jumlah));
-      sudahAda(db, "SELECT 1 AS x FROM kas_mutasi WHERE sumber = 'manual' AND akun_id = ? AND tanggal = ? AND jumlah = ? AND keterangan = ?", akun, tgl, arah === 'masuk' ? n : -n, teks(b.keterangan).replace(/\s+/g, ' ').slice(0, 200));
+      await sudahAda(db, "SELECT 1 AS x FROM kas_mutasi WHERE sumber = 'manual' AND akun_id = ? AND tanggal = ? AND jumlah = ? AND keterangan = ?", akun, tgl, arah === 'masuk' ? n : -n, teks(b.keterangan).replace(/\s+/g, ' ').slice(0, 200));
       // Rekening bersama: uangnya dicatat milik perusahaan yang sedang dibuka.
-      kas.catat(db, { tanggal: tgl, akun_id: akun, arah, jumlah: n, kategori, keterangan: b.keterangan }, oleh, { lingkup });
+      await kas.catat(db, { tanggal: tgl, akun_id: akun, arah, jumlah: n, kategori, keterangan: b.keterangan }, oleh, { lingkup });
       return 'baru';
     },
   },
@@ -199,12 +200,12 @@ const JENIS = {
       ['ppn', 'PPN', false, '', '', 'Bagian PPN di dalam jumlah (kalau pemasok memungut PPN).'],
       ['catatan', 'Catatan', false, '', '', ''],
     ],
-    simpan(db, b, oleh, lingkup = 0) {
-      const s = cariNama(pemasok.daftar(db).filter((p) => p.aktif), b.pemasok, 'Pemasok');
+    async simpan(db, b, oleh, lingkup = 0) {
+      const s = cariNama((await pemasok.daftar(db)).filter((p) => p.aktif), b.pemasok, 'Pemasok');
       const tgl = tanggalSaja(b.tanggal);
       if (!tgl) throw new Error(`Tanggal "${teks(b.tanggal)}" tidak terbaca.`);
-      sudahAda(db, 'SELECT 1 AS x FROM tagihan WHERE batal = 0 AND pemasok_id = ? AND tanggal = ? AND jumlah = ? AND COALESCE(no_faktur, \'\') = ?', s.id, tgl, Math.round(angkaAman(b.jumlah)), teks(b.no_faktur).replace(/\s+/g, ' ').slice(0, 60));
-      tagihan.buat(db, { perusahaan_id: lingkup > 0 ? lingkup : undefined, pemasok_id: s.id, no_faktur: b.no_faktur, tanggal: tgl, jatuh_tempo: tanggalSaja(b.jatuh_tempo), jumlah: angkaAman(b.jumlah), ppn: teks(b.ppn) === '' ? '' : angkaAman(b.ppn), catatan: b.catatan }, oleh, { dalamTransaksi: true });
+      await sudahAda(db, 'SELECT 1 AS x FROM tagihan WHERE batal = 0 AND pemasok_id = ? AND tanggal = ? AND jumlah = ? AND COALESCE(no_faktur, \'\') = ?', s.id, tgl, Math.round(angkaAman(b.jumlah)), teks(b.no_faktur).replace(/\s+/g, ' ').slice(0, 60));
+      await tagihan.buat(db, { perusahaan_id: lingkup > 0 ? lingkup : undefined, pemasok_id: s.id, no_faktur: b.no_faktur, tanggal: tgl, jatuh_tempo: tanggalSaja(b.jatuh_tempo), jumlah: angkaAman(b.jumlah), ppn: teks(b.ppn) === '' ? '' : angkaAman(b.ppn), catatan: b.catatan }, oleh, { dalamTransaksi: true });
       return 'baru';
     },
   },
@@ -219,12 +220,12 @@ const JENIS = {
       ['pulang', 'Jam Pulang', false, '17:00', '', '', ['pulang', 'scan pulang', 'check out']],
       ['catatan', 'Catatan', false, '', 'Surat dokter', ''],
     ],
-    simpan(db, b, oleh, lingkup = 0) {
-      const k = cariKaryawan(db, b);
+    async simpan(db, b, oleh, lingkup = 0) {
+      const k = await cariKaryawan(db, b);
       const tgl = tanggalSaja(b.tanggal);
       if (!tgl) throw new Error(`Tanggal "${teks(b.tanggal)}" tidak terbaca.`);
       const status = teks(b.status) ? (/^(alpha|alpa|mangkir|tanpa)/i.test(teks(b.status)) ? 'alpha' : kunciDari(hadir.STATUS_ABSEN, b.status, 'Status')) : 'hadir';
-      hadir.aturAbsen(db, { karyawan_id: k.id, tanggal: tgl, status, masuk: jam(b.masuk), pulang: jam(b.pulang), catatan: b.catatan }, oleh);
+      await hadir.aturAbsen(db, { karyawan_id: k.id, tanggal: tgl, status, masuk: jam(b.masuk), pulang: jam(b.pulang), catatan: b.catatan }, oleh);
       return 'baru';
     },
   },
@@ -237,11 +238,11 @@ const JENIS = {
       ['jam', 'Lama (jam)', true, 2, 1.5, 'Kelipatan setengah jam, paling lama 12.', ['jam', 'jam lembur', 'lama']],
       ['alasan', 'Pekerjaan', true, 'Packing orderan banyak', 'Bongkar barang datang', '', ['alasan', 'keterangan']],
     ],
-    simpan(db, b, oleh, lingkup = 0) {
-      const k = cariKaryawan(db, b);
+    async simpan(db, b, oleh, lingkup = 0) {
+      const k = await cariKaryawan(db, b);
       const tgl = tanggalSaja(b.tanggal);
       if (!tgl) throw new Error(`Tanggal "${teks(b.tanggal)}" tidak terbaca.`);
-      hadir.putuskanLembur(db, hadir.ajukanLembur(db, k.id, { tanggal: tgl, jam: angkaAman(b.jam), alasan: b.alasan }, oleh), { setuju: true, catatan: 'Dari upload massal' }, oleh);
+      await hadir.putuskanLembur(db, await hadir.ajukanLembur(db, k.id, { tanggal: tgl, jam: angkaAman(b.jam), alasan: b.alasan }, oleh), { setuju: true, catatan: 'Dari upload massal' }, oleh);
       return 'baru';
     },
   },
@@ -263,8 +264,8 @@ const JENIS = {
       ['min', 'Stok Minimum', false, 5, 100, '', ['stok min', 'min', 'minimum']],
       ['foto_link', 'Link Foto', false, 'https://contoh.com/aulet-cream-40.jpg', '', 'Alamat foto (https://). Diunduh setelah disimpan dan mengganti foto lama.', ['foto', 'url foto', 'link gambar']],
     ],
-    simpan: (db, b, oleh, lingkup) => master.simpanBarang(db, b, { perusahaan: perusahaanKerja(db, lingkup), oleh }),
-    rincian: (db, b, oleh, lingkup) => master.simpanRincianSilang(db, b, { perusahaan: perusahaanKerja(db, lingkup) }),
+    simpan: async (db, b, oleh, lingkup) => master.simpanBarang(db, b, { perusahaan: await perusahaanKerja(db, lingkup), oleh }),
+    rincian: async (db, b, oleh, lingkup) => master.simpanRincianSilang(db, b, { perusahaan: await perusahaanKerja(db, lingkup) }),
   },
   bundle: {
     nama: 'Bundle (SKU bundle dan barang isinya)', izin: 'stok', khususAdmin: true, menu: '#/stok',
@@ -292,12 +293,12 @@ const JENIS = {
       }
       return [...peta.values()];
     },
-    simpan: (db, b, oleh, lingkup) => master.simpanBundle(db, b, { perusahaan: perusahaanKerja(db, lingkup), oleh }),
+    simpan: async (db, b, oleh, lingkup) => master.simpanBundle(db, b, { perusahaan: await perusahaanKerja(db, lingkup), oleh }),
   },
   lokasi: {
     nama: 'Lokasi Rak Barang', izin: 'lokasi', menu: '#/lokasi', ket: 'Rak tempat tiap barang disimpan. Barangnya harus sudah terdaftar; rak yang belum ada dibuat otomatis.',
     kolom: [['kode', 'Kode', true, 'Aulet Cream 40', 'Bellina Black 39', 'Nama Barang (SKU).', ['kode barang', 'sku', 'kode sku', 'nama barang (sku)']], ['lokasi', 'Lokasi', true, 'A-01-1', 'A-01-2, B-03-1', 'Kode rak. Beberapa rak dipisah koma; yang pertama rak utama.', ['rak', 'lokasi rak', 'kode lokasi', 'kode rak']]],
-    simpan: (db, b, oleh, lingkup) => require('./layanan-lokasi').aturDariBaris(db, b, perusahaanKerja(db, lingkup)),
+    simpan: async (db, b, oleh, lingkup) => require('./layanan-lokasi').aturDariBaris(db, b, await perusahaanKerja(db, lingkup)),
   },
 };
 
@@ -365,11 +366,13 @@ function bacaBaris(j, buffer) {
   throw new Error(`Judul kolom tidak ditemukan. File harus punya kolom: ${j.kolom.filter((k) => k[2]).map((k) => k[1]).join(', ')}. Pakai file contoh sebagai acuan.`);
 }
 
+const SIMULASI = Symbol('simulasi'); // dilempar di akhir simulasi supaya transaksinya dibatalkan
+
 /**
  * Periksa (simulasi = true) atau simpan isi file. Tiap baris punya savepoint sendiri: baris yang salah dibatalkan
  * dan dilewati, baris lain tetap. Kalau hanya memeriksa, seluruhnya dibatalkan di akhir.
  */
-function proses(db, kunci, buffer, { simulasi = true, lingkup = 0 } = {}, oleh = '') {
+async function proses(db, kunci, buffer, { simulasi = true, lingkup = 0 } = {}, oleh = '') {
   const j = ambilJenis(kunci, { bisaSimpan: true });
   const baris = j.kelompok ? j.kelompok(bacaBaris(j, buffer)) : bacaBaris(j, buffer);
   if (!baris.length) throw new Error('Tidak ada baris data di file ini. Isi lembar "Data" di bawah baris judul (baris contoh tidak dihitung).');
@@ -379,47 +382,47 @@ function proses(db, kunci, buffer, { simulasi = true, lingkup = 0 } = {}, oleh =
   const rincian = [];
   const pertama = new Map(); // kunci unik -> nomor baris pertama di file
   const tersimpan = []; // baris yang lolos putaran pertama, untuk putaran kedua (rincian)
-  db.exec('BEGIN');
   let simpan = false;
   try {
-    for (const b of baris) {
-      // Kolom teks dirapikan; kolom lain (tanggal, angka, jam) diserahkan apa adanya ke penyimpannya.
-      const kosong = j.kolom.filter((k) => k[2] && teks(b.isi[k[0]]) === '').map((k) => k[1]);
-      db.exec('SAVEPOINT satu_baris');
-      try {
-        if (kosong.length) throw new Error(`Kolom wajib kosong: ${kosong.join(', ')}.`);
-        if (j.kunciUnik) {
-          const kunci = samakan(b.isi[j.kunciUnik]);
-          if (pertama.has(kunci)) throw new Error(`SKU ganda di file, baris ${pertama.get(kunci)}.`);
-          pertama.set(kunci, b.baris);
-        }
-        const isi = Object.fromEntries(Object.entries(b.isi).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
-        const h = j.simpan(db, isi, oleh, lingkup);
-        const r = typeof h === 'string' ? { status: h } : h;
-        hitung[r.status]++;
-        rincian.push({ baris: b.baris, status: r.status, ubah: r.ubah || [], ...(r.susulan ? { id: r.id, susulan: r.susulan } : {}) });
-        tersimpan.push({ baris: b.baris, isi });
-        db.exec('RELEASE satu_baris');
-      } catch (e) {
-        db.exec('ROLLBACK TO satu_baris'); db.exec('RELEASE satu_baris');
-        if (e && e.name === 'Error' && !e.code) galat.push({ baris: b.baris, pesan: e.message, isi: j.kolom.slice(0, 3).map((k) => (typeof b.isi[k[0]] === 'object' ? '' : teks(b.isi[k[0]]))).filter(Boolean).join(' · ').slice(0, 80) });
-        else throw e;
-      }
-    }
-    // Putaran kedua: rincian yang menunjuk data lain (dus, isi bundle) setelah semua baris pertama terdaftar.
-    if (j.rincian) {
-      for (const b of tersimpan) {
-        db.exec('SAVEPOINT satu_rincian');
-        try { j.rincian(db, b.isi, oleh, lingkup); db.exec('RELEASE satu_rincian'); } catch (e) {
-          db.exec('ROLLBACK TO satu_rincian'); db.exec('RELEASE satu_rincian');
-          if (e && e.name === 'Error' && !e.code) galat.push({ baris: b.baris, pesan: `Rincian tidak disimpan: ${e.message}`, isi: teks(b.isi[j.kolom[0][0]]).slice(0, 80) });
+    await transaksi(db, async () => {
+      for (const b of baris) {
+        // Kolom teks dirapikan; kolom lain (tanggal, angka, jam) diserahkan apa adanya ke penyimpannya.
+        const kosong = j.kolom.filter((k) => k[2] && teks(b.isi[k[0]]) === '').map((k) => k[1]);
+        try {
+          await titikSimpan(db, 'satu_baris', async () => {
+            if (kosong.length) throw new Error(`Kolom wajib kosong: ${kosong.join(', ')}.`);
+            if (j.kunciUnik) {
+              const kunci = samakan(b.isi[j.kunciUnik]);
+              if (pertama.has(kunci)) throw new Error(`SKU ganda di file, baris ${pertama.get(kunci)}.`);
+              pertama.set(kunci, b.baris);
+            }
+            const isi = Object.fromEntries(Object.entries(b.isi).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
+            const h = await j.simpan(db, isi, oleh, lingkup);
+            const r = typeof h === 'string' ? { status: h } : h;
+            hitung[r.status]++;
+            rincian.push({ baris: b.baris, status: r.status, ubah: r.ubah || [], ...(r.susulan ? { id: r.id, susulan: r.susulan } : {}) });
+            tersimpan.push({ baris: b.baris, isi });
+          });
+        } catch (e) {
+          if (e && e.name === 'Error' && !e.code) galat.push({ baris: b.baris, pesan: e.message, isi: j.kolom.slice(0, 3).map((k) => (typeof b.isi[k[0]] === 'object' ? '' : teks(b.isi[k[0]]))).filter(Boolean).join(' · ').slice(0, 80) });
           else throw e;
         }
       }
-    }
-    simpan = !simulasi;
-  } finally {
-    db.exec(simpan ? 'COMMIT' : 'ROLLBACK');
+      // Putaran kedua: rincian yang menunjuk data lain (dus, isi bundle) setelah semua baris pertama terdaftar.
+      if (j.rincian) {
+        for (const b of tersimpan) {
+          try { await titikSimpan(db, 'satu_rincian', () => j.rincian(db, b.isi, oleh, lingkup)); } catch (e) {
+            if (e && e.name === 'Error' && !e.code) galat.push({ baris: b.baris, pesan: `Rincian tidak disimpan: ${e.message}`, isi: teks(b.isi[j.kolom[0][0]]).slice(0, 80) });
+            else throw e;
+          }
+        }
+      }
+      // Hanya memeriksa: seluruhnya dibatalkan.
+      if (simulasi) throw SIMULASI;
+    });
+    simpan = true;
+  } catch (e) {
+    if (e !== SIMULASI) throw e;
   }
   return { jenis: kunci, nama: j.nama, total: baris.length, siap: baris.length - galat.length, ...hitung, dilewati: galat.length, galat: galat.slice(0, 200), galatLain: Math.max(0, galat.length - 200), rincian, tersimpan: simpan };
 }

@@ -40,7 +40,7 @@ test('simpan menimpa foto lama', async () => {
   assert.deepStrictEqual(await master.simpanZipFoto(db, folder, zip({ 'Chx Merah 39.jpg': JPG }), idP, 'uji'), { tersimpan: 1, dilewati: 0 });
   const pertama = (await stok.cariBarang(db, 'Chx Merah 39', idP)).foto;
   await master.simpanZipFoto(db, folder, zip({ 'Chx Merah 39.jpg': JPG }), idP, 'uji');
-  const kedua = db.prepare('SELECT foto FROM barang WHERE id = ?').get(id).foto;
+  const kedua = (await db.prepare('SELECT foto FROM barang WHERE id = ?').get(id)).foto;
   assert.ok(kedua);
   assert.ok(fs.existsSync(path.join(folder, kedua)));
   assert.ok(pertama === kedua || !fs.existsSync(path.join(folder, pertama)));
@@ -65,5 +65,5 @@ test('unduh foto susulan: berhasil dan gagal', async () => {
     { baris: 4, status: 'baru' },
   ], ambilFoto);
   assert.deepStrictEqual(gagal, [{ baris: 3, alasan: 'Foto tidak bisa diunduh dari alamat itu.' }]);
-  assert.ok(db.prepare('SELECT foto FROM barang WHERE id = ?').get(id).foto);
+  assert.ok((await db.prepare('SELECT foto FROM barang WHERE id = ?').get(id)).foto);
 });

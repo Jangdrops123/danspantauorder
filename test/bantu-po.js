@@ -4,7 +4,7 @@ const terima = require('../src/layanan-terima');
 const pemasok = require('../src/layanan-pemasok');
 
 async function idPemasok(db, nama = 'CV Uji') {
-  const ada = db.prepare('SELECT id FROM pemasok WHERE nama = ?').get(nama);
+  const ada = await db.prepare('SELECT id FROM pemasok WHERE nama = ?').get(nama);
   return ada ? ada.id : await pemasok.simpan(db, 0, { nama });
 }
 /** PO terbit berisi items [{kode, jumlah, harga}]. */

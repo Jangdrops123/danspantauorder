@@ -32,23 +32,23 @@ async function buatTopikBebas(db, nama, ambil = fetch) {
   return { nama: n, nomor: hasil.message_thread_id };
 }
 
-function bacaJson(db, kunci, bawaan) {
-  try { return JSON.parse(nilaiPengaturan(db, kunci) || 'null') ?? bawaan; } catch (e) { return bawaan; }
+async function bacaJson(db, kunci, bawaan) {
+  try { return JSON.parse(await nilaiPengaturan(db, kunci) || 'null') ?? bawaan; } catch (e) { return bawaan; }
 }
 
 /** Keadaan tiap topik: nomor topik di grup (0 = belum ada) dan apakah laporannya dinyalakan. */
-function daftarTopik(db) {
-  const nomor = bacaJson(db, 'telegram_topik', {});
-  const mati = bacaJson(db, 'telegram_lapor_mati', []);
+async function daftarTopik(db) {
+  const nomor = await bacaJson(db, 'telegram_topik', {});
+  const mati = await bacaJson(db, 'telegram_lapor_mati', []);
   return Object.entries(TOPIK).map(([kunci, t]) => ({
     kunci, nama: t.nama, ket: t.ket, nomor: Number(nomor[kunci]) || 0, aktif: !mati.includes(kunci),
   }));
 }
 
 /** Simpan nomor topik dan nyala/mati tiap laporan. `isian` = { kunci: { nomor, aktif } }. */
-function simpanTopik(db, isian) {
-  const nomor = bacaJson(db, 'telegram_topik', {});
-  const mati = new Set(bacaJson(db, 'telegram_lapor_mati', []));
+async function simpanTopik(db, isian) {
+  const nomor = await bacaJson(db, 'telegram_topik', {});
+  const mati = new Set(await bacaJson(db, 'telegram_lapor_mati', []));
   for (const [kunci, v] of Object.entries(isian || {})) {
     if (!TOPIK[kunci] || !v) continue;
     if (v.nomor !== undefined) {
@@ -58,8 +58,8 @@ function simpanTopik(db, isian) {
     }
     if (v.aktif !== undefined) { if (v.aktif) mati.delete(kunci); else mati.add(kunci); }
   }
-  simpanPengaturan(db, 'telegram_topik', JSON.stringify(nomor));
-  simpanPengaturan(db, 'telegram_lapor_mati', JSON.stringify([...mati]));
+  await simpanPengaturan(db, 'telegram_topik', JSON.stringify(nomor));
+  await simpanPengaturan(db, 'telegram_lapor_mati', JSON.stringify([...mati]));
   return daftarTopik(db);
 }
 
@@ -80,24 +80,24 @@ async function buatTopikYangBelumAda(db, ambil = fetch) {
   try {
     // Topik yang nomornya tersimpan tetapi sudah dihapus di Telegram: nomornya dikosongkan
     // supaya dibuat ulang di bawah.
-    for (const t of daftarTopik(db)) {
+    for (const t of await daftarTopik(db)) {
       if (t.nomor && !(await topikMasihAda(db, t.nomor, ambil))) {
-        simpanTopik(db, { [t.kunci]: { nomor: 0 } });
+        await simpanTopik(db, { [t.kunci]: { nomor: 0 } });
         hilang.push(t.nama);
       }
     }
     for (const kunci of Object.keys(TOPIK)) {
       // Dibaca ulang tiap putaran, supaya topik yang baru saja mendapat nomor tidak dibuat lagi.
-      const t = daftarTopik(db).find((x) => x.kunci === kunci);
+      const t = (await daftarTopik(db)).find((x) => x.kunci === kunci);
       if (t.nomor) continue;
       const hasil = await panggilTelegram(db, 'createForumTopic', { name: t.nama }, ambil);
-      simpanTopik(db, { [kunci]: { nomor: hasil.message_thread_id } });
+      await simpanTopik(db, { [kunci]: { nomor: hasil.message_thread_id } });
       dibuat.push(t.nama);
     }
   } finally {
     sedangMembuatTopik = false;
   }
-  return { topik: daftarTopik(db), dibuat, hilang };
+  return { topik: await daftarTopik(db), dibuat, hilang };
 }
 
 /**
@@ -117,11 +117,11 @@ const antrean = new Map(); // kunci topik -> daftar baris
 const BARIS_MAKS = 400; // pengaman supaya ingatan tidak membengkak kalau Telegram lama tidak terjangkau
 
 /** Tampung satu baris laporan. Tidak melakukan apa-apa kalau Telegram belum dipasang atau laporannya dimatikan. */
-function lapor(db, kunci, baris) {
+async function lapor(db, kunci, baris) {
   if (!TOPIK[kunci] || !baris) return false;
-  const s = ambilSambungan(db);
+  const s = await ambilSambungan(db);
   if (!s.adaToken || !s.chat) return false;
-  if (bacaJson(db, 'telegram_lapor_mati', []).includes(kunci)) return false;
+  if ((await bacaJson(db, 'telegram_lapor_mati', [])).includes(kunci)) return false;
   const daftar = antrean.get(kunci) || [];
   if (daftar.length < BARIS_MAKS) daftar.push(String(baris).replace(/\s+/g, ' ').slice(0, 300));
   antrean.set(kunci, daftar);
@@ -147,7 +147,7 @@ function susunPesan(baris) {
  */
 async function kirimAntrean(db, ambil = fetch) {
   if (!antrean.size) return 0;
-  const nomor = bacaJson(db, 'telegram_topik', {});
+  const nomor = await bacaJson(db, 'telegram_topik', {});
   let terkirim = 0;
   for (const [kunci, baris] of [...antrean.entries()]) {
     if (!baris.length) { antrean.delete(kunci); continue; }

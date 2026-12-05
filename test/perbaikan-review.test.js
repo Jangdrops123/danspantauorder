@@ -38,8 +38,8 @@ test('transfer dan rijek tidak memakai barang yang dihapus', async () => {
 test('hapus ditolak bila ada dokumen draf', async () => {
   const { db, idP } = dbUji();
   const id = await buat(db, idP, 'A1');
-  const t = Number(db.prepare("INSERT INTO terima (tanggal, sumber, status, dibuat, perusahaan_id) VALUES ('2026-12-04', 'manual', 'draf', '2026-12-04', ?)").run(idP).lastInsertRowid);
-  db.prepare('INSERT INTO terima_item (terima_id, barang_id, jumlah) VALUES (?, ?, 5)').run(t, id);
+  const t = Number((await db.prepare("INSERT INTO terima (tanggal, sumber, status, dibuat, perusahaan_id) VALUES ('2026-12-04', 'manual', 'draf', '2026-12-04', ?)").run(idP)).lastInsertRowid);
+  await db.prepare('INSERT INTO terima_item (terima_id, barang_id, jumlah) VALUES (?, ?, 5)').run(t, id);
   await assert.rejects(async () => await hapus(db, idP, id), /A1: masih ada di dokumen yang belum selesai \(Barang Masuk\)/);
 });
 

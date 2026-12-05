@@ -14,7 +14,7 @@ function pasangRuteBuku(r, db, khususAdmin, butuh) {
 
   // Buku besar, laporan keuangan, dan rekap pajak masih GABUNGAN semua perusahaan (per perusahaan: tahap berikutnya),
   // jadi hanya dibuka dari tampilan "Semua perusahaan" supaya akun satu perusahaan tidak melihat angka perusahaan lain.
-  const semuaSaja = (req, res, next) => (req.lingkup === 0 || db.prepare('SELECT COUNT(*) AS n FROM perusahaan WHERE aktif = 1').get().n < 2
+  const semuaSaja = async (req, res, next) => (req.lingkup === 0 || (await db.prepare('SELECT COUNT(*) AS n FROM perusahaan WHERE aktif = 1').get()).n < 2
     ? next() : res.status(400).json({ pesan: 'Laporan ini masih gabungan semua perusahaan. Buka "Semua perusahaan" di pilihan atas layar (khusus direktur / admin).' }));
   // Sejak Tahap 4 buku besar, laporan keuangan, dan rekap pajak sudah per perusahaan, jadi boleh dibuka akun satu perusahaan.
   void semuaSaja;
@@ -35,7 +35,7 @@ function pasangRuteBuku(r, db, khususAdmin, butuh) {
   r.get('/buku-besar/akun/:kode', butuh('buku-besar'), async (req, res) => res.json(await buku.bukuBesar(db, { akun: req.params.kode, dari: q(req, 'dari'), sampai: q(req, 'sampai'), perusahaan: req.lingkup })));
   r.post('/buku-besar/jurnal', butuh('buku-besar'), async (req, res) => res.json({ id: await transaksi(db, async () => await buku.buatJurnal(db, denganPerusahaan(req), oleh(req))) }));
   r.post('/buku-besar/jurnal/:id/batal', khususAdmin, async (req, res) => {
-    const j = db.prepare('SELECT perusahaan_id FROM jurnal WHERE id = ?').get(parseInt(req.params.id, 10) || 0);
+    const j = await db.prepare('SELECT perusahaan_id FROM jurnal WHERE id = ?').get(parseInt(req.params.id, 10) || 0);
     if (j && req.lingkup > 0 && j.perusahaan_id !== req.lingkup) return res.status(404).json({ pesan: 'Jurnal tidak ditemukan.' });
     await buku.batalkanJurnal(db, req.params.id);
     return res.json({ ok: true });

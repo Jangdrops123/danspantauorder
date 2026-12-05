@@ -6,20 +6,20 @@ const { lokasiUntukSku, lokasiLainUntukSku } = require('./layanan-lokasi');
 const { sqlLingkup, syaratLingkup } = require('./layanan-perusahaan');
 
 /** Hitung ulang status satu order setelah ada perubahan apa pun. */
-function segarkanStatus(db, id) {
-  const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
+async function segarkanStatus(db, id) {
+  const o = await db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
   if (!o) return null;
   const status = hitungStatus(o);
   const returSejak = status === 'retur' ? (o.retur_sejak || sekarang()) : o.retur_sejak;
-  db.prepare('UPDATE orders SET status = ?, retur_sejak = ?, diubah = ? WHERE id = ?')
+  await db.prepare('UPDATE orders SET status = ?, retur_sejak = ?, diubah = ? WHERE id = ?')
     .run(status, returSejak, sekarang(), id);
   // Setiap perubahan pesanan lewat sini, jadi di sini pula buku stok ikut disamakan.
-  sinkronStokOrder(db, o);
+  await sinkronStokOrder(db, o);
   return status;
 }
 
 /** Simpan hasil baca file orderan. Order lama diperbarui, order baru ditambahkan. */
-function simpanOrder(db, hasil, { oleh = '', namaFile = '', toko = null, catatUnggahan = true } = {}) {
+async function simpanOrder(db, hasil, { oleh = '', namaFile = '', toko = null, catatUnggahan = true } = {}) {
   const tokoId = toko ? toko.id : null;
   const cari = db.prepare('SELECT id FROM orders WHERE marketplace = ? AND no_pesanan = ?');
   const tambah = db.prepare(`INSERT INTO orders
@@ -41,7 +41,7 @@ function simpanOrder(db, hasil, { oleh = '', namaFile = '', toko = null, catatUn
   const hapusItem = db.prepare('DELETE FROM order_items WHERE order_id = ?');
   const tambahItem = db.prepare('INSERT INTO order_items (order_id, nama_produk, variasi, sku, jumlah, harga) VALUES (?, ?, ?, ?, ?, ?)');
 
-  return transaksi(db, () => {
+  return transaksi(db, async () => {
     let baru = 0;
     let diperbarui = 0;
     const kini = sekarang();
@@ -49,40 +49,40 @@ function simpanOrder(db, hasil, { oleh = '', namaFile = '', toko = null, catatUn
       const tanda = bacaStatusMp(o.status_mp, o.teks_retur, o.qty_retur);
       const total = o.items.reduce((s, it) => s + it.harga * it.jumlah, 0);
       const b = (x) => (x ? 1 : 0);
-      let lama = cari.get(hasil.marketplace, o.no_pesanan);
+      let lama = await cari.get(hasil.marketplace, o.no_pesanan);
       if (!lama) {
-        const dulu = (o.ganti_dari && o.ganti_dari !== o.no_pesanan ? cari.get(hasil.marketplace, o.ganti_dari) : null)
-          || (!o.booking && o.resi ? cariBookingResi.get(hasil.marketplace, o.resi, tokoId, tokoId) : null);
-        if (dulu) { gantiNomor.run(o.no_pesanan, o.booking ? 1 : 0, dulu.id); lama = dulu; }
+        const dulu = (o.ganti_dari && o.ganti_dari !== o.no_pesanan ? await cari.get(hasil.marketplace, o.ganti_dari) : null)
+          || (!o.booking && o.resi ? await cariBookingResi.get(hasil.marketplace, o.resi, tokoId, tokoId) : null);
+        if (dulu) { await gantiNomor.run(o.no_pesanan, o.booking ? 1 : 0, dulu.id); lama = dulu; }
       }
       let id;
       if (lama) {
         id = lama.id;
-        if (o.booking !== undefined) tandaiBooking.run(o.booking ? 1 : 0, id);
-        ubah.run(o.resi, o.resi, o.status_mp, o.alasan_batal, o.pembeli, o.penerima, o.kurir,
+        if (o.booking !== undefined) await tandaiBooking.run(o.booking ? 1 : 0, id);
+        await ubah.run(o.resi, o.resi, o.status_mp, o.alasan_batal, o.pembeli, o.penerima, o.kurir,
           o.waktu_pesanan, o.waktu_pesanan, total, b(tanda.batal), b(tanda.retur), b(tanda.kirim), b(tanda.belumBayar), tokoId, id);
-        hapusItem.run(id);
+        await hapusItem.run(id);
         diperbarui++;
       } else {
-        const r = tambah.run(hasil.marketplace, o.no_pesanan, o.resi, o.status_mp, o.alasan_batal, o.pembeli,
+        const r = await tambah.run(hasil.marketplace, o.no_pesanan, o.resi, o.status_mp, o.alasan_batal, o.pembeli,
           o.penerima, o.kurir, o.waktu_pesanan, total, b(tanda.batal), b(tanda.retur), b(tanda.kirim), b(tanda.belumBayar), kini, kini, tokoId);
         id = Number(r.lastInsertRowid);
-        if (o.booking) tandaiBooking.run(1, id);
+        if (o.booking) await tandaiBooking.run(1, id);
         baru++;
       }
-      for (const it of o.items) tambahItem.run(id, it.nama_produk, it.variasi, it.sku, it.jumlah, it.harga);
-      segarkanStatus(db, id);
+      for (const it of o.items) await tambahItem.run(id, it.nama_produk, it.variasi, it.sku, it.jumlah, it.harga);
+      await segarkanStatus(db, id);
     }
     // Tarikan otomatis (Sambungan Desty) tidak dicatat sebagai upload file supaya riwayat upload tidak penuh.
-    if (catatUnggahan) db.prepare('INSERT INTO unggahan (jenis, marketplace, nama_file, baris, baru, diperbarui, oleh, pada, toko) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    if (catatUnggahan) await db.prepare('INSERT INTO unggahan (jenis, marketplace, nama_file, baris, baru, diperbarui, oleh, pada, toko) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run('order', hasil.marketplace, namaFile, hasil.baris, baru, diperbarui, oleh, kini, toko ? toko.nama : null);
     return { marketplace: hasil.marketplace, toko: toko ? toko.nama : null, order: hasil.orders.length, baris: hasil.baris, baru, diperbarui };
   });
 }
 
 /** Syarat SQL untuk order yang disarankan diajukan ke marketplace. */
-function syaratPerluDiajukan(db) {
-  const p = ambilPengaturan(db);
+async function syaratPerluDiajukan(db) {
+  const p = await ambilPengaturan(db);
   return {
     sql: `(o.klaim_status = '' AND (
       (o.status = 'dikirim' AND COALESCE(o.dikirim_pada, o.siap_pada, o.waktu_pesanan, o.dibuat) < ?)
@@ -103,11 +103,11 @@ const KOLOM_RINGKAS = `o.id, o.marketplace, o.no_pesanan, o.resi, o.status, o.st
   (SELECT group_concat(TRIM(COALESCE(i.nama_produk, '') || ' ' || COALESCE(i.variasi, '')) || ' x' || i.jumlah, ' | ')
      FROM order_items i WHERE i.order_id = o.id) AS barang`;
 
-function daftarOrder(db, { status = '', marketplace = '', toko = '', cari = '', khusus = '', halaman = 1, perHalaman = 50, lingkup = 0 } = {}) {
+async function daftarOrder(db, { status = '', marketplace = '', toko = '', cari = '', khusus = '', halaman = 1, perHalaman = 50, lingkup = 0 } = {}) {
   const syarat = [];
   if (syaratLingkup(lingkup)) syarat.push(syaratLingkup(lingkup, 'o.'));
   const nilai = [];
-  const perlu = syaratPerluDiajukan(db);
+  const perlu = await syaratPerluDiajukan(db);
 
   if (khusus === 'perlu_diajukan') { syarat.push(perlu.sql); nilai.push(...perlu.nilai); }
   else if (khusus === 'retur_menunggu') syarat.push("o.status = 'retur' AND o.retur_diterima_pada IS NULL AND o.retur_tanpa_barang = 0");
@@ -130,42 +130,42 @@ function daftarOrder(db, { status = '', marketplace = '', toko = '', cari = '', 
   }
 
   const di = syarat.length ? `WHERE ${syarat.join(' AND ')}` : '';
-  const total = db.prepare(`SELECT COUNT(*) AS n FROM orders o ${di}`).get(...nilai).n;
+  const total = (await db.prepare(`SELECT COUNT(*) AS n FROM orders o ${di}`).get(...nilai)).n;
   const hal = Math.max(1, parseInt(halaman, 10) || 1);
   const urut = khusus === 'retur_diterima' ? 'o.retur_diterima_pada DESC' : 'COALESCE(o.waktu_pesanan, o.dibuat) DESC, o.id DESC';
-  const baris = db.prepare(`SELECT ${KOLOM_RINGKAS} FROM orders o ${di} ORDER BY ${urut} LIMIT ? OFFSET ?`)
+  const baris = await db.prepare(`SELECT ${KOLOM_RINGKAS} FROM orders o ${di} ORDER BY ${urut} LIMIT ? OFFSET ?`)
     .all(...nilai, perHalaman, (hal - 1) * perHalaman);
   return { total, halaman: hal, perHalaman, baris };
 }
 
-function detailOrder(db, id) {
-  const order = db.prepare(`SELECT o.*, (SELECT t.nama FROM toko t WHERE t.id = o.toko_id) AS toko FROM orders o WHERE o.id = ?`).get(id);
+async function detailOrder(db, id) {
+  const order = await db.prepare(`SELECT o.*, (SELECT t.nama FROM toko t WHERE t.id = o.toko_id) AS toko FROM orders o WHERE o.id = ?`).get(id);
   if (!order) return null;
-  order.items = db.prepare('SELECT nama_produk, variasi, sku, jumlah, harga FROM order_items WHERE order_id = ? ORDER BY id').all(id);
+  order.items = await db.prepare('SELECT nama_produk, variasi, sku, jumlah, harga FROM order_items WHERE order_id = ? ORDER BY id').all(id);
   // Rak tempat barangnya (kalau sudah diatur): rak utama, dan rak lain sebagai cadangan.
-  const pemilik = require('./layanan-perusahaan').milikPesanan(db, id); // rak mengikuti gudang perusahaan pemilik pesanan
-  for (const it of order.items) { it.lokasi = lokasiUntukSku(db, it.sku, pemilik); it.lokasi_lain = lokasiLainUntukSku(db, it.sku, pemilik); }
-  const perlu = syaratPerluDiajukan(db);
-  order.perlu_diajukan = !!db.prepare(`SELECT 1 AS x FROM orders o WHERE o.id = ? AND ${perlu.sql}`).get(id, ...perlu.nilai);
+  const pemilik = await require('./layanan-perusahaan').milikPesanan(db, id); // rak mengikuti gudang perusahaan pemilik pesanan
+  for (const it of order.items) { it.lokasi = await lokasiUntukSku(db, it.sku, pemilik); it.lokasi_lain = await lokasiLainUntukSku(db, it.sku, pemilik); }
+  const perlu = await syaratPerluDiajukan(db);
+  order.perlu_diajukan = !!await db.prepare(`SELECT 1 AS x FROM orders o WHERE o.id = ? AND ${perlu.sql}`).get(id, ...perlu.nilai);
   return order;
 }
 
 const KLAIM = ['', 'diajukan', 'diganti', 'ditolak'];
 
 /** Catat tindak lanjut pengajuan ke marketplace (barang hilang / dana tidak cair). */
-function catatKlaim(db, id, status, catatan = '') {
+async function catatKlaim(db, id, status, catatan = '') {
   if (!KLAIM.includes(status)) throw new Error('Status pengajuan tidak dikenal.');
-  const r = db.prepare('UPDATE orders SET klaim_status = ?, klaim_catatan = ?, diubah = ? WHERE id = ?')
+  const r = await db.prepare('UPDATE orders SET klaim_status = ?, klaim_catatan = ?, diubah = ? WHERE id = ?')
     .run(status, String(catatan || '').slice(0, 500), sekarang(), id);
   return r.changes > 0;
 }
 
 /** Jumlah pesanan per hari (menurut tanggal pesanan dibuat) untuk 7 hari terakhir, per marketplace. */
-function orderanHarian(db, hari = 7, lingkup = 0) {
+async function orderanHarian(db, hari = 7, lingkup = 0) {
   const daftar = [];
   for (let i = hari - 1; i >= 0; i--) daftar.push({ tanggal: hariLalu(i).slice(0, 10), shopee: 0, tiktok: 0 });
   const peta = new Map(daftar.map((d) => [d.tanggal, d]));
-  const baris = db.prepare(`SELECT substr(waktu_pesanan, 1, 10) AS tanggal, marketplace, COUNT(*) AS n
+  const baris = await db.prepare(`SELECT substr(waktu_pesanan, 1, 10) AS tanggal, marketplace, COUNT(*) AS n
     FROM orders WHERE waktu_pesanan >= ?${sqlLingkup(lingkup)} GROUP BY tanggal, marketplace`).all(daftar[0].tanggal);
   for (const b of baris) {
     const d = peta.get(b.tanggal);
@@ -175,12 +175,12 @@ function orderanHarian(db, hari = 7, lingkup = 0) {
 }
 
 /** Angka ringkas pesanan. `lingkup` = perusahaan yang sedang dipilih (0 = semua). */
-function ringkasan(db, lingkup = 0) {
+async function ringkasan(db, lingkup = 0) {
   const S = sqlLingkup(lingkup); // " AND toko_id IN (...)" atau kosong
   const status = { belum_bayar: 0, masuk: 0, ambil: 0, packing: 0, siap_kirim: 0, dikirim: 0, selesai: 0, retur: 0, batal: 0 };
-  for (const r of db.prepare(`SELECT status, COUNT(*) AS n FROM orders WHERE 1 = 1${S} GROUP BY status`).all()) status[r.status] = r.n;
+  for (const r of await db.prepare(`SELECT status, COUNT(*) AS n FROM orders WHERE 1 = 1${S} GROUP BY status`).all()) status[r.status] = r.n;
 
-  const perToko = db.prepare(`SELECT o.marketplace, o.toko_id, (SELECT t.nama FROM toko t WHERE t.id = o.toko_id) AS toko, COUNT(*) AS jumlah,
+  const perToko = await db.prepare(`SELECT o.marketplace, o.toko_id, (SELECT t.nama FROM toko t WHERE t.id = o.toko_id) AS toko, COUNT(*) AS jumlah,
       SUM(CASE WHEN status = 'masuk' THEN 1 ELSE 0 END) AS masuk,
       SUM(CASE WHEN status = 'ambil' THEN 1 ELSE 0 END) AS ambil,
       SUM(CASE WHEN status = 'packing' THEN 1 ELSE 0 END) AS packing,
@@ -191,34 +191,34 @@ function ringkasan(db, lingkup = 0) {
     FROM orders o WHERE 1 = 1${S} GROUP BY o.marketplace, o.toko_id ORDER BY o.marketplace, toko`).all();
 
   // Semua hitungan pesanan di bawah ini otomatis disaring menurut lingkup.
-  const satu = (sql, ...n) => db.prepare(/ FROM orders/.test(sql) ? `${sql}${S}` : sql).get(...n);
-  const perlu = syaratPerluDiajukan(db);
+  const satu = async (sql, ...n) => await db.prepare(/ FROM orders/.test(sql) ? `${sql}${S}` : sql).get(...n);
+  const perlu = await syaratPerluDiajukan(db);
   const hari = hariIni();
 
   return {
     total: Object.values(status).reduce((a, b) => a + b, 0),
     status,
     perToko,
-    harian: orderanHarian(db, 7, lingkup),
-    returMenunggu: satu("SELECT COUNT(*) AS n FROM orders WHERE status = 'retur' AND retur_diterima_pada IS NULL AND retur_tanpa_barang = 0").n,
-    returUang: satu('SELECT COUNT(*) AS n FROM orders WHERE retur_tanpa_barang = 1 AND retur_diterima_pada IS NULL').n,
-    returBaik: satu("SELECT COUNT(*) AS n FROM orders WHERE retur_kondisi = 'baik'").n,
-    returRijek: satu("SELECT COUNT(*) AS n FROM orders WHERE retur_kondisi = 'rijek'").n,
-    perluDiajukan: satu(`SELECT COUNT(*) AS n FROM orders o WHERE ${perlu.sql}`, ...perlu.nilai).n,
-    sedangDiajukan: satu("SELECT COUNT(*) AS n FROM orders WHERE klaim_status = 'diajukan'").n,
-    perluTarikPaket: satu(`SELECT COUNT(*) AS n FROM orders o WHERE ${SYARAT_TARIK}`).n,
-    ambilHariIni: satu('SELECT COUNT(*) AS n FROM orders WHERE ambil_pada >= ?', `${hari} 00:00:00`).n,
-    packingHariIni: satu('SELECT COUNT(*) AS n FROM orders WHERE packing_pada >= ?', `${hari} 00:00:00`).n,
-    siapHariIni: satu('SELECT COUNT(*) AS n FROM orders WHERE siap_pada >= ?', `${hari} 00:00:00`).n,
-    nilaiBelumCair: satu("SELECT COALESCE(SUM(total), 0) AS n FROM orders WHERE status = 'dikirim'").n,
-    nilaiCair: satu("SELECT COALESCE(SUM(cair_jumlah), 0) AS n FROM orders WHERE status = 'selesai'").n,
-    unggahOrderTerakhir: satu("SELECT pada, oleh, marketplace, toko FROM unggahan WHERE jenis = 'order' ORDER BY id DESC LIMIT 1") || null,
-    unggahPencairanTerakhir: satu("SELECT pada, oleh, marketplace FROM unggahan WHERE jenis = 'pencairan' ORDER BY id DESC LIMIT 1") || null,
+    harian: await orderanHarian(db, 7, lingkup),
+    returMenunggu: (await satu("SELECT COUNT(*) AS n FROM orders WHERE status = 'retur' AND retur_diterima_pada IS NULL AND retur_tanpa_barang = 0")).n,
+    returUang: (await satu('SELECT COUNT(*) AS n FROM orders WHERE retur_tanpa_barang = 1 AND retur_diterima_pada IS NULL')).n,
+    returBaik: (await satu("SELECT COUNT(*) AS n FROM orders WHERE retur_kondisi = 'baik'")).n,
+    returRijek: (await satu("SELECT COUNT(*) AS n FROM orders WHERE retur_kondisi = 'rijek'")).n,
+    perluDiajukan: (await satu(`SELECT COUNT(*) AS n FROM orders o WHERE ${perlu.sql}`, ...perlu.nilai)).n,
+    sedangDiajukan: (await satu("SELECT COUNT(*) AS n FROM orders WHERE klaim_status = 'diajukan'")).n,
+    perluTarikPaket: (await satu(`SELECT COUNT(*) AS n FROM orders o WHERE ${SYARAT_TARIK}`)).n,
+    ambilHariIni: (await satu('SELECT COUNT(*) AS n FROM orders WHERE ambil_pada >= ?', `${hari} 00:00:00`)).n,
+    packingHariIni: (await satu('SELECT COUNT(*) AS n FROM orders WHERE packing_pada >= ?', `${hari} 00:00:00`)).n,
+    siapHariIni: (await satu('SELECT COUNT(*) AS n FROM orders WHERE siap_pada >= ?', `${hari} 00:00:00`)).n,
+    nilaiBelumCair: (await satu("SELECT COALESCE(SUM(total), 0) AS n FROM orders WHERE status = 'dikirim'")).n,
+    nilaiCair: (await satu("SELECT COALESCE(SUM(cair_jumlah), 0) AS n FROM orders WHERE status = 'selesai'")).n,
+    unggahOrderTerakhir: await satu("SELECT pada, oleh, marketplace, toko FROM unggahan WHERE jenis = 'order' ORDER BY id DESC LIMIT 1") || null,
+    unggahPencairanTerakhir: await satu("SELECT pada, oleh, marketplace FROM unggahan WHERE jenis = 'pencairan' ORDER BY id DESC LIMIT 1") || null,
     pengaturan: perlu.pengaturan,
   };
 }
 
-function riwayatUnggahan(db, jenis, batas = 20) {
+async function riwayatUnggahan(db, jenis, batas = 20) {
   return db.prepare('SELECT * FROM unggahan WHERE jenis = ? ORDER BY id DESC LIMIT ?').all(jenis, batas);
 }
 

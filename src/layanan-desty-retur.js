@@ -64,38 +64,38 @@ function barangDari(d) {
  * supaya rinciannya ikut ditarik (paling banyak dua kali percobaan per retur).
  * @returns {number} retur yang masih menunggu pesanannya
  */
-function tautkan(db) {
+async function tautkan(db) {
   const cari = db.prepare('SELECT id FROM orders WHERE marketplace = ? AND no_pesanan = ?');
   const taut = db.prepare('UPDATE desty_retur SET order_id = ? WHERE id_retur = ?');
   const antre = db.prepare('INSERT INTO desty_antre (id_desty, diterima) VALUES (?, ?) ON CONFLICT(id_desty) DO NOTHING');
   const coba = db.prepare('UPDATE desty_retur SET coba_pesanan = coba_pesanan + 1 WHERE id_retur = ?');
   let menunggu = 0;
-  for (const r of db.prepare("SELECT id_retur, id_pesanan, no_pesanan, marketplace, coba_pesanan FROM desty_retur WHERE order_id IS NULL AND status <> 'Cancelled'").all()) {
-    const o = r.no_pesanan ? cari.get(r.marketplace, r.no_pesanan) : null;
-    if (o) { taut.run(o.id, r.id_retur); continue; }
+  for (const r of await db.prepare("SELECT id_retur, id_pesanan, no_pesanan, marketplace, coba_pesanan FROM desty_retur WHERE order_id IS NULL AND status <> 'Cancelled'").all()) {
+    const o = r.no_pesanan ? await cari.get(r.marketplace, r.no_pesanan) : null;
+    if (o) { await taut.run(o.id, r.id_retur); continue; }
     menunggu++;
-    if (r.id_pesanan && r.coba_pesanan < 2) { antre.run(r.id_pesanan, sekarang()); coba.run(r.id_retur); }
+    if (r.id_pesanan && r.coba_pesanan < 2) { await antre.run(r.id_pesanan, sekarang()); await coba.run(r.id_retur); }
   }
   // Pesanan yang sudah dihapus dari aplikasi: tautannya dilepas supaya bisa dicari ulang.
-  db.prepare('UPDATE desty_retur SET order_id = NULL WHERE order_id IS NOT NULL AND order_id NOT IN (SELECT id FROM orders)').run();
+  await db.prepare('UPDATE desty_retur SET order_id = NULL WHERE order_id IS NOT NULL AND order_id NOT IN (SELECT id FROM orders)').run();
   return menunggu;
 }
 
 /** Samakan tanda retur di tiap pesanan dengan keadaan returnya di Desty. Mengembalikan jumlah pesanan yang berubah. */
-function terapkan(db) {
+async function terapkan(db) {
   const milik = db.prepare("SELECT jenis, status, selesai_pada FROM desty_retur WHERE order_id = ? AND status <> 'Cancelled'");
   const ubah = db.prepare('UPDATE orders SET retur_desty = ?, retur_tanpa_barang = ?, retur_tb_pada = ? WHERE id = ?');
   let berubah = 0;
-  const daftar = db.prepare(`SELECT id, retur_desty, retur_tanpa_barang, retur_tb_pada FROM orders
+  const daftar = await db.prepare(`SELECT id, retur_desty, retur_tanpa_barang, retur_tb_pada FROM orders
     WHERE retur_desty = 1 OR retur_tanpa_barang = 1 OR id IN (SELECT order_id FROM desty_retur WHERE order_id IS NOT NULL)`).all();
   for (const o of daftar) {
-    const baris = milik.all(o.id);
+    const baris = await milik.all(o.id);
     const adaBarang = baris.some((b) => b.jenis !== 'uang');
     const hanyaUang = !adaBarang && baris.length > 0;
     const selesai = hanyaUang ? baris.filter((b) => b.status === 'Completed' && b.selesai_pada).map((b) => b.selesai_pada).sort().pop() || null : null;
     if (o.retur_desty === (adaBarang ? 1 : 0) && o.retur_tanpa_barang === (hanyaUang ? 1 : 0) && (o.retur_tb_pada || null) === selesai) continue;
-    ubah.run(adaBarang ? 1 : 0, hanyaUang ? 1 : 0, selesai, o.id);
-    segarkanStatus(db, o.id);
+    await ubah.run(adaBarang ? 1 : 0, hanyaUang ? 1 : 0, selesai, o.id);
+    await segarkanStatus(db, o.id);
     berubah++;
   }
   return berubah;
@@ -125,13 +125,13 @@ async function tarikRetur(db, { ambil = fetch, kunci, kini = Date.now(), jedaMs 
         const t = terjemahkanRetur(mentah);
         if (!t) continue;
         hasil.dilihat++;
-        const dulu = lama.get(t.id_retur);
+        const dulu = await lama.get(t.id_retur);
         const tanda = tandaDari(t);
         if (!dulu || !dulu.barang) perluRincian.push(t.id_retur);
         if (dulu && dulu.tanda === tanda) continue;
         const kiniTeks = sekarang();
         // Tanggal selesai dicatat sekali saja, supaya rugi yang sudah masuk laporan tidak berpindah bulan.
-        simpan.run(t.id_retur, t.no_retur, t.jenis, t.status, t.id_pesanan, t.no_pesanan, t.marketplace, t.alasan, t.kurir, t.resi_retur, t.nilai_refund,
+        await simpan.run(t.id_retur, t.no_retur, t.jenis, t.status, t.id_pesanan, t.no_pesanan, t.marketplace, t.alasan, t.kurir, t.resi_retur, t.nilai_refund,
           t.batas_tindak, t.batas_tutup, tanda, t.selesai ? ((dulu && dulu.selesai_pada) || t.selesai) : null, kiniTeks, kiniTeks);
         if (dulu) hasil.diperbarui++; else hasil.baru++;
       }
@@ -146,11 +146,11 @@ async function tarikRetur(db, { ambil = fetch, kunci, kini = Date.now(), jedaMs 
     for (const id of kerja) {
       if (jedaMs) await tidur(jedaMs);
       try {
-        isiBarang.run(JSON.stringify(barangDari(await klien.rincianRetur(ambil, kunci, id))), id);
+        await isiBarang.run(JSON.stringify(barangDari(await klien.rincianRetur(ambil, kunci, id))), id);
       } catch (e) {
         if (e.batasLaju || e.kunciDitolak) { hasil.selesai = false; hasil.pesan = e.message; hasil.tertunda += kerja.length - kerja.indexOf(id); break; }
         hasil.gagal++;
-        isiBarang.run('[]', id); // tidak diulang-ulang; daftar barangnya mengikuti pesanan
+        await isiBarang.run('[]', id); // tidak diulang-ulang; daftar barangnya mengikuti pesanan
       }
     }
   } catch (e) {
@@ -159,15 +159,15 @@ async function tarikRetur(db, { ambil = fetch, kunci, kini = Date.now(), jedaMs 
   }
   // Menautkan dan menerapkan tetap dijalankan walau tarikannya gagal: pesanan yang baru masuk bisa melengkapi retur lama.
   try {
-    transaksi(db, () => { hasil.menungguPesanan = tautkan(db); hasil.pesananBerubah = terapkan(db); });
+    await transaksi(db, async () => { hasil.menungguPesanan = await tautkan(db); hasil.pesananBerubah = await terapkan(db); });
   } catch (e) { hasil.selesai = false; hasil.pesan = hasil.pesan || e.message; }
   hasil.akhir = sekarang();
-  simpanPengaturan(db, 'desty_retur_hasil', JSON.stringify(hasil));
+  await simpanPengaturan(db, 'desty_retur_hasil', JSON.stringify(hasil));
   return hasil;
 }
 
-function hasilTerakhir(db) {
-  try { return JSON.parse(nilaiPengaturan(db, 'desty_retur_hasil') || 'null'); } catch (e) { return null; }
+async function hasilTerakhir(db) {
+  try { return JSON.parse(await nilaiPengaturan(db, 'desty_retur_hasil') || 'null'); } catch (e) { return null; }
 }
 
 const rapikan = (r, kini) => {
@@ -185,15 +185,15 @@ const rapikan = (r, kini) => {
 };
 
 /** Retur Desty yang sudah tertaut ke pesanan dalam lingkup ini (yang dibatalkan tidak ikut), terbaru dulu. */
-function daftarRetur(db, { lingkup = 0, kini = Date.now() } = {}) {
+async function daftarRetur(db, { lingkup = 0, kini = Date.now() } = {}) {
   const S = syaratLingkup(lingkup, 'o.');
-  return db.prepare(`SELECT r.* FROM desty_retur r JOIN orders o ON o.id = r.order_id
-    WHERE r.status <> 'Cancelled'${S ? ` AND ${S}` : ''} ORDER BY r.dilihat DESC LIMIT 2000`).all().map((r) => rapikan(r, kini));
+  return (await db.prepare(`SELECT r.* FROM desty_retur r JOIN orders o ON o.id = r.order_id
+    WHERE r.status <> 'Cancelled'${S ? ` AND ${S}` : ''} ORDER BY r.dilihat DESC LIMIT 2000`).all()).map((r) => rapikan(r, kini));
 }
 
 /** Kalimat peringatan retur untuk Beranda dan menu Retur. Hanya retur yang masih berjalan dan barangnya belum dicatat datang. */
-function peringatan(db, { lingkup = 0, kini = Date.now() } = {}) {
-  const aktif = daftarRetur(db, { lingkup, kini }).filter((r) => BERJALAN.includes(r.status));
+async function peringatan(db, { lingkup = 0, kini = Date.now() } = {}) {
+  const aktif = (await daftarRetur(db, { lingkup, kini })).filter((r) => BERJALAN.includes(r.status));
   const sengketa = aktif.filter((r) => r.sengketa).length;
   const mendesak = aktif.filter((r) => r.mendesak && !r.lewat).length;
   const daftar = [];

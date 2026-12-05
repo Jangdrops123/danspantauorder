@@ -4,37 +4,37 @@
 // disimpan di perusahaan.pajak. Perusahaan yang belum punya pengaturan sendiri memakai pengaturan BAWAAN.
 const { simpanPengaturan, nilaiPengaturan } = require('./db');
 
-function bawaan(db) {
-  const angka = (kunci, nilaiBawaan) => {
-    const n = parseFloat(nilaiPengaturan(db, kunci));
+async function bawaan(db) {
+  const angka = async (kunci, nilaiBawaan) => {
+    const n = parseFloat(await nilaiPengaturan(db, kunci));
     return Number.isFinite(n) && n >= 0 && n <= 100 ? n : nilaiBawaan;
   };
   // Saklar utama: selama usaha belum menjalankan pajak, PPN tidak pernah dipisahkan (dianggap bukan PKP).
-  const aktif = nilaiPengaturan(db, 'pajak_aktif') === '1';
+  const aktif = await nilaiPengaturan(db, 'pajak_aktif') === '1';
   return {
     aktif,
-    pkp: aktif && nilaiPengaturan(db, 'pajak_pkp') === '1',
-    ppn: angka('pajak_ppn', 11),
-    harga_termasuk: nilaiPengaturan(db, 'pajak_harga_termasuk') !== '0',
-    pph_final: angka('pajak_pph_final', 0.5),
+    pkp: aktif && await nilaiPengaturan(db, 'pajak_pkp') === '1',
+    ppn: await angka('pajak_ppn', 11),
+    harga_termasuk: await nilaiPengaturan(db, 'pajak_harga_termasuk') !== '0',
+    pph_final: await angka('pajak_pph_final', 0.5),
   };
 }
 
 /** Pengaturan pajak sendiri milik satu perusahaan, atau null kalau ia masih ikut bawaan. */
-function sendiri(db, idPerusahaan) {
-  const p = db.prepare('SELECT pajak FROM perusahaan WHERE id = ?').get(parseInt(idPerusahaan, 10) || 0);
+async function sendiri(db, idPerusahaan) {
+  const p = await db.prepare('SELECT pajak FROM perusahaan WHERE id = ?').get(parseInt(idPerusahaan, 10) || 0);
   if (!p || !p.pajak) return null;
   try { const j = JSON.parse(p.pajak); return j && typeof j === 'object' ? j : null; } catch (e) { return null; }
 }
 
 /** Pengaturan pajak yang berlaku. `idPerusahaan` = 0: pengaturan bawaan; selain itu milik perusahaan itu (kalau ada). */
-function ambilPajak(db, idPerusahaan = 0) {
-  const dasar = bawaan(db);
-  const s = sendiri(db, idPerusahaan);
+async function ambilPajak(db, idPerusahaan = 0) {
+  const dasar = await bawaan(db);
+  const s = await sendiri(db, idPerusahaan);
   if (!s) return { ...dasar, sendiri: false };
   const angka = (v, b) => (Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= 100 ? Number(v) : b);
   const aktif = !!s.aktif;
-  return { aktif, pkp: aktif && !!s.pkp, ppn: angka(s.ppn, dasar.ppn), harga_termasuk: s.harga_termasuk !== false, pph_final: angka(s.pph_final, dasar.pph_final), sendiri: true };
+  return { aktif, pkp: aktif && !!s.pkp, ppn: await angka(s.ppn, dasar.ppn), harga_termasuk: s.harga_termasuk !== false, pph_final: await angka(s.pph_final, dasar.pph_final), sendiri: true };
 }
 
 function persen(nilai, nama) {
@@ -47,35 +47,36 @@ function persen(nilai, nama) {
  * Simpan pengaturan pajak. `idPerusahaan` = 0: pengaturan bawaan; selain itu pengaturan sendiri perusahaan itu.
  * `isian.ikut_bawaan` = true menghapus pengaturan sendiri (perusahaan itu kembali ikut bawaan).
  */
-function simpanPajak(db, isian, idPerusahaan = 0) {
+async function simpanPajak(db, isian, idPerusahaan = 0) {
   const idP = parseInt(idPerusahaan, 10) || 0;
   if (idP) {
-    if (!db.prepare('SELECT 1 AS x FROM perusahaan WHERE id = ?').get(idP)) throw new Error('Perusahaan tidak ditemukan.');
-    if (isian.ikut_bawaan === true) { db.prepare('UPDATE perusahaan SET pajak = NULL WHERE id = ?').run(idP); return ambilPajak(db, idP); }
-    const kini = ambilPajak(db, idP);
+    if (!await db.prepare('SELECT 1 AS x FROM perusahaan WHERE id = ?').get(idP)) throw new Error('Perusahaan tidak ditemukan.');
+    if (isian.ikut_bawaan === true) { await db.prepare('UPDATE perusahaan SET pajak = NULL WHERE id = ?').run(idP); return ambilPajak(db, idP); }
+    const kini = await ambilPajak(db, idP);
     const baru = { aktif: kini.aktif, pkp: kini.pkp, ppn: kini.ppn, harga_termasuk: kini.harga_termasuk, pph_final: kini.pph_final };
     if (isian.aktif !== undefined) baru.aktif = !!isian.aktif; else if (isian.pkp) baru.aktif = true; // usaha PKP pasti sudah menjalankan pajak
     if (isian.pkp !== undefined) baru.pkp = !!isian.pkp;
     if (isian.harga_termasuk !== undefined) baru.harga_termasuk = !!isian.harga_termasuk;
     if (isian.ppn !== undefined) baru.ppn = persen(isian.ppn, 'Tarif PPN');
     if (isian.pph_final !== undefined) baru.pph_final = persen(isian.pph_final, 'Tarif PPh final');
-    db.prepare('UPDATE perusahaan SET pajak = ? WHERE id = ?').run(JSON.stringify(baru), idP);
+    await db.prepare('UPDATE perusahaan SET pajak = ? WHERE id = ?').run(JSON.stringify(baru), idP);
     return ambilPajak(db, idP);
   }
-  if (isian.aktif !== undefined) simpanPengaturan(db, 'pajak_aktif', isian.aktif ? '1' : '0');
+  if (isian.aktif !== undefined) await simpanPengaturan(db, 'pajak_aktif', isian.aktif ? '1' : '0');
   // Usaha PKP pasti sudah menjalankan pajak.
-  else if (isian.pkp) simpanPengaturan(db, 'pajak_aktif', '1');
-  if (isian.pkp !== undefined) simpanPengaturan(db, 'pajak_pkp', isian.pkp ? '1' : '0');
-  if (isian.harga_termasuk !== undefined) simpanPengaturan(db, 'pajak_harga_termasuk', isian.harga_termasuk ? '1' : '0');
-  if (isian.ppn !== undefined) simpanPengaturan(db, 'pajak_ppn', persen(isian.ppn, 'Tarif PPN'));
-  if (isian.pph_final !== undefined) simpanPengaturan(db, 'pajak_pph_final', persen(isian.pph_final, 'Tarif PPh final'));
+  else if (isian.pkp) await simpanPengaturan(db, 'pajak_aktif', '1');
+  if (isian.pkp !== undefined) await simpanPengaturan(db, 'pajak_pkp', isian.pkp ? '1' : '0');
+  if (isian.harga_termasuk !== undefined) await simpanPengaturan(db, 'pajak_harga_termasuk', isian.harga_termasuk ? '1' : '0');
+  if (isian.ppn !== undefined) await simpanPengaturan(db, 'pajak_ppn', persen(isian.ppn, 'Tarif PPN'));
+  if (isian.pph_final !== undefined) await simpanPengaturan(db, 'pajak_pph_final', persen(isian.pph_final, 'Tarif PPh final'));
   return ambilPajak(db);
 }
 
 /** Apakah ada perusahaan (atau pengaturan bawaan) yang sudah menjalankan pajak: untuk menampilkan isian PPN di tampilan semua perusahaan. */
-function adaYangAktif(db) {
-  if (bawaan(db).aktif) return true;
-  return db.prepare('SELECT id FROM perusahaan WHERE aktif = 1 AND pajak IS NOT NULL').all().some((p) => ambilPajak(db, p.id).aktif);
+async function adaYangAktif(db) {
+  if ((await bawaan(db)).aktif) return true;
+  for (const p of await db.prepare('SELECT id FROM perusahaan WHERE aktif = 1 AND pajak IS NOT NULL').all()) if ((await ambilPajak(db, p.id)).aktif) return true;
+  return false;
 }
 
 /**

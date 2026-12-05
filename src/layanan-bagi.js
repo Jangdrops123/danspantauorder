@@ -14,9 +14,9 @@ const bulat4 = (n) => Math.round(n * 10000) / 10000;
  * Masukan boleh: nomor perusahaan, daftar [{ perusahaan_id, persen }], atau kosong (pakai `bawaan`).
  * `boleh` = daftar nomor perusahaan yang boleh dipakai akun ini (null = semua).
  */
-function rapikan(db, masukan, { bawaan = 0, boleh = null } = {}) {
+async function rapikan(db, masukan, { bawaan = 0, boleh = null } = {}) {
   let daftar = masukan;
-  if (daftar === undefined || daftar === null || daftar === '' || (Array.isArray(daftar) && !daftar.length)) daftar = perusahaan.kerja(db, bawaan);
+  if (daftar === undefined || daftar === null || daftar === '' || (Array.isArray(daftar) && !daftar.length)) daftar = await perusahaan.kerja(db, bawaan);
   if (!Array.isArray(daftar)) daftar = [{ perusahaan_id: daftar, persen: 100 }];
   const peta = new Map();
   for (const x of daftar) {
@@ -32,7 +32,7 @@ function rapikan(db, masukan, { bawaan = 0, boleh = null } = {}) {
   if (Math.abs(total - 100) > 0.01) throw new Error(`Jumlah persentase harus 100 (sekarang ${bulat4(total)}).`);
   const hasil = [];
   for (const [id, persen] of peta) {
-    const p = perusahaan.ambil(db, id);
+    const p = await perusahaan.ambil(db, id);
     if (!p.aktif) throw new Error(`Perusahaan "${p.nama}" sudah dinonaktifkan.`);
     if (boleh && !boleh.includes(id)) throw new Error(`Akun ini tidak boleh mencatat untuk ${p.nama}.`);
     hasil.push({ perusahaan_id: id, persen: Math.round(persen * 1e9) / 1e9 }); // presisi tinggi supaya pembagian gaji tidak meleset beberapa rupiah
@@ -40,20 +40,20 @@ function rapikan(db, masukan, { bawaan = 0, boleh = null } = {}) {
   return hasil.sort((a, b) => a.perusahaan_id - b.perusahaan_id);
 }
 
-function simpan(db, jenis, refId, daftar) {
+async function simpan(db, jenis, refId, daftar) {
   if (!JENIS.includes(jenis)) throw new Error('Jenis pembagian tidak dikenal.');
-  db.prepare('DELETE FROM bagian WHERE jenis = ? AND ref_id = ?').run(jenis, refId);
+  await db.prepare('DELETE FROM bagian WHERE jenis = ? AND ref_id = ?').run(jenis, refId);
   const tambah = db.prepare('INSERT INTO bagian (jenis, ref_id, perusahaan_id, persen) VALUES (?, ?, ?, ?)');
-  for (const x of daftar) tambah.run(jenis, refId, x.perusahaan_id, x.persen);
+  for (const x of daftar) await tambah.run(jenis, refId, x.perusahaan_id, x.persen);
   return daftar;
 }
 
 /** Pembagian satu dokumen, dengan nama perusahaannya. Dokumen lama tanpa catatan = 100% perusahaan pertama. */
-function ambil(db, jenis, refId) {
-  const baris = db.prepare(`SELECT b.perusahaan_id, b.persen, p.nama FROM bagian b JOIN perusahaan p ON p.id = b.perusahaan_id
+async function ambil(db, jenis, refId) {
+  const baris = await db.prepare(`SELECT b.perusahaan_id, b.persen, p.nama FROM bagian b JOIN perusahaan p ON p.id = b.perusahaan_id
     WHERE b.jenis = ? AND b.ref_id = ? ORDER BY b.perusahaan_id`).all(jenis, refId);
   if (baris.length) return baris;
-  const p = perusahaan.ambil(db, perusahaan.utama(db));
+  const p = await perusahaan.ambil(db, await perusahaan.utama(db));
   return [{ perusahaan_id: p.id, persen: 100, nama: p.nama }];
 }
 
@@ -72,8 +72,8 @@ function pecah(jumlah, daftar) {
 }
 
 /** Persen milik satu perusahaan pada satu dokumen (0 kalau tidak ikut). */
-function persenUntuk(db, jenis, refId, idPerusahaan) {
-  const x = ambil(db, jenis, refId).find((b) => b.perusahaan_id === idPerusahaan);
+async function persenUntuk(db, jenis, refId, idPerusahaan) {
+  const x = (await ambil(db, jenis, refId)).find((b) => b.perusahaan_id === idPerusahaan);
   return x ? x.persen : 0;
 }
 
@@ -91,30 +91,34 @@ function sqlIkut(jenis, alias, lingkup) {
   const n = parseInt(lingkup, 10) || 0;
   return n === 0 ? '' : `${sqlPersen(jenis, alias, n)} > 0`;
 }
-const ikut = (db, jenis, refId, lingkup) => (parseInt(lingkup, 10) || 0) === 0 || persenUntuk(db, jenis, refId, parseInt(lingkup, 10)) > 0;
+const ikut = async (db, jenis, refId, lingkup) => (parseInt(lingkup, 10) || 0) === 0 || await persenUntuk(db, jenis, refId, parseInt(lingkup, 10)) > 0;
 
 // ---------- Pola pembagian tersimpan ----------
-function daftarPola(db, { semua = false } = {}) {
-  return db.prepare(`SELECT id, nama, aktif FROM pola_bagi ${semua ? '' : 'WHERE aktif = 1'} ORDER BY aktif DESC, nama`).all()
-    .map((p) => { const bagi = ambil(db, 'pola', p.id); return { ...p, bagi, tulisan: tulis(bagi) }; });
+async function daftarPola(db, { semua = false } = {}) {
+  const hasil = [];
+  for (const p of await db.prepare(`SELECT id, nama, aktif FROM pola_bagi ${semua ? '' : 'WHERE aktif = 1'} ORDER BY aktif DESC, nama`).all()) {
+    const bagi = await ambil(db, 'pola', p.id);
+    hasil.push({ ...p, bagi, tulisan: tulis(bagi) });
+  }
+  return hasil;
 }
 
-function simpanPola(db, id, isian) {
+async function simpanPola(db, id, isian) {
   const nama = teks(isian.nama, 60);
   if (nama.length < 2) throw new Error('Nama pembagian minimal 2 karakter, misalnya "Sewa gedung 60/40".');
   const idP = parseInt(id, 10) || 0;
-  if (db.prepare('SELECT 1 AS x FROM pola_bagi WHERE nama = ? AND id <> ?').get(nama, idP)) throw new Error(`Pembagian "${nama}" sudah ada.`);
-  const bagi = rapikan(db, isian.bagi);
+  if (await db.prepare('SELECT 1 AS x FROM pola_bagi WHERE nama = ? AND id <> ?').get(nama, idP)) throw new Error(`Pembagian "${nama}" sudah ada.`);
+  const bagi = await rapikan(db, isian.bagi);
   if (bagi.length < 2) throw new Error('Pembagian tersimpan harus memuat minimal dua perusahaan.');
   let idBaru = idP;
   if (idP) {
-    const lama = db.prepare('SELECT * FROM pola_bagi WHERE id = ?').get(idP);
+    const lama = await db.prepare('SELECT * FROM pola_bagi WHERE id = ?').get(idP);
     if (!lama) throw new Error('Pembagian tidak ditemukan.');
-    db.prepare('UPDATE pola_bagi SET nama = ?, aktif = ? WHERE id = ?').run(nama, isian.aktif === undefined ? lama.aktif : (isian.aktif ? 1 : 0), idP);
+    await db.prepare('UPDATE pola_bagi SET nama = ?, aktif = ? WHERE id = ?').run(nama, isian.aktif === undefined ? lama.aktif : (isian.aktif ? 1 : 0), idP);
   } else {
-    idBaru = Number(db.prepare('INSERT INTO pola_bagi (nama) VALUES (?)').run(nama).lastInsertRowid);
+    idBaru = Number((await db.prepare('INSERT INTO pola_bagi (nama) VALUES (?)').run(nama)).lastInsertRowid);
   }
-  simpan(db, 'pola', idBaru, bagi);
+  await simpan(db, 'pola', idBaru, bagi);
   return idBaru;
 }
 

@@ -7,15 +7,15 @@ const pel = require('../src/layanan-pelanggan');
 
 const HARI = { dari: '2026-12-04', sampai: '2026-12-04' };
 const angka = (l, label) => (l.ringkasan.find((r) => r.label === label) || {}).nilai;
-const toko = (db, mp, nama, idP) => Number(db.prepare("INSERT INTO toko (marketplace, nama, dibuat, perusahaan_id) VALUES (?, ?, '2026-12-01', ?)").run(mp, nama, idP).lastInsertRowid);
+const toko = async (db, mp, nama, idP) => Number((await db.prepare("INSERT INTO toko (marketplace, nama, dibuat, perusahaan_id) VALUES (?, ?, '2026-12-01', ?)").run(mp, nama, idP)).lastInsertRowid);
 let n = 0;
-const pesanan = (db, idToko, total) => {
-  const id = Number(db.prepare(`INSERT INTO orders (marketplace, no_pesanan, waktu_pesanan, total, status, toko_id, dibuat, diubah)
-    VALUES ('shopee', ?, '2026-12-04 10:00:00', ?, 'masuk', ?, '2026-12-04', '2026-12-04')`).run(`F${n++}`, total, idToko).lastInsertRowid);
-  db.prepare("INSERT INTO order_items (order_id, sku, jumlah, harga) VALUES (?, 'A', 1, ?)").run(id, total);
+const pesanan = async (db, idToko, total) => {
+  const id = Number((await db.prepare(`INSERT INTO orders (marketplace, no_pesanan, waktu_pesanan, total, status, toko_id, dibuat, diubah)
+    VALUES ('shopee', ?, '2026-12-04 10:00:00', ?, 'masuk', ?, '2026-12-04', '2026-12-04')`).run(`F${n++}`, total, idToko)).lastInsertRowid);
+  await db.prepare("INSERT INTO order_items (order_id, sku, jumlah, harga) VALUES (?, 'A', 1, ?)").run(id, total);
 };
-const jaga = (db, idToko) => Number(db.prepare("INSERT INTO pos_jaga (toko_id, kasir_id, kasir, buka_pada) VALUES (?, 1, 'Sari', '2026-12-04 08:00:00')").run(idToko).lastInsertRowid);
-const jual = (db, idJaga, idToko, total, pelanggan = null, pelangganId = null) => db.prepare(`INSERT INTO pos_jual (nomor, jaga_id, toko_id, waktu, pelanggan, pelanggan_id, total, total_qty, cara_bayar, dibayar)
+const jaga = async (db, idToko) => Number((await db.prepare("INSERT INTO pos_jaga (toko_id, kasir_id, kasir, buka_pada) VALUES (?, 1, 'Sari', '2026-12-04 08:00:00')").run(idToko)).lastInsertRowid);
+const jual = async (db, idJaga, idToko, total, pelanggan = null, pelangganId = null) => await db.prepare(`INSERT INTO pos_jual (nomor, jaga_id, toko_id, waktu, pelanggan, pelanggan_id, total, total_qty, cara_bayar, dibayar)
   VALUES (?, ?, ?, '2026-12-04 10:00:00', ?, ?, ?, 1, 'tunai', ?)`).run(`J${n++}`, idJaga, idToko, pelanggan, pelangganId, total, total);
 
 test('filter toko marketplace', async () => {
@@ -80,19 +80,19 @@ test('saring ditulis di excel', async () => {
 test('pilihan filter mengikuti izin dan perusahaan', async () => {
   const { pasangRuteLaporan } = require('../src/rute-laporan');
   const { db, idP } = dbUji();
-  const lain = Number(db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Dua', '2026-12-01')").run().lastInsertRowid);
+  const lain = Number((await db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Dua', '2026-12-01')").run()).lastInsertRowid);
   await toko(db, 'shopee', 'Toko A', idP); await toko(db, 'shopee', 'Toko Lain', lain); await toko(db, 'offline', 'Kios A', idP);
   const rute = {};
   pasangRuteLaporan({ get: (alamat, ...h) => { rute[alamat] = h; } }, db);
-  const minta = (izin, kelompok, lingkup = 0) => { const r = { kode: 200 }; rute['/laporan/pilihan'][0]({ izin, lingkup, query: { kelompok } }, { status: (k) => { r.kode = k; return { json: () => r } } , json: (d) => { r.isi = d; return r; } }); return r; };
-  assert.deepStrictEqual(minta(null, 'marketplace', idP).isi.toko.map((t) => t.nama), ['Toko A']);
-  assert.deepStrictEqual(minta(null, 'offline').isi.toko.map((t) => t.nama), ['Kios A']);
-  assert.strictEqual(minta(['laporan', 'stok'], 'marketplace').kode, 403);
+  const minta = async (izin, kelompok, lingkup = 0) => { const r = { kode: 200 }; await rute['/laporan/pilihan'][0]({ izin, lingkup, query: { kelompok } }, { status: (k) => { r.kode = k; return { json: () => r } } , json: (d) => { r.isi = d; return r; } }); return r; };
+  assert.deepStrictEqual((await minta(null, 'marketplace', idP)).isi.toko.map((t) => t.nama), ['Toko A']);
+  assert.deepStrictEqual((await minta(null, 'offline')).isi.toko.map((t) => t.nama), ['Kios A']);
+  assert.strictEqual((await minta(['laporan', 'stok'], 'marketplace')).kode, 403);
 });
 
 test('perbaikan review filter', async () => {
   const { db, idP } = dbUji();
-  const lain = Number(db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Dua', '2026-12-01')").run().lastInsertRowid);
+  const lain = Number((await db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Dua', '2026-12-01')").run()).lastInsertRowid);
   const t2 = await toko(db, 'shopee', 'Toko Rahasia', lain);
   assert.strictEqual((await lap.laporan(db, 'marketplace', { ...HARI, perusahaan: idP, toko: t2 })).saring, 'Toko: (tidak ditemukan)');
   const a = await toko(db, 'offline', 'Kios A', idP);

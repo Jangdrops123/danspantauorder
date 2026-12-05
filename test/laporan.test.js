@@ -9,19 +9,19 @@ const stok = require('../src/layanan-stok');
 const HARI = { dari: '2026-12-04', sampai: '2026-12-04' };
 const angka = (l, label) => (l.ringkasan.find((r) => r.label === label) || {}).nilai;
 
-function toko(db, nama, idP, marketplace = 'shopee') {
-  return Number(db.prepare('INSERT INTO toko (marketplace, nama, dibuat, perusahaan_id) VALUES (?, ?, ?, ?)').run(marketplace, nama, '2026-12-01', idP).lastInsertRowid);
+async function toko(db, nama, idP, marketplace = 'shopee') {
+  return Number((await db.prepare('INSERT INTO toko (marketplace, nama, dibuat, perusahaan_id) VALUES (?, ?, ?, ?)').run(marketplace, nama, '2026-12-01', idP)).lastInsertRowid);
 }
-function pesanan(db, idToko, total, lain = {}) {
+async function pesanan(db, idToko, total, lain = {}) {
   const o = { marketplace: 'shopee', waktu_pesanan: '2026-12-04 10:00:00', dibuat: '2026-12-04 11:00:00', status: 'masuk', mp_batal: 0, mp_belum_bayar: 0, ...lain };
-  const id = Number(db.prepare(`INSERT INTO orders (marketplace, no_pesanan, waktu_pesanan, total, status, mp_batal, mp_belum_bayar, toko_id, dibuat, diubah)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(o.marketplace, `NO${Math.random()}`, o.waktu_pesanan, total, o.status, o.mp_batal, o.mp_belum_bayar, idToko, o.dibuat, o.dibuat).lastInsertRowid);
-  db.prepare("INSERT INTO order_items (order_id, sku, jumlah) VALUES (?, 'A', 1)").run(id);
+  const id = Number((await db.prepare(`INSERT INTO orders (marketplace, no_pesanan, waktu_pesanan, total, status, mp_batal, mp_belum_bayar, toko_id, dibuat, diubah)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(o.marketplace, `NO${Math.random()}`, o.waktu_pesanan, total, o.status, o.mp_batal, o.mp_belum_bayar, idToko, o.dibuat, o.dibuat)).lastInsertRowid);
+  await db.prepare("INSERT INTO order_items (order_id, sku, jumlah) VALUES (?, 'A', 1)").run(id);
   return id;
 }
-function jualKasir(db, idToko, total, { batal = false, hpp = 0, waktu = '2026-12-04 09:00:00' } = {}) {
-  const jaga = Number(db.prepare('INSERT INTO pos_jaga (toko_id, kasir_id, buka_pada) VALUES (?, 1, ?)').run(idToko, waktu).lastInsertRowid);
-  db.prepare(`INSERT INTO pos_jual (nomor, jaga_id, toko_id, waktu, total, total_qty, hpp, cara_bayar, dibayar, batal_pada)
+async function jualKasir(db, idToko, total, { batal = false, hpp = 0, waktu = '2026-12-04 09:00:00' } = {}) {
+  const jaga = Number((await db.prepare('INSERT INTO pos_jaga (toko_id, kasir_id, buka_pada) VALUES (?, 1, ?)').run(idToko, waktu)).lastInsertRowid);
+  await db.prepare(`INSERT INTO pos_jual (nomor, jaga_id, toko_id, waktu, total, total_qty, hpp, cara_bayar, dibayar, batal_pada)
     VALUES (?, ?, ?, ?, ?, 1, ?, 'tunai', ?, ?)`).run(`J${Math.random()}`, jaga, idToko, waktu, total, hpp, total, batal ? waktu : null);
 }
 
@@ -83,7 +83,7 @@ test('marketplace tanpa waktu pesanan', async () => {
 
 test('lingkup perusahaan', async () => {
   const { db, idP } = dbUji();
-  const lain = Number(db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Lain', '2026-12-01')").run().lastInsertRowid);
+  const lain = Number((await db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Lain', '2026-12-01')").run()).lastInsertRowid);
   await pesanan(db, await toko(db, 'Milik', idP), 100); await pesanan(db, await toko(db, 'Lain', lain), 999);
   assert.strictEqual(angka(await lap.laporan(db, 'marketplace', { ...HARI, perusahaan: idP }), 'Nilai bersih'), 100);
   assert.strictEqual(angka(await lap.laporan(db, 'marketplace', { ...HARI, perusahaan: 0 }), 'Nilai bersih'), 1099);
@@ -159,7 +159,7 @@ test('excel menyebut perusahaan dan rincian terpotong', async () => {
   assert.match(teks, /Rincian terpotong: 2 dari 3 baris/);
 });
 
-test('tab per kelompok mengikuti izin', () => {
+test('tab per kelompok mengikuti izin', async () => {
   const { pasangRuteLaporan } = require('../src/rute-laporan');
   const { db } = dbUji();
   const rute = {};
@@ -182,7 +182,7 @@ test('catatan batasan di laporan dan excel', async () => {
 test('lingkup perusahaan di laporan baru', async () => {
   const { buatPo: po2 } = require('./bantu-po');
   const { db, idP } = dbUji();
-  const lain = Number(db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Lain', '2026-12-01')").run().lastInsertRowid);
+  const lain = Number((await db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Lain', '2026-12-01')").run()).lastInsertRowid);
   await master.simpanBarang(db, { kode: 'A', stok: 3 }, { perusahaan: idP });
   await master.simpanBarang(db, { kode: 'A', stok: 7 }, { perusahaan: lain });
   await po2(db, idP, [{ kode: 'A', jumlah: 1, harga: 100 }]); await po2(db, lain, [{ kode: 'A', jumlah: 9, harga: 100 }]);

@@ -44,7 +44,7 @@ function pasangRutePegawai(r, db, khususAdmin, butuh) {
     return baru ? { ...req.body, bagi: req.lingkup > 0 ? req.lingkup : undefined } : req.body;
   };
   /** Penggajian memuat karyawan semua perusahaan, jadi dikelola dari tampilan "Semua perusahaan". */
-  const semuaSaja = (req, res, next) => (req.lingkup === 0 || db.prepare('SELECT COUNT(*) AS n FROM perusahaan WHERE aktif = 1').get().n < 2
+  const semuaSaja = async (req, res, next) => (req.lingkup === 0 || (await db.prepare('SELECT COUNT(*) AS n FROM perusahaan WHERE aktif = 1').get()).n < 2
     ? next() : res.status(400).json({ pesan: 'Penggajian memuat karyawan semua perusahaan. Buka "Semua perusahaan" di pilihan atas layar.' }));
 
   /** Saring baris (yang punya karyawan_id) ke karyawan perusahaan yang sedang dibuka. Di tampilan semua perusahaan tidak disaring. */
@@ -122,7 +122,7 @@ function pasangRutePegawai(r, db, khususAdmin, butuh) {
   // Menyetujui kasbon mengeluarkan uang dari Kas & Bank: piutang dan mutasi kasnya tercatat bersama.
   r.post('/kasbon/:id/putuskan', butuh('kasbon'), khususPengelola, async (req, res) => res.json({ hp_id: await tx(async () => await gaji.putuskanKasbon(db, id(req), { setuju: !!req.body.setuju, akun_id: req.body.akun_id, catatan: req.body.catatan }, oleh(req))) }));
   r.post('/kasbon/:id/batal', butuh('kasbon'), async (req, res) => {
-    const a = db.prepare('SELECT karyawan_id, status FROM kasbon_ajuan WHERE id = ?').get(id(req));
+    const a = await db.prepare('SELECT karyawan_id, status FROM kasbon_ajuan WHERE id = ?').get(id(req));
     if (!a) return res.status(404).json({ pesan: 'Pengajuan kasbon tidak ditemukan.' });
     if (!await bolehBatal(req, a)) return tolak(res);
     await gaji.batalkanAjuanKasbon(db, id(req));
@@ -132,8 +132,8 @@ function pasangRutePegawai(r, db, khususAdmin, butuh) {
   // ---------- Penggajian ----------
   r.get('/penggajian', butuh('penggajian'), async (req, res) => {
     const k = await saya(req);
-    res.json({ pengelola: pengelola(req), saya: ringkasSaya(k), periode: pengelola(req) && (req.lingkup === 0 || db.prepare('SELECT COUNT(*) AS n FROM perusahaan WHERE aktif = 1').get().n < 2) ? await gaji.daftarPeriode(db) : [],
-      perluSemua: pengelola(req) && req.lingkup !== 0 && db.prepare('SELECT COUNT(*) AS n FROM perusahaan WHERE aktif = 1').get().n > 1, slipSaya: k ? await gaji.slipKaryawan(db, k.id) : [] });
+    res.json({ pengelola: pengelola(req), saya: ringkasSaya(k), periode: pengelola(req) && (req.lingkup === 0 || (await db.prepare('SELECT COUNT(*) AS n FROM perusahaan WHERE aktif = 1').get()).n < 2) ? await gaji.daftarPeriode(db) : [],
+      perluSemua: pengelola(req) && req.lingkup !== 0 && (await db.prepare('SELECT COUNT(*) AS n FROM perusahaan WHERE aktif = 1').get()).n > 1, slipSaya: k ? await gaji.slipKaryawan(db, k.id) : [] });
   });
   r.post('/penggajian/slip/:id', butuh('penggajian'), khususPengelola, semuaSaja, async (req, res) => res.json({ id: await tx(async () => await gaji.ubahSlip(db, id(req), req.body)) }));
   r.get('/penggajian/:id', butuh('penggajian'), khususPengelola, semuaSaja, async (req, res) => res.json(await gaji.detail(db, id(req))));
@@ -150,7 +150,7 @@ function pasangRutePegawai(r, db, khususAdmin, butuh) {
   // Rekening dan baris bank perusahaan lain diperlakukan seperti tidak ada (sama dengan menu Kas & Bank).
   const akunSaya = async (req, akun) => { if (!await kas.akunTerlihat(db, akun, req.lingkup)) throw new Error('Akun kas / bank tidak ditemukan.'); return akun; };
   const barisSaya = async (req, res, next) => {
-    const b = db.prepare('SELECT akun_id FROM bank_baris WHERE id = ?').get(id(req));
+    const b = await db.prepare('SELECT akun_id FROM bank_baris WHERE id = ?').get(id(req));
     return b && await kas.akunTerlihat(db, b.akun_id, req.lingkup) ? next() : res.status(404).json({ pesan: 'Baris mutasi bank tidak ditemukan.' });
   };
   r.get('/rekonsiliasi', butuh('rekonsiliasi'), async (req, res) => {

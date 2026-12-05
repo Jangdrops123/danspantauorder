@@ -39,9 +39,9 @@ function periksa({ format, digit, reset }) {
   return { format: f, digit: d, reset };
 }
 
-function ambilAturan(db) {
+async function ambilAturan(db) {
   let tersimpan = {};
-  try { tersimpan = JSON.parse(nilaiPengaturan(db, 'nomor_aturan') || '{}') || {}; } catch (e) { tersimpan = {}; }
+  try { tersimpan = JSON.parse(await nilaiPengaturan(db, 'nomor_aturan') || '{}') || {}; } catch (e) { tersimpan = {}; }
   const hasil = {};
   for (const [kunci, j] of Object.entries(JENIS)) {
     let aturan = { format: j.format, ...BAWAAN };
@@ -51,16 +51,16 @@ function ambilAturan(db) {
   return hasil;
 }
 
-function simpanAturan(db, jenis, isian) {
+async function simpanAturan(db, jenis, isian) {
   if (!JENIS[jenis]) throw new Error('Jenis dokumen tidak dikenal.');
-  const semua = ambilAturan(db);
+  const semua = await ambilAturan(db);
   const bersih = periksa(isian);
   const simpan = {};
   for (const k of Object.keys(JENIS)) {
     const a = k === jenis ? bersih : semua[k];
     simpan[k] = { format: a.format, digit: a.digit, reset: a.reset };
   }
-  simpanPengaturan(db, 'nomor_aturan', JSON.stringify(simpan));
+  await simpanPengaturan(db, 'nomor_aturan', JSON.stringify(simpan));
   return ambilAturan(db);
 }
 
@@ -81,30 +81,30 @@ function bentuk(aturan, nomor, tanggal) {
     .replace(/\{ROMAWI\}/g, ROMAWI[bulan - 1] || '');
 }
 
-function terakhir(db, jenis, periode) {
-  const r = db.prepare('SELECT terakhir FROM nomor_dokumen WHERE jenis = ? AND periode = ?').get(jenis, periode);
+async function terakhir(db, jenis, periode) {
+  const r = await db.prepare('SELECT terakhir FROM nomor_dokumen WHERE jenis = ? AND periode = ?').get(jenis, periode);
   return r ? r.terakhir : 0;
 }
 
 /** Contoh nomor berikutnya, TANPA memakainya (untuk pratinjau di layar). */
-function contohNomor(db, jenis, tanggal = hariIni()) {
-  const aturan = ambilAturan(db)[jenis];
+async function contohNomor(db, jenis, tanggal = hariIni()) {
+  const aturan = (await ambilAturan(db))[jenis];
   if (!aturan) throw new Error('Jenis dokumen tidak dikenal.');
-  return bentuk(aturan, terakhir(db, jenis, periodeUntuk(aturan.reset, tanggal)) + 1, tanggal);
+  return bentuk(aturan, await terakhir(db, jenis, periodeUntuk(aturan.reset, tanggal)) + 1, tanggal);
 }
 
 /**
  * Ambil nomor berikutnya dan catat sebagai terpakai. Dipanggil saat dokumen benar-benar dibuat.
  * `dalamTransaksi` = pemanggil sudah berada di dalam transaksi (transaksi tidak bisa bersarang).
  */
-function nomorBerikut(db, jenis, tanggal = hariIni(), { dalamTransaksi = false } = {}) {
-  const aturan = ambilAturan(db)[jenis];
+async function nomorBerikut(db, jenis, tanggal = hariIni(), { dalamTransaksi = false } = {}) {
+  const aturan = (await ambilAturan(db))[jenis];
   if (!aturan) throw new Error('Jenis dokumen tidak dikenal.');
   const jalankan = dalamTransaksi ? (d, kerja) => kerja() : transaksi;
-  return jalankan(db, () => {
+  return jalankan(db, async () => {
     const periode = periodeUntuk(aturan.reset, tanggal);
-    const nomor = terakhir(db, jenis, periode) + 1;
-    db.prepare(`INSERT INTO nomor_dokumen (jenis, periode, terakhir) VALUES (?, ?, ?)
+    const nomor = await terakhir(db, jenis, periode) + 1;
+    await db.prepare(`INSERT INTO nomor_dokumen (jenis, periode, terakhir) VALUES (?, ?, ?)
       ON CONFLICT(jenis, periode) DO UPDATE SET terakhir = excluded.terakhir`).run(jenis, periode, nomor);
     return bentuk(aturan, nomor, tanggal);
   });

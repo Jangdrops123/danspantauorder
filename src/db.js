@@ -1016,6 +1016,9 @@ function bukaDb(lokasi) {
   if (tambahKolom(db, 'orders', 'kemasan_dicatat', 'INTEGER NOT NULL DEFAULT 0')) db.exec('UPDATE orders SET kemasan_dicatat = 1 WHERE ambil_pada IS NOT NULL');
   // Tanda isi pesanan saat barangnya dicatat keluar (lihat kebutuhan_pesanan). Pesanan yang sudah keluar sebelum
   // fitur ini ada dipotret sekarang, sekali saja, dengan aturan SKU yang berlaku saat ini.
+  // shortcut: potretPesananLama async (memakai layanan stok) sedangkan bukaDb sinkron. Di atas SQLite sinkron seluruh kerjanya
+  // selesai di antrean microtask sebelum permintaan apa pun dilayani; galatnya tetap menghentikan proses (penolakan tak tertangani).
+  // Naikkan bila migrasi ini harus selesai sebelum bukaDb kembali (Tahap 2 tidak membawa migrasi lama ini).
   if (tambahKolom(db, 'orders', 'barang_tanda', 'TEXT')) require('./layanan-stok').potretPesananLama(db);
   // Pesanan "Booking" Shopee (lewat Desty): belum punya nomor pesanan, dicatat dengan nomor booking-nya.
   tambahKolom(db, 'orders', 'booking', 'INTEGER NOT NULL DEFAULT 0');
@@ -1125,22 +1128,36 @@ function tambahKolom(db, tabel, kolom, jenis) {
 }
 
 /** Jalankan beberapa perubahan sekaligus: kalau satu gagal, semuanya dibatalkan. */
-function transaksi(db, kerja) {
-  db.exec('BEGIN');
-  const komit = (hasil) => {
-    try { db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
-    return hasil;
-  };
-  const batal = (e) => { db.exec('ROLLBACK'); throw e; };
+async function transaksi(db, kerja) {
+  await db.exec('BEGIN');
   let hasil;
-  try { hasil = kerja(); } catch (e) { return batal(e); }
-  // Sementara (sampai layanan async di Task 3): kerja boleh async; COMMIT menunggu hasilnya.
-  return typeof hasil?.then === 'function' ? hasil.then(komit, batal) : komit(hasil);
+  try {
+    hasil = await kerja();
+    await db.exec('COMMIT');
+  } catch (e) {
+    await db.exec('ROLLBACK');
+    throw e;
+  }
+  return hasil;
 }
 
-function ambilPengaturan(db) {
+/** Bagian dari transaksi yang bisa dibatalkan sendiri tanpa membatalkan sisanya. */
+async function titikSimpan(db, nama, kerja) {
+  await db.exec(`SAVEPOINT ${nama}`);
+  try {
+    const hasil = await kerja();
+    await db.exec(`RELEASE ${nama}`);
+    return hasil;
+  } catch (e) {
+    await db.exec(`ROLLBACK TO ${nama}`);
+    await db.exec(`RELEASE ${nama}`);
+    throw e;
+  }
+}
+
+async function ambilPengaturan(db) {
   const hasil = { ...BAWAAN };
-  for (const r of db.prepare('SELECT kunci, nilai FROM pengaturan').all()) hasil[r.kunci] = r.nilai;
+  for (const r of await db.prepare('SELECT kunci, nilai FROM pengaturan').all()) hasil[r.kunci] = r.nilai;
   return {
     batas_hari_cair: Math.max(1, parseInt(hasil.batas_hari_cair, 10) || 30),
     batas_hari_retur: Math.max(1, parseInt(hasil.batas_hari_retur, 10) || 21),
@@ -1150,15 +1167,15 @@ function ambilPengaturan(db) {
 }
 
 /** Nilai mentah satu pengaturan (teks), misalnya untuk profil perusahaan. */
-function nilaiPengaturan(db, kunci) {
-  const r = db.prepare('SELECT nilai FROM pengaturan WHERE kunci = ?').get(kunci);
+async function nilaiPengaturan(db, kunci) {
+  const r = await db.prepare('SELECT nilai FROM pengaturan WHERE kunci = ?').get(kunci);
   return r ? r.nilai : (BAWAAN[kunci] ?? '');
 }
 
-function simpanPengaturan(db, kunci, nilai) {
+async function simpanPengaturan(db, kunci, nilai) {
   if (!(kunci in BAWAAN)) throw new Error('Pengaturan tidak dikenal.');
-  db.prepare('INSERT INTO pengaturan (kunci, nilai) VALUES (?, ?) ON CONFLICT(kunci) DO UPDATE SET nilai = excluded.nilai')
+  await db.prepare('INSERT INTO pengaturan (kunci, nilai) VALUES (?, ?) ON CONFLICT(kunci) DO UPDATE SET nilai = excluded.nilai')
     .run(kunci, String(nilai));
 }
 
-module.exports = { bukaDb, transaksi, ambilPengaturan, simpanPengaturan, nilaiPengaturan, DAFTAR_TEMA };
+module.exports = { bukaDb, transaksi, titikSimpan, ambilPengaturan, simpanPengaturan, nilaiPengaturan, DAFTAR_TEMA };

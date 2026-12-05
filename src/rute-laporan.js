@@ -18,14 +18,14 @@ function pasangRuteLaporan(r, db) {
     .filter(([k, j]) => bolehJenis(req, k) && (!req.query.kelompok || j.kelompok === req.query.kelompok))
     .map(([kunci, j]) => ({ kunci, judul: j.judul, kelompok: j.kelompok, snapshot: !!j.snapshot }))));
   // Isi pilihan filter satu kelompok: toko (menurut perusahaan yang dibuka), pemasok, pelanggan.
-  r.get('/laporan/pilihan', (req, res) => {
+  r.get('/laporan/pilihan', async (req, res) => {
     const kelompok = String(req.query.kelompok || '');
     if (!Object.keys(lap.JENIS).some((k) => lap.JENIS[k].kelompok === kelompok && bolehJenis(req, k))) return res.status(403).json({ pesan: 'Akun ini tidak punya akses ke laporan itu.' });
     const p = req.lingkup;
-    const toko = (offline) => db.prepare(`SELECT id, nama, marketplace FROM toko WHERE (marketplace = 'offline') = ? AND (? = 0 OR perusahaan_id = ?) ORDER BY marketplace, nama`).all(offline ? 1 : 0, p, p);
-    if (kelompok === 'marketplace') return res.json({ toko: toko(false) });
-    if (kelompok === 'offline') return res.json({ toko: toko(true), pelanggan: db.prepare('SELECT id, nama, hp FROM pelanggan ORDER BY nama').all() });
-    if (kelompok === 'pembelian') return res.json({ pemasok: db.prepare('SELECT id, nama FROM pemasok ORDER BY nama').all() });
+    const toko = async (offline) => await db.prepare(`SELECT id, nama, marketplace FROM toko WHERE (marketplace = 'offline') = ? AND (? = 0 OR perusahaan_id = ?) ORDER BY marketplace, nama`).all(offline ? 1 : 0, p, p);
+    if (kelompok === 'marketplace') return res.json({ toko: await toko(false) });
+    if (kelompok === 'offline') return res.json({ toko: await toko(true), pelanggan: await db.prepare('SELECT id, nama, hp FROM pelanggan ORDER BY nama').all() });
+    if (kelompok === 'pembelian') return res.json({ pemasok: await db.prepare('SELECT id, nama FROM pemasok ORDER BY nama').all() });
     return res.json({});
   });
   r.get('/laporan/:jenis', jaga, async (req, res) => res.json(await ambil(req, 500)));
@@ -33,7 +33,7 @@ function pasangRuteLaporan(r, db) {
     const l = await ambil(req, 20000);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="Laporan-${l.jenis}-${l.periode.dari}_${l.periode.sampai}.xlsx"`);
-    const p = req.lingkup > 0 ? db.prepare('SELECT nama FROM perusahaan WHERE id = ?').get(req.lingkup) : null;
+    const p = req.lingkup > 0 ? await db.prepare('SELECT nama FROM perusahaan WHERE id = ?').get(req.lingkup) : null;
     res.send(lap.bukuExcel(l, { perusahaan: p ? p.nama : 'Semua perusahaan' }));
   });
 }

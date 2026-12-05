@@ -5,14 +5,14 @@ const lap = require('../src/layanan-laporan');
 
 const HARI = { dari: '2026-12-04', sampai: '2026-12-04' };
 const angka = (l, label) => (l.ringkasan.find((r) => r.label === label) || {}).nilai;
-const toko = (db, nama, idP) => Number(db.prepare("INSERT INTO toko (marketplace, nama, dibuat, perusahaan_id) VALUES ('shopee', ?, '2026-12-01', ?)").run(nama, idP).lastInsertRowid);
+const toko = async (db, nama, idP) => Number((await db.prepare("INSERT INTO toko (marketplace, nama, dibuat, perusahaan_id) VALUES ('shopee', ?, '2026-12-01', ?)").run(nama, idP)).lastInsertRowid);
 let n = 0;
-function pesanan(db, idToko, total, lain = {}, items = [['A', 1, total]]) {
+async function pesanan(db, idToko, total, lain = {}, items = [['A', 1, total]]) {
   const o = { waktu_pesanan: '2026-12-04 10:00:00', status: 'masuk', mp_batal: 0, mp_belum_bayar: 0, batal_gudang_pada: null, dikirim_pada: null, retur_sejak: null, retur_diterima_pada: null, retur_kondisi: null, retur_tanpa_barang: 0, ...lain };
-  const id = Number(db.prepare(`INSERT INTO orders (marketplace, no_pesanan, waktu_pesanan, total, status, mp_batal, mp_belum_bayar, batal_gudang_pada, dikirim_pada,
+  const id = Number((await db.prepare(`INSERT INTO orders (marketplace, no_pesanan, waktu_pesanan, total, status, mp_batal, mp_belum_bayar, batal_gudang_pada, dikirim_pada,
       retur_sejak, retur_diterima_pada, retur_kondisi, retur_tanpa_barang, toko_id, dibuat, diubah) VALUES ('shopee', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '2026-12-04', '2026-12-04')`)
-    .run(`N${n++}`, o.waktu_pesanan, total, o.status, o.mp_batal, o.mp_belum_bayar, o.batal_gudang_pada, o.dikirim_pada, o.retur_sejak, o.retur_diterima_pada, o.retur_kondisi, o.retur_tanpa_barang, idToko).lastInsertRowid);
-  for (const [sku, jumlah, harga] of items) db.prepare('INSERT INTO order_items (order_id, sku, jumlah, harga) VALUES (?, ?, ?, ?)').run(id, sku, jumlah, harga);
+    .run(`N${n++}`, o.waktu_pesanan, total, o.status, o.mp_batal, o.mp_belum_bayar, o.batal_gudang_pada, o.dikirim_pada, o.retur_sejak, o.retur_diterima_pada, o.retur_kondisi, o.retur_tanpa_barang, idToko)).lastInsertRowid);
+  for (const [sku, jumlah, harga] of items) await db.prepare('INSERT INTO order_items (order_id, sku, jumlah, harga) VALUES (?, ?, ?, ?)').run(id, sku, jumlah, harga);
   return id;
 }
 
@@ -27,7 +27,7 @@ test('mp barang sku gabungan', async () => {
 
 test('mp per perusahaan', async () => {
   const { db, idP } = dbUji();
-  const lain = Number(db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Dua', '2026-12-01')").run().lastInsertRowid);
+  const lain = Number((await db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Dua', '2026-12-01')").run()).lastInsertRowid);
   await pesanan(db, await toko(db, 'T1', idP), 100); await pesanan(db, await toko(db, 'T2', lain), 300);
   assert.deepStrictEqual((await lap.laporan(db, 'mp-perusahaan', HARI)).baris.map((b) => [b.perusahaan, b.pesanan, b.omzet]), [['PT Dua', 1, 300], ['Perusahaan Utama', 1, 100]]);
 });

@@ -1,6 +1,7 @@
 // Master barang: satu jalur simpan untuk impor Excel (barang & bundle), pendaftaran SKU dari daftar tunggu, dan form barang.
 //   SKU = kolom `kode` (tampil sebagai "Nama Barang (SKU)"), `nama` = Kode Item.
 //   Sel kosong tidak pernah menimpa isian yang sudah ada.
+const { titikSimpan } = require('./db');
 const stok = require('./layanan-stok');
 const produk = require('./layanan-produk');
 const perusahaan = require('./layanan-perusahaan');
@@ -24,7 +25,7 @@ const PANTAU = [['nama', 'Kode Item'], ['barcode', 'Barcode'], ['modal', 'HPP'],
  * (jenis, kemasan, isi diurus `simpanRincianSilang` karena bisa menunjuk barang lain.)
  * Barang yang dihapus (lunak) dengan SKU yang sama dihidupkan lagi.
  */
-function simpanBarang(db, isian, { perusahaan: idP, oleh = '' } = {}) {
+async function simpanBarang(db, isian, { perusahaan: idP, oleh = '' } = {}) {
   const kode = rapikanSku(isian.kode);
   if (!kode) throw new Error('Nama Barang (SKU) wajib diisi.');
   const link = teks(isian.foto_link);
@@ -32,15 +33,15 @@ function simpanBarang(db, isian, { perusahaan: idP, oleh = '' } = {}) {
   if (kode.includes('+')) throw new Error('SKU tidak boleh memakai tanda + (itu pemisah SKU gabungan di marketplace).');
   if (kode.length > 80) throw new Error('SKU maksimal 80 karakter.');
   if (teks(isian.jenis).toLowerCase() === 'bundle' && ada(isian.stok)) throw new Error('Bundle tidak punya stok sendiri; kosongkan kolom Stok.');
-  const p = idP || perusahaan.utama(db);
+  const p = idP || await perusahaan.utama(db);
   // Termasuk barang yang sudah dihapus (lunak): SKU-nya didaftarkan lagi dengan menghidupkan baris lama.
-  const lama = db.prepare('SELECT * FROM barang WHERE kode = ? AND perusahaan_id IS ?').get(kode, p) || null;
+  const lama = await db.prepare('SELECT * FROM barang WHERE kode = ? AND perusahaan_id IS ?').get(kode, p) || null;
   const status = lama && !lama.dihapus_pada ? 'diperbarui' : 'baru';
-  const id = lama ? lama.id : stok.pastikanBarang(db, kode, p);
-  const sebelum = lama ? stok.ambilBarang(db, id) : {};
+  const id = lama ? lama.id : await stok.pastikanBarang(db, kode, p);
+  const sebelum = lama ? await stok.ambilBarang(db, id) : {};
   if (lama && lama.dihapus_pada) {
-    db.prepare('UPDATE barang SET aktif = 1, dihapus_pada = NULL, dihapus_oleh = NULL WHERE id = ?').run(id);
-    riwayat.catat(db, oleh, 'Barang dihidupkan lagi', `${kode} (didaftarkan ulang)`);
+    await db.prepare('UPDATE barang SET aktif = 1, dihapus_pada = NULL, dihapus_oleh = NULL WHERE id = ?').run(id);
+    await riwayat.catat(db, oleh, 'Barang dihidupkan lagi', `${kode} (didaftarkan ulang)`);
   }
 
   const ubah = {};
@@ -48,19 +49,19 @@ function simpanBarang(db, isian, { perusahaan: idP, oleh = '' } = {}) {
   else if (!lama) ubah.nama = kode;
   if (ada(isian.modal)) ubah.modal = angkaSah(isian.modal, 'HPP');
   if (ada(isian.min)) ubah.stok_min = Math.round(angkaSah(isian.min, 'Stok minimum'));
-  if (Object.keys(ubah).length) stok.ubahBarang(db, id, ubah);
+  if (Object.keys(ubah).length) await stok.ubahBarang(db, id, ubah);
 
   const rincian = {};
   for (const k of ['barcode', 'satuan', 'kategori']) if (ada(isian[k])) rincian[k] = teks(isian[k]);
   if (ada(isian.harga_jual)) rincian.harga_jual = angkaSah(isian.harga_jual, 'Harga jual');
-  if (Object.keys(rincian).length) produk.simpanRincian(db, id, rincian);
+  if (Object.keys(rincian).length) await produk.simpanRincian(db, id, rincian);
 
   if (ada(isian.stok)) {
-    if (stok.ambilBarang(db, id).jenis === 'bundle') throw new Error('Bundle tidak punya stok sendiri; kosongkan kolom Stok.');
-    stok.stokOpname(db, id, { stok: Math.round(angkaSah(isian.stok, 'Stok')), catatan: 'Dari file upload' }, oleh);
+    if ((await stok.ambilBarang(db, id)).jenis === 'bundle') throw new Error('Bundle tidak punya stok sendiri; kosongkan kolom Stok.');
+    await stok.stokOpname(db, id, { stok: Math.round(angkaSah(isian.stok, 'Stok')), catatan: 'Dari file upload' }, oleh);
   }
 
-  const sesudah = stok.ambilBarang(db, id);
+  const sesudah = await stok.ambilBarang(db, id);
   const perubahan = status === 'baru' ? [] : PANTAU
     .filter(([k]) => (sebelum[k] ?? null) !== (sesudah[k] ?? null))
     .map(([k, label]) => ({ kolom: label, lama: sebelum[k] ?? null, baru: sesudah[k] ?? null }));
@@ -69,23 +70,23 @@ function simpanBarang(db, isian, { perusahaan: idP, oleh = '' } = {}) {
 }
 
 /** Rincian yang menunjuk barang lain (jenis, dus, isi bundle). Dijalankan setelah semua barang di file terdaftar. */
-function simpanRincianSilang(db, isian, { perusahaan: idP } = {}) {
-  const b = stok.cariBarang(db, rapikanSku(isian.kode), idP || perusahaan.utama(db));
+async function simpanRincianSilang(db, isian, { perusahaan: idP } = {}) {
+  const b = await stok.cariBarang(db, rapikanSku(isian.kode), idP || await perusahaan.utama(db));
   if (!b) return;
   const r = {};
   if (ada(isian.jenis)) r.jenis = teks(isian.jenis);
   if (ada(isian.kemasan)) r.kemasan = teks(isian.kemasan);
   if (ada(isian.isi)) r.isi = teks(isian.isi);
-  if (Object.keys(r).length) produk.simpanRincian(db, b.id, r);
+  if (Object.keys(r).length) await produk.simpanRincian(db, b.id, r);
 }
 
 /**
  * Simpan satu bundle (sudah dikelompokkan dari beberapa baris file): { sku, nama, harga_jual, isi:[{kode,jumlah}] }.
  * Isi bundle harus barang yang sudah terdaftar.
  */
-function simpanBundle(db, k, { perusahaan: idP, oleh = '' } = {}) {
-  const hasil = simpanBarang(db, { kode: k.sku, nama: k.nama, harga_jual: k.harga_jual }, { perusahaan: idP, oleh });
-  produk.simpanRincian(db, hasil.id, { jenis: 'bundle', isi: k.isi });
+async function simpanBundle(db, k, { perusahaan: idP, oleh = '' } = {}) {
+  const hasil = await simpanBarang(db, { kode: k.sku, nama: k.nama, harga_jual: k.harga_jual }, { perusahaan: idP, oleh });
+  await produk.simpanRincian(db, hasil.id, { jenis: 'bundle', isi: k.isi });
   return hasil;
 }
 
@@ -99,28 +100,29 @@ function bacaZip(buffer) {
 }
 
 /** Pratinjau ZIP foto: nama file tanpa ekstensi = SKU (tidak peka huruf besar/kecil). */
-function periksaZipFoto(db, buffer, idP) {
-  const p = idP || perusahaan.utama(db);
-  const rincian = bacaZip(buffer).map(({ nama, buf }) => {
-    const b = stok.cariBarang(db, rapikanSku(nama.replace(/\.[^.]*$/, '')), p);
+async function periksaZipFoto(db, buffer, idP) {
+  const p = idP || await perusahaan.utama(db);
+  const rincian = [];
+  for (const { nama, buf } of bacaZip(buffer)) {
+    const b = await stok.cariBarang(db, rapikanSku(nama.replace(/\.[^.]*$/, '')), p);
     const sku = b && !b.dihapus_pada ? b.kode : '';
     const status = !jenisGambar(buf) ? 'bukan_gambar' : sku ? 'cocok' : 'sku_tak_dikenal';
-    return { nama, sku, status };
-  });
+    rincian.push({ nama, sku, status });
+  }
   if (!rincian.length) throw new Error('ZIP ini tidak berisi file.');
   return { rincian };
 }
 
 /** Pasang foto dari ZIP ke barang yang SKU-nya cocok; foto lama diganti. */
-function simpanZipFoto(db, folder, buffer, idP, oleh = '') {
-  const p = idP || perusahaan.utama(db);
+async function simpanZipFoto(db, folder, buffer, idP, oleh = '') {
+  const p = idP || await perusahaan.utama(db);
   let tersimpan = 0; let dilewati = 0;
   for (const { nama, buf } of bacaZip(buffer)) {
-    const b = stok.cariBarang(db, rapikanSku(nama.replace(/\.[^.]*$/, '')), p);
+    const b = await stok.cariBarang(db, rapikanSku(nama.replace(/\.[^.]*$/, '')), p);
     if (!b || b.dihapus_pada || !jenisGambar(buf)) { dilewati++; continue; }
-    try { fotoBarang.simpanFoto(db, folder, b.id, buf); tersimpan++; } catch (e) { dilewati++; }
+    try { await fotoBarang.simpanFoto(db, folder, b.id, buf); tersimpan++; } catch (e) { dilewati++; }
   }
-  riwayat.catat(db, oleh, 'Upload foto barang (ZIP)', `${tersimpan} foto dipasang, ${dilewati} dilewati`);
+  await riwayat.catat(db, oleh, 'Upload foto barang (ZIP)', `${tersimpan} foto dipasang, ${dilewati} dilewati`);
   return { tersimpan, dilewati };
 }
 
@@ -128,22 +130,22 @@ function simpanZipFoto(db, folder, buffer, idP, oleh = '') {
  * Barang baru (form / duplikasi): SKU, Kode Item (bila diisi dan beda dari SKU), dan Barcode (bila diisi)
  * tidak boleh sama dengan barang lain di perusahaan yang sama yang belum dihapus.
  */
-function periksaUnik(db, { kode, nama, barcode }, idP, kecualiId = 0) {
-  const p = idP || perusahaan.utama(db);
-  const cari = (kolom, nilai) => db.prepare(`SELECT kode FROM barang WHERE ${kolom} = ? COLLATE NOCASE AND perusahaan_id IS ? AND id <> ? AND dihapus_pada IS NULL`).get(nilai, p, kecualiId);
+async function periksaUnik(db, { kode, nama, barcode }, idP, kecualiId = 0) {
+  const p = idP || await perusahaan.utama(db);
+  const cari = async (kolom, nilai) => await db.prepare(`SELECT kode FROM barang WHERE ${kolom} = ? COLLATE NOCASE AND perusahaan_id IS ? AND id <> ? AND dihapus_pada IS NULL`).get(nilai, p, kecualiId);
   const k = rapikanSku(kode);
   const n = teks(nama);
   const bc = teks(barcode);
   let x;
-  if (k && (x = cari('kode', k))) throw new Error(`SKU "${k}" sudah dipakai barang lain.`);
-  if (n && n.toLowerCase() !== k.toLowerCase() && (x = cari('nama', n))) throw new Error(`Kode Item "${n}" sudah dipakai ${x.kode}.`);
-  if (bc && (x = cari('barcode', bc))) throw new Error(`Barcode "${bc}" sudah dipakai ${x.kode}.`);
+  if (k && (x = await cari('kode', k))) throw new Error(`SKU "${k}" sudah dipakai barang lain.`);
+  if (n && n.toLowerCase() !== k.toLowerCase() && (x = await cari('nama', n))) throw new Error(`Kode Item "${n}" sudah dipakai ${x.kode}.`);
+  if (bc && (x = await cari('barcode', bc))) throw new Error(`Barcode "${bc}" sudah dipakai ${x.kode}.`);
 }
 
 const AKSI = { aktifkan: 'Aktifkan barang', nonaktifkan: 'Nonaktifkan barang', hapus: 'Hapus barang' };
 
 /** Alasan satu barang tidak boleh dihapus, atau '' kalau boleh. */
-function alasanTidakBolehHapus(db, b) {
+async function alasanTidakBolehHapus(db, b) {
   if (b.stok !== 0) return `stoknya masih ${b.stok} (nolkan dulu lewat Stok Opname)`;
   // Dokumen yang belum selesai akan menulis stok / HPP ke barang ini saat diposting.
   const DOKUMEN = [
@@ -152,11 +154,11 @@ function alasanTidakBolehHapus(db, b) {
     ['Pengajuan', "SELECT 1 AS x FROM pengajuan_item i JOIN pengajuan t ON t.id = i.pengajuan_id WHERE i.barang_id = ? AND t.status IN ('diajukan', 'disetujui') LIMIT 1"],
     ['Retur ke Pemasok', "SELECT 1 AS x FROM retur_beli_item i JOIN retur_beli t ON t.id = i.retur_id WHERE i.barang_id = ? AND t.status = 'draf' LIMIT 1"],
   ];
-  for (const [nama, sql] of DOKUMEN) if (db.prepare(sql).get(b.id)) return `masih ada di dokumen yang belum selesai (${nama})`;
-  if (db.prepare('SELECT 1 AS x FROM bundle_isi WHERE barang_id = ? LIMIT 1').get(b.id)) return 'menjadi isi bundle lain';
-  if (db.prepare('SELECT 1 AS x FROM barang WHERE kemasan_id = ? AND dihapus_pada IS NULL LIMIT 1').get(b.id)) return 'dipakai sebagai dus barang lain';
-  for (const o of db.prepare("SELECT id FROM orders WHERE status = 'masuk'").all()) {
-    if (stok.kebutuhanOrder(db, o.id).has(b.id)) return 'dibutuhkan pesanan yang belum diambil';
+  for (const [nama, sql] of DOKUMEN) if (await db.prepare(sql).get(b.id)) return `masih ada di dokumen yang belum selesai (${nama})`;
+  if (await db.prepare('SELECT 1 AS x FROM bundle_isi WHERE barang_id = ? LIMIT 1').get(b.id)) return 'menjadi isi bundle lain';
+  if (await db.prepare('SELECT 1 AS x FROM barang WHERE kemasan_id = ? AND dihapus_pada IS NULL LIMIT 1').get(b.id)) return 'dipakai sebagai dus barang lain';
+  for (const o of await db.prepare("SELECT id FROM orders WHERE status = 'masuk'").all()) {
+    if ((await stok.kebutuhanOrder(db, o.id)).has(b.id)) return 'dibutuhkan pesanan yang belum diambil';
   }
   return '';
 }
@@ -165,18 +167,20 @@ function alasanTidakBolehHapus(db, b) {
  * Aksi massal Admin: aktifkan / nonaktifkan / hapus (lunak). Semua id harus barang milik perusahaan `idP`
  * (idP = 0: perusahaan mana saja) yang belum dihapus; satu saja yang tidak sah membatalkan seluruh aksi.
  */
-function aksiMassal(db, ids, aksi, idP, oleh = '') {
+async function aksiMassal(db, ids, aksi, idP, oleh = '') {
   if (!Object.hasOwn(AKSI, aksi)) throw new Error('Aksi tidak dikenal.');
   const daftar = [...new Set((Array.isArray(ids) ? ids : []).map((i) => parseInt(i, 10)))];
   if (!daftar.length || daftar.length > 5000) throw new Error('Pilih barangnya dulu.');
   const lingkup = parseInt(idP, 10) || 0;
-  const barang = daftar.map((id) => {
-    const b = db.prepare('SELECT id, kode, perusahaan_id, dihapus_pada FROM barang WHERE id = ?').get(id || 0);
+  const barang = [];
+  for (const id of daftar) {
+    const b = await db.prepare('SELECT id, kode, perusahaan_id, dihapus_pada FROM barang WHERE id = ?').get(id || 0);
     if (!b || b.dihapus_pada || (lingkup && b.perusahaan_id !== lingkup)) throw new Error('Ada barang yang tidak ditemukan atau bukan milik perusahaan yang sedang dibuka. Muat ulang halaman.');
-    return stok.ambilBarang(db, b.id);
-  });
+    barang.push(await stok.ambilBarang(db, b.id));
+  }
   if (aksi === 'hapus') {
-    const ditolak = barang.map((b) => [b.kode, alasanTidakBolehHapus(db, b)]).filter(([, a]) => a);
+    const ditolak = [];
+    for (const b of barang) { const a = await alasanTidakBolehHapus(db, b); if (a) ditolak.push([b.kode, a]); }
     if (ditolak.length) throw new Error(`Tidak ada yang dihapus. ${ditolak.slice(0, 10).map(([k, a]) => `${k}: ${a}`).join('; ')}${ditolak.length > 10 ? `; dan ${ditolak.length - 10} lainnya` : ''}.`);
   }
   const kini = require('./waktu').sekarang();
@@ -185,8 +189,8 @@ function aksiMassal(db, ids, aksi, idP, oleh = '') {
     nonaktifkan: db.prepare('UPDATE barang SET aktif = 0 WHERE id = ?'),
     hapus: db.prepare('UPDATE barang SET aktif = 0, dihapus_pada = ?, dihapus_oleh = ? WHERE id = ?'),
   }[aksi];
-  for (const b of barang) { if (aksi === 'hapus') ubah.run(kini, oleh, b.id); else ubah.run(b.id); }
-  riwayat.catat(db, oleh, AKSI[aksi], `${barang.length} barang: ${barang.slice(0, 20).map((b) => b.kode).join(', ')}${barang.length > 20 ? ', …' : ''}`);
+  for (const b of barang) { if (aksi === 'hapus') await ubah.run(kini, oleh, b.id); else await ubah.run(b.id); }
+  await riwayat.catat(db, oleh, AKSI[aksi], `${barang.length} barang: ${barang.slice(0, 20).map((b) => b.kode).join(', ')}${barang.length > 20 ? ', …' : ''}`);
   return { jumlah: barang.length };
 }
 
@@ -195,37 +199,38 @@ function aksiMassal(db, ids, aksi, idP, oleh = '') {
  * Tiap SKU berdiri sendiri: yang gagal dilaporkan, yang lain tetap. Foto dikembalikan sebagai susulan untuk diunduh rutenya.
  * @returns {{ dibuat: string[], ditolak: {sku: string, alasan: string}[], foto: {id: number, baris: number, susulan: {foto: string}}[] }}
  */
-function ambilDariDesty(db, skus, idP, oleh = '') {
-  const p = idP || perusahaan.utama(db);
+async function ambilDariDesty(db, skus, idP, oleh = '') {
+  const p = idP || await perusahaan.utama(db);
   const hasil = { dibuat: [], ditolak: [], foto: [] };
   for (const mentah of (Array.isArray(skus) ? skus : []).slice(0, 500)) {
     const sku = rapikanSku(mentah);
-    const r = db.prepare('SELECT data FROM sku_tunggu WHERE sku = ? AND perusahaan_id IS ?').get(sku, p);
+    const r = await db.prepare('SELECT data FROM sku_tunggu WHERE sku = ? AND perusahaan_id IS ?').get(sku, p);
     if (!r) { hasil.ditolak.push({ sku, alasan: 'Tidak ada data Desty, daftarkan manual.' }); continue; }
     const d = JSON.parse(r.data);
-    db.exec('SAVEPOINT ambil_desty');
     try {
-      const tambah = (isian) => {
-        const h = simpanBarang(db, isian, { perusahaan: p, oleh });
-        if (isian.foto && !stok.ambilBarang(db, h.id).foto) hasil.foto.push({ id: h.id, baris: hasil.foto.length + 1, susulan: { foto: isian.foto } });
-        return h;
-      };
-      if (d.bundle) {
-        if (!d.isi || !d.isi.length) throw new Error('Data isi bundle dari Desty kosong, daftarkan manual.');
-        for (const c of d.isi) if (!stok.cariBarang(db, c.kode, p)) tambah({ kode: c.kode, nama: c.nama });
-      }
-      const h = tambah({ kode: sku, nama: d.nama, harga_jual: d.harga || '', satuan: d.satuan, foto: d.foto });
-      if (d.bundle) produk.simpanRincian(db, h.id, { jenis: 'bundle', isi: d.isi.map((c) => ({ kode: c.kode, jumlah: c.jumlah })) });
-      db.prepare('DELETE FROM sku_tunggu WHERE sku = ? AND perusahaan_id IS ?').run(sku, p);
-      db.exec('RELEASE ambil_desty');
+      await titikSimpan(db, 'ambil_desty', async () => {
+        const tambah = async (isian) => {
+          const h = await simpanBarang(db, isian, { perusahaan: p, oleh });
+          if (isian.foto && !(await stok.ambilBarang(db, h.id)).foto) hasil.foto.push({ id: h.id, baris: hasil.foto.length + 1, susulan: { foto: isian.foto } });
+          return h;
+        };
+        if (d.bundle) {
+          if (!d.isi || !d.isi.length) throw new Error('Data isi bundle dari Desty kosong, daftarkan manual.');
+          for (const c of d.isi) if (!await stok.cariBarang(db, c.kode, p)) await tambah({ kode: c.kode, nama: c.nama });
+        }
+        const h = await tambah({ kode: sku, nama: d.nama, harga_jual: d.harga || '', satuan: d.satuan, foto: d.foto });
+        if (d.bundle) await produk.simpanRincian(db, h.id, { jenis: 'bundle', isi: d.isi.map((c) => ({ kode: c.kode, jumlah: c.jumlah })) });
+        await db.prepare('DELETE FROM sku_tunggu WHERE sku = ? AND perusahaan_id IS ?').run(sku, p);
+      });
       hasil.dibuat.push(sku);
     } catch (e) {
-      db.exec('ROLLBACK TO ambil_desty'); db.exec('RELEASE ambil_desty');
-      hasil.foto = hasil.foto.filter((f) => db.prepare('SELECT 1 AS x FROM barang WHERE id = ?').get(f.id));
+      const tetap = [];
+      for (const f of hasil.foto) if (await db.prepare('SELECT 1 AS x FROM barang WHERE id = ?').get(f.id)) tetap.push(f);
+      hasil.foto = tetap;
       hasil.ditolak.push({ sku, alasan: e.message });
     }
   }
-  if (hasil.dibuat.length) riwayat.catat(db, oleh, 'Daftarkan SKU dari Desty', hasil.dibuat.join(', '));
+  if (hasil.dibuat.length) await riwayat.catat(db, oleh, 'Daftarkan SKU dari Desty', hasil.dibuat.join(', '));
   return hasil;
 }
 
@@ -238,7 +243,7 @@ async function unduhFotoSusulan(db, folder, rincian, ambilFoto = fetch) {
     try {
       const buf = await unduhFoto(ambilFoto, r.susulan.foto);
       if (!buf) throw new Error('Foto tidak bisa diunduh dari alamat itu.');
-      fotoBarang.simpanFoto(db, folder, r.id, buf);
+      await fotoBarang.simpanFoto(db, folder, r.id, buf);
     } catch (e) { gagal.push({ baris: r.baris, alasan: e.message }); }
   }
   return gagal;

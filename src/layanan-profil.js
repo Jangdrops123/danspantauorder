@@ -7,17 +7,17 @@ const { simpanPengaturan, nilaiPengaturan } = require('./db');
 const ISIAN = { nama: 60, alamat: 200, telepon: 30, email: 80, npwp: 30 };
 const UKURAN_LOGO_MAKS = 1024 * 1024; // 1 MB
 
-function ambilProfil(db) {
+async function ambilProfil(db) {
   const p = {};
-  for (const k of Object.keys(ISIAN)) p[k] = nilaiPengaturan(db, `perusahaan_${k}`);
-  p.logo = nilaiPengaturan(db, 'perusahaan_logo'); // nama file logo, atau '' kalau belum ada
+  for (const k of Object.keys(ISIAN)) p[k] = await nilaiPengaturan(db, `perusahaan_${k}`);
+  p.logo = await nilaiPengaturan(db, 'perusahaan_logo'); // nama file logo, atau '' kalau belum ada
   return p;
 }
 
-function simpanProfil(db, isian) {
+async function simpanProfil(db, isian) {
   for (const [k, maks] of Object.entries(ISIAN)) {
     if (isian[k] === undefined) continue;
-    simpanPengaturan(db, `perusahaan_${k}`, String(isian[k] || '').replace(/\s+/g, ' ').trim().slice(0, maks));
+    await simpanPengaturan(db, `perusahaan_${k}`, String(isian[k] || '').replace(/\s+/g, ' ').trim().slice(0, maks));
   }
   return ambilProfil(db);
 }
@@ -31,33 +31,33 @@ function jenisGambar(buf) {
   return null;
 }
 
-function hapusFileLogo(db, folder) {
-  const lama = nilaiPengaturan(db, 'perusahaan_logo');
+async function hapusFileLogo(db, folder) {
+  const lama = await nilaiPengaturan(db, 'perusahaan_logo');
   if (lama && /^logo-\d+\.(png|jpg|webp)$/.test(lama)) fs.rmSync(path.join(folder, lama), { force: true });
 }
 
-function simpanLogo(db, folder, buf) {
+async function simpanLogo(db, folder, buf) {
   if (!buf || !buf.length) throw new Error('Pilih file logo dulu.');
   if (buf.length > UKURAN_LOGO_MAKS) throw new Error('Logo terlalu besar (maksimal 1 MB).');
   const jenis = jenisGambar(buf);
   if (!jenis) throw new Error('Logo harus berupa gambar PNG, JPG, atau WEBP.');
   fs.mkdirSync(folder, { recursive: true });
-  hapusFileLogo(db, folder);
+  await hapusFileLogo(db, folder);
   // Nama file baru setiap ganti logo, supaya browser tidak menampilkan logo lama dari ingatannya.
   const nama = `logo-${Date.now()}.${jenis}`;
   fs.writeFileSync(path.join(folder, nama), buf);
-  simpanPengaturan(db, 'perusahaan_logo', nama);
+  await simpanPengaturan(db, 'perusahaan_logo', nama);
   return nama;
 }
 
-function hapusLogo(db, folder) {
-  hapusFileLogo(db, folder);
-  simpanPengaturan(db, 'perusahaan_logo', '');
+async function hapusLogo(db, folder) {
+  await hapusFileLogo(db, folder);
+  await simpanPengaturan(db, 'perusahaan_logo', '');
 }
 
 /** Lokasi file logo di disk, atau null kalau belum ada. */
-function lokasiLogo(db, folder) {
-  const nama = nilaiPengaturan(db, 'perusahaan_logo');
+async function lokasiLogo(db, folder) {
+  const nama = await nilaiPengaturan(db, 'perusahaan_logo');
   if (!nama || !/^logo-\d+\.(png|jpg|webp)$/.test(nama)) return null;
   const lokasi = path.join(folder, nama);
   return fs.existsSync(lokasi) ? lokasi : null;

@@ -5,7 +5,7 @@
 //   - HPP, stok, lokasi rak, dan dus tidak pernah disentuh. Stok Desty tidak diambil.
 //   - Perusahaan pemilik barang ditentukan dari toko tempat SKU itu dijual (toko harus sudah dipasangkan).
 //   - Kode bundle yang memakai tanda "+" tidak dibuat: aplikasi sudah memecahnya sendiri saat pesanan masuk.
-const { transaksi, simpanPengaturan, nilaiPengaturan } = require('./db');
+const { transaksi, titikSimpan, simpanPengaturan, nilaiPengaturan } = require('./db');
 const { sekarang } = require('./waktu');
 const klien = require('./desty-klien');
 const { kanalDari } = require('./desty-terjemah');
@@ -25,20 +25,20 @@ const tidur = (ms) => new Promise((r) => setTimeout(r, ms));
 let berjalan = false;
 let kemajuan = null;
 
-function hasilTerakhir(db) {
-  try { return JSON.parse(nilaiPengaturan(db, 'desty_produk_hasil') || 'null'); } catch (e) { return null; }
+async function hasilTerakhir(db) {
+  try { return JSON.parse(await nilaiPengaturan(db, 'desty_produk_hasil') || 'null'); } catch (e) { return null; }
 }
 
 /** Keadaan untuk layar Sambungan Desty. */
-function keadaan(db) {
-  return { berjalan, kemajuan: berjalan && kemajuan ? { ...kemajuan } : null, hasil: hasilTerakhir(db) };
+async function keadaan(db) {
+  return { berjalan, kemajuan: berjalan && kemajuan ? { ...kemajuan } : null, hasil: await hasilTerakhir(db) };
 }
 
 /** Peta "kanal|id toko Desty" -> id perusahaan pemilik toko pasangannya. */
-function petaPerusahaan(db) {
-  const utama = perusahaan.utama(db);
+async function petaPerusahaan(db) {
+  const utama = await perusahaan.utama(db);
   const peta = new Map();
-  for (const r of db.prepare('SELECT d.platform, d.store_id, t.perusahaan_id FROM desty_toko d JOIN toko t ON t.id = d.toko_id').all()) {
+  for (const r of await db.prepare('SELECT d.platform, d.store_id, t.perusahaan_id FROM desty_toko d JOIN toko t ON t.id = d.toko_id').all()) {
     peta.set(`${r.platform}|${r.store_id}`, r.perusahaan_id || utama);
   }
   return peta;
@@ -52,19 +52,19 @@ const namaSku = (p, s) => {
 const hargaSah = (v) => { const n = Math.round(Number(v)); return n > 0 && n <= 1e10 ? n : 0; };
 
 /** Isi yang masih kosong di satu barang. Mengembalikan true kalau ada yang diisi. */
-function lengkapi(db, b, { nama, harga }) {
+async function lengkapi(db, b, { nama, harga }) {
   const ubah = [];
   const nilai = [];
   if (nama && (!b.nama || b.nama === b.kode)) { ubah.push('nama = ?'); nilai.push(nama); }
   if (harga && !(b.harga_jual > 0)) { ubah.push('harga_jual = ?'); nilai.push(harga); }
   if (!ubah.length) return false;
-  db.prepare(`UPDATE barang SET ${ubah.join(', ')} WHERE id = ?`).run(...nilai, b.id);
+  await db.prepare(`UPDATE barang SET ${ubah.join(', ')} WHERE id = ?`).run(...nilai, b.id);
   return true;
 }
 
 /** SKU Desty yang belum terdaftar disimpan di daftar tunggu Admin beserta datanya; barangnya tidak dibuat. */
-function simpanTunggu(db, kode, idP, data) {
-  db.prepare(`INSERT INTO sku_tunggu (perusahaan_id, sku, data, pada) VALUES (?, ?, ?, ?)
+async function simpanTunggu(db, kode, idP, data) {
+  await db.prepare(`INSERT INTO sku_tunggu (perusahaan_id, sku, data, pada) VALUES (?, ?, ?, ?)
     ON CONFLICT (sku, perusahaan_id) DO UPDATE SET data = excluded.data, pada = excluded.pada`).run(idP, kode, JSON.stringify(data), sekarang());
 }
 
@@ -72,7 +72,7 @@ function simpanTunggu(db, kode, idP, data) {
  * Olah satu SKU. Angka di `hasil` ditambah di tempat; barang yang perlu foto dicatat di `perluFoto`.
  * Dipanggil di dalam transaksi satu halaman.
  */
-function olahSku(db, p, s, peta, hasil, perluFoto) {
+async function olahSku(db, p, s, peta, hasil, perluFoto) {
   const kode = teks(s.skuNumber, 200);
   hasil.sku++;
   if (!kode) { hasil.tanpaKode++; return; }
@@ -91,37 +91,35 @@ function olahSku(db, p, s, peta, hasil, perluFoto) {
   const isi = bundle ? (Array.isArray(s.bundleChildSkuList) ? s.bundleChildSkuList : []).map((c) => ({ kode: teks(c && c.skuNumber, 200), nama: teks(c && c.productName, 200), jumlah: Math.round(Number(c && c.bundleQuantity)) || 1 })) : [];
 
   for (const idP of milik) {
-    const lama = stok.cariBarang(db, kode, idP);
+    const lama = await stok.cariBarang(db, kode, idP);
     if (!lama || lama.dihapus_pada) {
       // Barang baru tidak dibuat otomatis: Admin memprosesnya di Stok > SKU Menunggu.
-      simpanTunggu(db, kode, idP, { ...isian, foto: gambar, bundle, isi });
+      await simpanTunggu(db, kode, idP, { ...isian, foto: gambar, bundle, isi });
       hasil.menunggu++;
       continue;
     }
     if (!bundle) {
-      if (lengkapi(db, lama, isian)) hasil.dilengkapi++; else hasil.sama++;
+      if (await lengkapi(db, lama, isian)) hasil.dilengkapi++; else hasil.sama++;
       if (gambar && !lama.foto) perluFoto.push({ id: lama.id, url: gambar });
       continue;
     }
     // Bundle berkode biasa: isinya diambil dari Desty. Bundle yang isinya sudah diatur di aplikasi tidak diubah.
-    if (lama.jenis === 'bundle' && produk.isiBundle(db, lama.id).length) {
-      if (lengkapi(db, lama, isian)) hasil.dilengkapi++; else hasil.sama++;
+    if (lama.jenis === 'bundle' && (await produk.isiBundle(db, lama.id)).length) {
+      if (await lengkapi(db, lama, isian)) hasil.dilengkapi++; else hasil.sama++;
       continue;
     }
-    db.exec('SAVEPOINT bundle_desty');
     try {
-      if (!isi.length) throw new Error('Desty tidak memberi isi bundle-nya.');
-      for (const c of isi) {
-        if (!c.kode || c.kode.includes('+') || c.kode.length > 80) throw new Error(`kode isi "${c.kode.slice(0, 40)}" tidak bisa dipakai`);
-        if (!stok.cariBarang(db, c.kode, idP)) throw new Error(`isi "${c.kode}" belum terdaftar`);
-      }
-      produk.simpanRincian(db, lama.id, { jenis: 'bundle', isi: isi.map((c) => ({ kode: c.kode, jumlah: c.jumlah })) });
-      lengkapi(db, db.prepare('SELECT * FROM barang WHERE id = ?').get(lama.id), isian);
-      db.exec('RELEASE bundle_desty');
+      await titikSimpan(db, 'bundle_desty', async () => {
+        if (!isi.length) throw new Error('Desty tidak memberi isi bundle-nya.');
+        for (const c of isi) {
+          if (!c.kode || c.kode.includes('+') || c.kode.length > 80) throw new Error(`kode isi "${c.kode.slice(0, 40)}" tidak bisa dipakai`);
+          if (!await stok.cariBarang(db, c.kode, idP)) throw new Error(`isi "${c.kode}" belum terdaftar`);
+        }
+        await produk.simpanRincian(db, lama.id, { jenis: 'bundle', isi: isi.map((c) => ({ kode: c.kode, jumlah: c.jumlah })) });
+        await lengkapi(db, await db.prepare('SELECT * FROM barang WHERE id = ?').get(lama.id), isian);
+      });
       hasil.bundle++;
     } catch (e) {
-      db.exec('ROLLBACK TO bundle_desty');
-      db.exec('RELEASE bundle_desty');
       hasil.bundleGagal++;
       catat(hasil, `Bundle "${kode}": ${e.message}`);
     }
@@ -161,12 +159,12 @@ async function tarikProduk(db, { ambil = fetch, ambilFoto = fetch, folderFoto = 
   const hasil = { mulai: sekarang(), oleh, produk: 0, sku: 0, baru: 0, menunggu: 0, dilengkapi: 0, sama: 0, bundle: 0, bundleGagal: 0, gabungan: 0, tanpaToko: 0, tanpaKode: 0,
     gagal: 0, produkGagal: 0, foto: 0, fotoGagal: 0, fotoDilewati: 0, catatan: [], selesai: true, pesan: '' };
   try {
-    const kunci = nilaiPengaturan(db, 'desty_kunci');
+    const kunci = await nilaiPengaturan(db, 'desty_kunci');
     if (!kunci) throw new Error('Belum ada kunci akses Desty.');
-    const peta = petaPerusahaan(db);
+    const peta = await petaPerusahaan(db);
     if (!peta.size) throw new Error('Belum ada toko Desty yang dipasangkan, jadi belum bisa ditentukan produk itu milik perusahaan mana. Pasangkan tokonya dulu.');
     const perluFoto = [];
-    const olah = (daftar) => transaksi(db, () => { for (const p of daftar) { if (!p || typeof p !== 'object') continue; hasil.produk++; for (const s of (Array.isArray(p.skuInfoList) ? p.skuInfoList : [])) if (s && typeof s === 'object') olahSku(db, p, s, peta, hasil, perluFoto); } });
+    const olah = async (daftar) => await transaksi(db, async () => { for (const p of daftar) { if (!p || typeof p !== 'object') continue; hasil.produk++; for (const s of (Array.isArray(p.skuInfoList) ? p.skuInfoList : [])) if (s && typeof s === 'object') await olahSku(db, p, s, peta, hasil, perluFoto); } });
     const fatal = (e) => e.batasLaju || e.kunciDitolak;
 
     let halaman = 1; let jumlahHalaman = 1;
@@ -174,7 +172,7 @@ async function tarikProduk(db, { ambil = fetch, ambilFoto = fetch, folderFoto = 
       try {
         const hal = await klien.daftarProduk(ambil, kunci, { halaman, ukuran: UKURAN_HALAMAN });
         jumlahHalaman = hal.jumlahHalaman;
-        olah(hal.baris);
+        await olah(hal.baris);
       } catch (e) {
         if (fatal(e)) throw e;
         // Halaman yang ditolak Desty (biasanya karena satu produk punya terlalu banyak SKU) diulang satu produk demi satu.
@@ -185,7 +183,7 @@ async function tarikProduk(db, { ambil = fetch, ambilFoto = fetch, folderFoto = 
             const satu = await klien.daftarProduk(ambil, kunci, { halaman: i, ukuran: 1 });
             terbaca++;
             jumlahHalaman = Math.max(jumlahHalaman, Math.ceil(satu.jumlahSemua / UKURAN_HALAMAN));
-            olah(satu.baris);
+            await olah(satu.baris);
             if (i >= satu.jumlahSemua) break;
           } catch (e2) {
             if (fatal(e2)) throw e2;
@@ -211,7 +209,7 @@ async function tarikProduk(db, { ambil = fetch, ambilFoto = fetch, folderFoto = 
         const buf = tembolok.get(f.url);
         if (!buf) { hasil.fotoGagal++; continue; }
         try {
-          if (db.prepare("SELECT 1 AS x FROM barang WHERE id = ? AND (foto IS NULL OR foto = '')").get(f.id)) { fotoBarang.simpanFoto(db, folderFoto, f.id, buf); hasil.foto++; terpakai += buf.length; }
+          if (await db.prepare("SELECT 1 AS x FROM barang WHERE id = ? AND (foto IS NULL OR foto = '')").get(f.id)) { await fotoBarang.simpanFoto(db, folderFoto, f.id, buf); hasil.foto++; terpakai += buf.length; }
         } catch (e) { hasil.fotoGagal++; }
       }
     } else if (!folderFoto) hasil.fotoDilewati = perluFoto.length;
@@ -220,7 +218,7 @@ async function tarikProduk(db, { ambil = fetch, ambilFoto = fetch, folderFoto = 
     hasil.pesan = e.message || 'Tarik produk dari Desty gagal.';
   } finally {
     hasil.akhir = sekarang();
-    simpanPengaturan(db, 'desty_produk_hasil', JSON.stringify(hasil));
+    await simpanPengaturan(db, 'desty_produk_hasil', JSON.stringify(hasil));
     berjalan = false;
     kemajuan = null;
   }
@@ -228,9 +226,9 @@ async function tarikProduk(db, { ambil = fetch, ambilFoto = fetch, folderFoto = 
 }
 
 /** Mulai di belakang layar dan langsung kembali (satu tarikan bisa beberapa menit). */
-function tarikDiLatar(db, opsi = {}) {
+async function tarikDiLatar(db, opsi = {}) {
   if (berjalan) return { mulai: false, sibuk: true };
-  if (!nilaiPengaturan(db, 'desty_kunci')) throw new Error('Belum ada kunci akses Desty.');
+  if (!await nilaiPengaturan(db, 'desty_kunci')) throw new Error('Belum ada kunci akses Desty.');
   tarikProduk(db, opsi).catch((e) => console.error('Tarik produk Desty gagal:', e.message));
   return { mulai: true, sibuk: false };
 }

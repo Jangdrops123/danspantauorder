@@ -11,95 +11,95 @@ function rapikanKode(kode) {
   return k;
 }
 
-function daftarLokasi(db) {
+async function daftarLokasi(db) {
   return db.prepare(`SELECT l.id, l.kode, l.nama, l.aktif,
       (SELECT COUNT(*) FROM barang b WHERE b.lokasi_id = l.id) + (SELECT COUNT(*) FROM barang_lokasi_lain x WHERE x.lokasi_id = l.id) AS jumlah_barang,
       COALESCE((SELECT SUM(m.jumlah) FROM mutasi_stok m JOIN barang b ON b.id = m.barang_id WHERE b.lokasi_id = l.id), 0) AS jumlah_stok
     FROM lokasi l ORDER BY l.aktif DESC, l.kode`).all();
 }
 
-function ambilLokasi(db, id) {
-  const l = db.prepare('SELECT * FROM lokasi WHERE id = ?').get(id);
+async function ambilLokasi(db, id) {
+  const l = await db.prepare('SELECT * FROM lokasi WHERE id = ?').get(id);
   if (!l) throw new Error('Lokasi tidak ditemukan.');
   return l;
 }
 
 /** Cari lokasi menurut kodenya; dibuat kalau belum ada. Mengembalikan id. */
-function pastikanLokasi(db, kode) {
+async function pastikanLokasi(db, kode) {
   const k = rapikanKode(kode);
-  const ada = db.prepare('SELECT id FROM lokasi WHERE kode = ?').get(k);
+  const ada = await db.prepare('SELECT id FROM lokasi WHERE kode = ?').get(k);
   if (ada) return ada.id;
-  return Number(db.prepare('INSERT INTO lokasi (kode, nama, dibuat) VALUES (?, ?, ?)').run(k, '', sekarang()).lastInsertRowid);
+  return Number((await db.prepare('INSERT INTO lokasi (kode, nama, dibuat) VALUES (?, ?, ?)').run(k, '', sekarang())).lastInsertRowid);
 }
 
-function buatLokasi(db, { kode, nama = '' }) {
+async function buatLokasi(db, { kode, nama = '' }) {
   const k = rapikanKode(kode);
-  if (db.prepare('SELECT 1 AS x FROM lokasi WHERE kode = ?').get(k)) throw new Error(`Lokasi "${k}" sudah ada.`);
-  return Number(db.prepare('INSERT INTO lokasi (kode, nama, dibuat) VALUES (?, ?, ?)')
-    .run(k, String(nama || '').trim().slice(0, 80), sekarang()).lastInsertRowid);
+  if (await db.prepare('SELECT 1 AS x FROM lokasi WHERE kode = ?').get(k)) throw new Error(`Lokasi "${k}" sudah ada.`);
+  return Number((await db.prepare('INSERT INTO lokasi (kode, nama, dibuat) VALUES (?, ?, ?)')
+    .run(k, String(nama || '').trim().slice(0, 80), sekarang())).lastInsertRowid);
 }
 
 /**
  * Buat banyak lokasi sekaligus dari pola berurutan, misalnya awalan "A-" nomor 1 sampai 20
  * dengan 2 angka -> A-01 ... A-20. Yang sudah ada dilewati.
  */
-function buatBerurutan(db, { awalan = '', dari, sampai, digit = 2 }) {
+async function buatBerurutan(db, { awalan = '', dari, sampai, digit = 2 }) {
   const a = parseInt(dari, 10); const b = parseInt(sampai, 10); const d = parseInt(digit, 10);
   if (!(a >= 0 && b >= a && b - a < 500)) throw new Error('Isi nomor awal dan akhir dengan benar (maksimal 500 lokasi sekali buat).');
   if (!(d >= 1 && d <= 4)) throw new Error('Jumlah angka 1 sampai 4.');
   let baru = 0;
   for (let i = a; i <= b; i++) {
     const kode = rapikanKode(`${awalan}${String(i).padStart(d, '0')}`);
-    if (db.prepare('SELECT 1 AS x FROM lokasi WHERE kode = ?').get(kode)) continue;
-    db.prepare('INSERT INTO lokasi (kode, nama, dibuat) VALUES (?, ?, ?)').run(kode, '', sekarang());
+    if (await db.prepare('SELECT 1 AS x FROM lokasi WHERE kode = ?').get(kode)) continue;
+    await db.prepare('INSERT INTO lokasi (kode, nama, dibuat) VALUES (?, ?, ?)').run(kode, '', sekarang());
     baru++;
   }
   return { baru, dilewati: b - a + 1 - baru };
 }
 
-function ubahLokasi(db, id, { kode, nama, aktif }) {
-  const l = ambilLokasi(db, id);
+async function ubahLokasi(db, id, { kode, nama, aktif }) {
+  const l = await ambilLokasi(db, id);
   const k = kode === undefined ? l.kode : rapikanKode(kode);
-  if (db.prepare('SELECT 1 AS x FROM lokasi WHERE kode = ? AND id <> ?').get(k, id)) throw new Error(`Lokasi "${k}" sudah ada.`);
-  db.prepare('UPDATE lokasi SET kode = ?, nama = ?, aktif = ? WHERE id = ?')
+  if (await db.prepare('SELECT 1 AS x FROM lokasi WHERE kode = ? AND id <> ?').get(k, id)) throw new Error(`Lokasi "${k}" sudah ada.`);
+  await db.prepare('UPDATE lokasi SET kode = ?, nama = ?, aktif = ? WHERE id = ?')
     .run(k, nama === undefined ? l.nama : String(nama || '').trim().slice(0, 80), aktif === undefined ? l.aktif : (aktif ? 1 : 0), id);
 }
 
-function hapusLokasi(db, id) {
-  ambilLokasi(db, id);
-  const n = db.prepare('SELECT COUNT(*) AS n FROM barang WHERE lokasi_id = ?').get(id).n
-    + db.prepare('SELECT COUNT(*) AS n FROM barang_lokasi_lain WHERE lokasi_id = ?').get(id).n;
+async function hapusLokasi(db, id) {
+  await ambilLokasi(db, id);
+  const n = (await db.prepare('SELECT COUNT(*) AS n FROM barang WHERE lokasi_id = ?').get(id)).n
+    + (await db.prepare('SELECT COUNT(*) AS n FROM barang_lokasi_lain WHERE lokasi_id = ?').get(id)).n;
   if (n) throw new Error(`Lokasi ini masih dipakai ${n} barang. Pindahkan dulu barangnya, atau nonaktifkan lokasinya.`);
-  db.prepare('DELETE FROM lokasi WHERE id = ?').run(id);
+  await db.prepare('DELETE FROM lokasi WHERE id = ?').run(id);
 }
 
 /** Tetapkan lokasi satu barang; lokasiId kosong = barang tanpa lokasi. */
-function aturLokasiBarang(db, barangId, lokasiId) {
-  if (!db.prepare('SELECT 1 AS x FROM barang WHERE id = ?').get(barangId)) throw new Error('Barang tidak ditemukan.');
+async function aturLokasiBarang(db, barangId, lokasiId) {
+  if (!await db.prepare('SELECT 1 AS x FROM barang WHERE id = ?').get(barangId)) throw new Error('Barang tidak ditemukan.');
   const idLok = parseInt(lokasiId, 10) || null;
-  if (idLok && !ambilLokasi(db, idLok).aktif) throw new Error('Lokasi itu sudah dinonaktifkan.');
-  db.prepare('UPDATE barang SET lokasi_id = ? WHERE id = ?').run(idLok, barangId);
+  if (idLok && !(await ambilLokasi(db, idLok)).aktif) throw new Error('Lokasi itu sudah dinonaktifkan.');
+  await db.prepare('UPDATE barang SET lokasi_id = ? WHERE id = ?').run(idLok, barangId);
   // Rak yang kini jadi rak utama tidak perlu tercatat lagi sebagai rak lain.
-  if (idLok) db.prepare('DELETE FROM barang_lokasi_lain WHERE barang_id = ? AND lokasi_id = ?').run(barangId, idLok);
+  if (idLok) await db.prepare('DELETE FROM barang_lokasi_lain WHERE barang_id = ? AND lokasi_id = ?').run(barangId, idLok);
 }
 
 /** Tetapkan rak LAIN sebuah barang (menggantikan daftar yang lama). Rak utamanya dilewati. */
-function aturLokasiLain(db, barangId, lokasiIds) {
-  const b = db.prepare('SELECT id, lokasi_id FROM barang WHERE id = ?').get(barangId);
+async function aturLokasiLain(db, barangId, lokasiIds) {
+  const b = await db.prepare('SELECT id, lokasi_id FROM barang WHERE id = ?').get(barangId);
   if (!b) throw new Error('Barang tidak ditemukan.');
   const ids = [...new Set((Array.isArray(lokasiIds) ? lokasiIds : []).map((x) => parseInt(x, 10)).filter(Boolean))].filter((x) => x !== b.lokasi_id);
   if (ids.length > 10) throw new Error('Maksimal 10 rak lain per barang.');
-  for (const x of ids) ambilLokasi(db, x);
-  db.prepare('DELETE FROM barang_lokasi_lain WHERE barang_id = ?').run(barangId);
+  for (const x of ids) await ambilLokasi(db, x);
+  await db.prepare('DELETE FROM barang_lokasi_lain WHERE barang_id = ?').run(barangId);
   const tambah = db.prepare('INSERT INTO barang_lokasi_lain (barang_id, lokasi_id) VALUES (?, ?)');
-  for (const x of ids) tambah.run(barangId, x);
+  for (const x of ids) await tambah.run(barangId, x);
   return ids.length;
 }
 
 const SQL_LAIN = `(SELECT group_concat(kode, ', ') FROM (SELECT l2.kode FROM barang_lokasi_lain x JOIN lokasi l2 ON l2.id = x.lokasi_id WHERE x.barang_id = b.id ORDER BY l2.kode))`;
 
 /** Barang beserta lokasinya (untuk halaman Lokasi & Rak). */
-function barangDenganLokasi(db, { cari = '', lokasi = '', perusahaan: idP = 0 } = {}) {
+async function barangDenganLokasi(db, { cari = '', lokasi = '', perusahaan: idP = 0 } = {}) {
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
   const syarat = ['b.aktif = 1', "(? = '' OR b.kode LIKE ? OR b.nama LIKE ?)"];
   const nilai = [kata, `%${kata}%`, `%${kata}%`];
@@ -110,43 +110,52 @@ function barangDenganLokasi(db, { cari = '', lokasi = '', perusahaan: idP = 0 } 
     nilai.push(parseInt(lokasi, 10), parseInt(lokasi, 10));
   }
   const idLain = db.prepare('SELECT lokasi_id FROM barang_lokasi_lain WHERE barang_id = ?');
-  return db.prepare(`SELECT b.id, b.kode, b.nama, b.lokasi_id, l.kode AS lokasi, ${SQL_LAIN} AS lokasi_lain,
+  const hasil = (await db.prepare(`SELECT b.id, b.kode, b.nama, b.lokasi_id, l.kode AS lokasi, ${SQL_LAIN} AS lokasi_lain,
       COALESCE((SELECT SUM(m.jumlah) FROM mutasi_stok m WHERE m.barang_id = b.id), 0) AS stok
     FROM barang b LEFT JOIN lokasi l ON l.id = b.lokasi_id WHERE ${syarat.join(' AND ')}
-    ORDER BY (l.kode IS NULL), l.kode, b.kode LIMIT 2000`).all(...nilai)
-    .map((b) => ({ ...b, lokasi_lain_id: idLain.all(b.id).map((x) => x.lokasi_id) }));
+    ORDER BY (l.kode IS NULL), l.kode, b.kode LIMIT 2000`).all(...nilai))
+    .map((b) => ({ ...b }));
+  for (const b of hasil) b.lokasi_lain_id = (await idLain.all(b.id)).map((x) => x.lokasi_id);
+  return hasil;
 }
 
 /**
  * Atur rak satu barang dari satu baris file Upload Massal: { kode, lokasi }. Rak yang belum ada dibuat.
  * Beberapa rak ditulis dipisah koma ("A-01, B-07"): yang pertama rak utama, sisanya rak lain. Barang harus sudah terdaftar.
  */
-function aturDariBaris(db, b, idPerusahaan) {
+async function aturDariBaris(db, b, idPerusahaan) {
   const kode = pecahSku(b.kode)[0];
   if (!kode || String(b.kode).includes('+')) throw new Error('Kode barang tidak sah.');
-  const barang = cariBarang(db, kode, idPerusahaan);
+  const barang = await cariBarang(db, kode, idPerusahaan);
   if (!barang || barang.dihapus_pada) throw new Error(`SKU "${kode}" belum terdaftar. Daftarkan dulu barangnya di Stok Barang.`);
-  const idRak = [...new Set(String(b.lokasi || '').split(/[,;|]/).map((x) => x.trim()).filter(Boolean).map((x) => pastikanLokasi(db, x)))];
+  const idRak = [];
+  for (const x of String(b.lokasi || '').split(/[,;|]/).map((s) => s.trim()).filter(Boolean)) {
+    const id = await pastikanLokasi(db, x);
+    if (!idRak.includes(id)) idRak.push(id);
+  }
   if (!idRak.length) throw new Error('Lokasi wajib diisi.');
-  db.prepare('UPDATE barang SET lokasi_id = ? WHERE id = ?').run(idRak[0], barang.id);
-  aturLokasiLain(db, barang.id, idRak.slice(1));
+  await db.prepare('UPDATE barang SET lokasi_id = ? WHERE id = ?').run(idRak[0], barang.id);
+  await aturLokasiLain(db, barang.id, idRak.slice(1));
   return 'diperbarui';
 }
 
 /** Lokasi untuk satu SKU pesanan (SKU gabungan "A + B" bisa punya dua lokasi): "A-01 + B-02". */
-function lokasiUntukSku(db, sku, idPerusahaan) {
-  const p = idPerusahaan || require('./layanan-perusahaan').utama(db);
+async function lokasiUntukSku(db, sku, idPerusahaan) {
+  const p = idPerusahaan || await require('./layanan-perusahaan').utama(db);
   const cari = db.prepare('SELECT l.kode FROM barang b JOIN lokasi l ON l.id = b.lokasi_id WHERE b.kode = ? AND b.perusahaan_id IS ?');
-  const hasil = pecahSku(sku).map((k) => (cari.get(k, p) || {}).kode || '');
+  const hasil = [];
+  for (const k of pecahSku(sku)) hasil.push((await cari.get(k, p) || {}).kode || '');
   return hasil.some(Boolean) ? hasil.map((k) => k || '?').join(' + ') : '';
 }
 
 /** Rak lain untuk satu SKU pesanan, digabung: "B-07, C-02" (kosong kalau tidak ada). */
-function lokasiLainUntukSku(db, sku, idPerusahaan) {
-  const p = idPerusahaan || require('./layanan-perusahaan').utama(db);
+async function lokasiLainUntukSku(db, sku, idPerusahaan) {
+  const p = idPerusahaan || await require('./layanan-perusahaan').utama(db);
   const cari = db.prepare(`SELECT l.kode FROM barang b JOIN barang_lokasi_lain x ON x.barang_id = b.id JOIN lokasi l ON l.id = x.lokasi_id
     WHERE b.kode = ? AND b.perusahaan_id IS ? ORDER BY l.kode`);
-  return [...new Set(pecahSku(sku).flatMap((k) => cari.all(k, p).map((r) => r.kode)))].join(', ');
+  const kode = [];
+  for (const k of pecahSku(sku)) for (const r of await cari.all(k, p)) kode.push(r.kode);
+  return [...new Set(kode)].join(', ');
 }
 
 module.exports = {

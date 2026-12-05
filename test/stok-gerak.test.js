@@ -13,7 +13,7 @@ test('masuk banyak', async () => {
   const a = await buat(db, idP, 'A'); const b = await buat(db, idP, 'B', { modal: 700 });
   await stok.stokMasukBanyak(db, { keterangan: 'produksi', items: [{ kode: 'a', jumlah: 5, harga: 1000, catatan: 'batch 1' }, { kode: 'B', jumlah: 3 }] }, 'uji', idP);
   assert.deepStrictEqual([(await lihat(db, a)).stok, (await lihat(db, a)).modal, (await lihat(db, b)).stok, (await lihat(db, b)).modal], [5, 1000, 3, 700]);
-  assert.strictEqual(db.prepare('SELECT catatan FROM mutasi_stok WHERE barang_id = ?').get(a).catatan, 'produksi · batch 1');
+  assert.strictEqual((await db.prepare('SELECT catatan FROM mutasi_stok WHERE barang_id = ?').get(a)).catatan, 'produksi · batch 1');
 });
 
 test('keluar melebihi stok batal semua', async () => {

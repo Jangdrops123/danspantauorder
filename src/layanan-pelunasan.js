@@ -51,7 +51,7 @@ function umur(baris) {
   return u;
 }
 
-function daftar(db, jenis, refId) {
+async function daftar(db, jenis, refId) {
   return db.prepare(`SELECT l.id, l.tanggal, l.jumlah, l.catatan, l.oleh, l.bunga_id,
       (SELECT p.jumlah FROM pengeluaran p WHERE p.id = l.bunga_id AND p.batal = 0) AS bunga,
       (SELECT a.nama FROM kas_mutasi m JOIN kas_akun a ON a.id = m.akun_id WHERE m.sumber = l.jenis AND m.ref_id = l.id) AS akun
@@ -62,32 +62,32 @@ function daftar(db, jenis, refId) {
  * Catat satu pelunasan. `kasInfo` = { arah, kategori, keterangan } untuk mutasi Kas & Bank-nya.
  * `sisa` = batas atas (pelunasan tidak boleh melebihi sisa dokumen).
  */
-function catat(db, jenis, refId, { tanggal, jumlah, akun_id = null, catatan = '' }, oleh, { sisa, arah, kategori, keterangan, untuk }) {
+async function catat(db, jenis, refId, { tanggal, jumlah, akun_id = null, catatan = '' }, oleh, { sisa, arah, kategori, keterangan, untuk }) {
   const n = uang(jumlah, 'Jumlah pembayaran');
   if (n > sisa) throw new Error(`Pembayaran melebihi sisa (sisa Rp${sisa.toLocaleString('id-ID')}).`);
   const tgl = tanggalSah(tanggal);
-  pastikanTerbuka(db, tgl);
-  const id = Number(db.prepare('INSERT INTO pelunasan (jenis, ref_id, tanggal, jumlah, catatan, oleh, dibuat) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(jenis, refId, tgl, n, teks(catatan, 200), oleh, sekarang()).lastInsertRowid);
-  if (parseInt(akun_id, 10)) kas.catat(db, { tanggal: tgl, akun_id, arah, jumlah: n, kategori, keterangan }, oleh, { sumber: jenis, ref_id: id, untuk });
+  await pastikanTerbuka(db, tgl);
+  const id = Number((await db.prepare('INSERT INTO pelunasan (jenis, ref_id, tanggal, jumlah, catatan, oleh, dibuat) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(jenis, refId, tgl, n, teks(catatan, 200), oleh, sekarang())).lastInsertRowid);
+  if (parseInt(akun_id, 10)) await kas.catat(db, { tanggal: tgl, akun_id, arah, jumlah: n, kategori, keterangan }, oleh, { sumber: jenis, ref_id: id, untuk });
   return id;
 }
 
 /** Hapus satu pelunasan yang salah catat; uangnya kembali ke saldo akun. Mengembalikan nomor dokumen asalnya. */
-function hapus(db, id, jenis) {
-  const l = db.prepare('SELECT * FROM pelunasan WHERE id = ? AND jenis = ?').get(parseInt(id, 10) || 0, jenis);
+async function hapus(db, id, jenis) {
+  const l = await db.prepare('SELECT * FROM pelunasan WHERE id = ? AND jenis = ?').get(parseInt(id, 10) || 0, jenis);
   if (!l) throw new Error('Pembayaran tidak ditemukan.');
-  pastikanTerbuka(db, l.tanggal);
-  db.prepare('DELETE FROM pelunasan WHERE id = ?').run(l.id);
-  kas.hapusDariSumber(db, jenis, l.id);
+  await pastikanTerbuka(db, l.tanggal);
+  await db.prepare('DELETE FROM pelunasan WHERE id = ?').run(l.id);
+  await kas.hapusDariSumber(db, jenis, l.id);
   return l.ref_id;
 }
 
 /** Hapus semua pelunasan satu dokumen (dipakai saat dokumennya dibatalkan). */
-function hapusSemua(db, jenis, refId) {
-  const semua = db.prepare('SELECT id, tanggal, bunga_id FROM pelunasan WHERE jenis = ? AND ref_id = ?').all(jenis, refId);
-  for (const l of semua) { pastikanTerbuka(db, l.tanggal); kas.hapusDariSumber(db, jenis, l.id); }
-  db.prepare('DELETE FROM pelunasan WHERE jenis = ? AND ref_id = ?').run(jenis, refId);
+async function hapusSemua(db, jenis, refId) {
+  const semua = await db.prepare('SELECT id, tanggal, bunga_id FROM pelunasan WHERE jenis = ? AND ref_id = ?').all(jenis, refId);
+  for (const l of semua) { await pastikanTerbuka(db, l.tanggal); await kas.hapusDariSumber(db, jenis, l.id); }
+  await db.prepare('DELETE FROM pelunasan WHERE jenis = ? AND ref_id = ?').run(jenis, refId);
   return semua;
 }
 

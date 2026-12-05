@@ -6,11 +6,11 @@ const pel = require('../src/layanan-pelanggan');
 test('simpan dan daftar', async () => {
   const { db } = dbUji();
   const id = await pel.simpan(db, 0, { nama: '  Budi   Santoso ', hp: '0812-3456', catatan: 'langganan' });
-  db.prepare("INSERT INTO toko (marketplace, nama, dibuat) VALUES ('offline', 'T', '2026-12-01')").run();
-  db.prepare("INSERT INTO pos_jaga (toko_id, kasir_id, buka_pada) VALUES (1, 1, '2026-12-01 08:00:00')").run();
-  const jual = (waktu, total, batal = null) => db.prepare(`INSERT INTO pos_jual (nomor, jaga_id, toko_id, waktu, pelanggan, pelanggan_id, total, total_qty, cara_bayar, dibayar, batal_pada)
+  await db.prepare("INSERT INTO toko (marketplace, nama, dibuat) VALUES ('offline', 'T', '2026-12-01')").run();
+  await db.prepare("INSERT INTO pos_jaga (toko_id, kasir_id, buka_pada) VALUES (1, 1, '2026-12-01 08:00:00')").run();
+  const jual = async (waktu, total, batal = null) => await db.prepare(`INSERT INTO pos_jual (nomor, jaga_id, toko_id, waktu, pelanggan, pelanggan_id, total, total_qty, cara_bayar, dibayar, batal_pada)
     VALUES (?, 1, 1, ?, 'Budi Santoso', ?, ?, 1, 'tunai', ?, ?)`).run(`J${waktu}`, waktu, id, total, total, batal);
-  jual('2026-12-01 10:00:00', 100); jual('2026-12-03 10:00:00', 50); jual('2026-12-04 10:00:00', 999, '2026-12-04 11:00:00');
+  await jual('2026-12-01 10:00:00', 100); await jual('2026-12-03 10:00:00', 50); await jual('2026-12-04 10:00:00', 999, '2026-12-04 11:00:00');
   const [p] = await pel.daftar(db, { cari: '3456' });
   assert.deepStrictEqual([p.nama, p.hp, p.transaksi, p.total, p.terakhir], ['Budi Santoso', '08123456', 2, 150, '2026-12-03 10:00']);
   assert.strictEqual((await pel.daftar(db, { cari: 'budi' })).length, 1);

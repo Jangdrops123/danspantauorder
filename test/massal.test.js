@@ -10,7 +10,7 @@ const buat = async (db, idP, kode, isian = {}) => (await master.simpanBarang(db,
 test('id asing ditolak', async () => {
   const { db, idP } = dbUji();
   const a = await buat(db, idP, 'A1');
-  const idLain = Number(db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Lain', '2026-12-04')").run().lastInsertRowid);
+  const idLain = Number((await db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Lain', '2026-12-04')").run()).lastInsertRowid);
   const b = await buat(db, idLain, 'B1');
   await assert.rejects(async () => await master.aksiMassal(db, [a, b], 'nonaktifkan', idP, 'uji'), /bukan milik/);
   await assert.rejects(async () => await master.aksiMassal(db, [a, 999], 'nonaktifkan', idP, 'uji'), /bukan milik/);
@@ -53,10 +53,10 @@ test('duplikasi nama kembar ditolak', async () => {
 test('nonaktifkan massal', async () => {
   const { db, idP } = dbUji();
   const ids = [await buat(db, idP, 'A1'), await buat(db, idP, 'B1')];
-  const sebelum = db.prepare('SELECT COUNT(*) AS n FROM riwayat').get().n;
+  const sebelum = (await db.prepare('SELECT COUNT(*) AS n FROM riwayat').get()).n;
   await master.aksiMassal(db, ids, 'nonaktifkan', idP, 'uji');
   const aktif = [];
   for (const i of ids) aktif.push((await stok.ambilBarang(db, i)).aktif);
   assert.deepStrictEqual(aktif, [0, 0]);
-  assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM riwayat').get().n - sebelum, 1);
+  assert.strictEqual((await db.prepare('SELECT COUNT(*) AS n FROM riwayat').get()).n - sebelum, 1);
 });

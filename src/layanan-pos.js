@@ -20,78 +20,78 @@ const teks = require('./teks');
 const uang = (v) => Math.round(Number(v));
 
 /** Toko offline yang bisa dipakai kasir, beserta akun kas lacinya. */
-function tokoOffline(db, lingkup = 0) {
+async function tokoOffline(db, lingkup = 0) {
   const n = parseInt(lingkup, 10) || 0;
-  return db.prepare(`SELECT t.id, t.nama, t.akun_kas_id, t.perusahaan_id, (SELECT a.nama FROM kas_akun a WHERE a.id = t.akun_kas_id) AS akun_kas
-    FROM toko t WHERE t.marketplace = 'offline' AND t.aktif = 1 ORDER BY t.nama`).all().filter((t) => n === 0 || t.perusahaan_id === n);
+  return (await db.prepare(`SELECT t.id, t.nama, t.akun_kas_id, t.perusahaan_id, (SELECT a.nama FROM kas_akun a WHERE a.id = t.akun_kas_id) AS akun_kas
+    FROM toko t WHERE t.marketplace = 'offline' AND t.aktif = 1 ORDER BY t.nama`).all()).filter((t) => n === 0 || t.perusahaan_id === n);
 }
 
 /** Akun tujuan pembayaran transfer / QRIS (tanpa saldo: kasir tidak perlu tahu isi rekening). */
-function akunTransfer(db) {
-  return kas.daftarAkun(db).filter((a) => a.aktif && a.jenis !== 'kas').map((a) => ({ id: a.id, nama: a.nama, jenis: a.nama_jenis }));
+async function akunTransfer(db) {
+  return (await kas.daftarAkun(db)).filter((a) => a.aktif && a.jenis !== 'kas').map((a) => ({ id: a.id, nama: a.nama, jenis: a.nama_jenis }));
 }
 
 /** Barang yang bisa dijual di kasir: aktif dan sudah punya harga jual. Tanpa HPP. */
-function daftarProduk(db, idPerusahaan = 0) {
-  return stok.daftarStok(db, { perusahaan: idPerusahaan }).baris.filter((b) => b.aktif && b.harga_jual > 0).map((b) => ({
+async function daftarProduk(db, idPerusahaan = 0) {
+  return (await stok.daftarStok(db, { perusahaan: idPerusahaan })).baris.filter((b) => b.aktif && b.harga_jual > 0).map((b) => ({
     id: b.id, kode: b.kode, nama: b.nama || b.kode, barcode: b.barcode || '', satuan: b.satuan || 'pcs', kategori: b.kategori || '',
     harga: b.harga_jual, stok: b.stok, dibutuhkan: b.dibutuhkan || 0, bundle: b.jenis === 'bundle', foto: b.foto || '',
   }));
 }
 
-function ambilJaga(db, id) {
-  const j = db.prepare('SELECT j.*, (SELECT t.nama FROM toko t WHERE t.id = j.toko_id) AS toko FROM pos_jaga j WHERE j.id = ?').get(parseInt(id, 10) || 0);
+async function ambilJaga(db, id) {
+  const j = await db.prepare('SELECT j.*, (SELECT t.nama FROM toko t WHERE t.id = j.toko_id) AS toko FROM pos_jaga j WHERE j.id = ?').get(parseInt(id, 10) || 0);
   if (!j) throw new Error('Giliran jaga tidak ditemukan.');
   return j;
 }
 
 /** Angka satu giliran jaga: jumlah dan nilai penjualan, tunai dan transfer, serta uang laci seharusnya. */
-function ringkasanJaga(db, jagaId) {
-  const r = db.prepare(`SELECT COUNT(*) AS transaksi, COALESCE(SUM(total), 0) AS total, COALESCE(SUM(total_qty), 0) AS qty,
+async function ringkasanJaga(db, jagaId) {
+  const r = await db.prepare(`SELECT COUNT(*) AS transaksi, COALESCE(SUM(total), 0) AS total, COALESCE(SUM(total_qty), 0) AS qty,
       COALESCE(SUM(CASE WHEN cara_bayar = 'tunai' THEN total ELSE 0 END), 0) AS tunai,
       COALESCE(SUM(CASE WHEN cara_bayar = 'transfer' THEN total ELSE 0 END), 0) AS transfer
     FROM pos_jual WHERE jaga_id = ? AND batal_pada IS NULL`).get(jagaId);
-  const batal = db.prepare('SELECT COUNT(*) AS n FROM pos_jual WHERE jaga_id = ? AND batal_pada IS NOT NULL').get(jagaId).n;
-  const j = db.prepare('SELECT uang_awal FROM pos_jaga WHERE id = ?').get(jagaId);
+  const batal = (await db.prepare('SELECT COUNT(*) AS n FROM pos_jual WHERE jaga_id = ? AND batal_pada IS NOT NULL').get(jagaId)).n;
+  const j = await db.prepare('SELECT uang_awal FROM pos_jaga WHERE id = ?').get(jagaId);
   return { ...r, batal, uang_awal: j ? j.uang_awal : 0, uang_seharusnya: (j ? j.uang_awal : 0) + r.tunai };
 }
 
 /** Giliran jaga yang masih buka milik satu akun (atau null). */
-function jagaAktif(db, kasirId) {
-  const j = db.prepare('SELECT id FROM pos_jaga WHERE kasir_id = ? AND tutup_pada IS NULL ORDER BY id DESC LIMIT 1').get(kasirId);
+async function jagaAktif(db, kasirId) {
+  const j = await db.prepare('SELECT id FROM pos_jaga WHERE kasir_id = ? AND tutup_pada IS NULL ORDER BY id DESC LIMIT 1').get(kasirId);
   if (!j) return null;
-  return { ...ambilJaga(db, j.id), ringkas: ringkasanJaga(db, j.id) };
+  return { ...await ambilJaga(db, j.id), ringkas: await ringkasanJaga(db, j.id) };
 }
 
-function mulaiJaga(db, { toko_id, uang_awal }, pengguna) {
-  if (jagaAktif(db, pengguna.id)) throw new Error('Akun ini masih punya giliran jaga yang belum ditutup.');
-  const t = tokoOffline(db, pengguna.lingkup || 0).find((x) => x.id === (parseInt(toko_id, 10) || 0));
+async function mulaiJaga(db, { toko_id, uang_awal }, pengguna) {
+  if (await jagaAktif(db, pengguna.id)) throw new Error('Akun ini masih punya giliran jaga yang belum ditutup.');
+  const t = (await tokoOffline(db, pengguna.lingkup || 0)).find((x) => x.id === (parseInt(toko_id, 10) || 0));
   if (!t) throw new Error('Pilih toko offline tempat berjaga. Toko offline didaftarkan di Admin > Toko Marketplace.');
   if (!t.akun_kas_id) throw new Error(`Toko "${t.nama}" belum punya akun kas laci. Atur dulu di Admin > Toko Marketplace (tombol akun kas), supaya uang tunai penjualan tercatat.`);
   const awal = uang(uang_awal === '' || uang_awal === undefined || uang_awal === null ? NaN : uang_awal);
   if (!Number.isFinite(awal) || awal < 0 || awal > 1e10) throw new Error('Isi uang di laci sekarang. Kalau kosong, isi 0.');
-  return Number(db.prepare('INSERT INTO pos_jaga (toko_id, kasir_id, kasir, buka_pada, uang_awal) VALUES (?, ?, ?, ?, ?)')
-    .run(t.id, pengguna.id, pengguna.nama, sekarang(), awal).lastInsertRowid);
+  return Number((await db.prepare('INSERT INTO pos_jaga (toko_id, kasir_id, kasir, buka_pada, uang_awal) VALUES (?, ?, ?, ?, ?)')
+    .run(t.id, pengguna.id, pengguna.nama, sekarang(), awal)).lastInsertRowid);
 }
 
-function selesaiJaga(db, jagaId, { uang_hitung, catatan = '' }, pengguna) {
-  const j = ambilJaga(db, jagaId);
+async function selesaiJaga(db, jagaId, { uang_hitung, catatan = '' }, pengguna) {
+  const j = await ambilJaga(db, jagaId);
   if (j.tutup_pada) throw new Error('Giliran jaga ini sudah ditutup.');
   if (j.kasir_id !== pengguna.id && pengguna.peran !== 'admin') throw new Error('Giliran jaga ini milik kasir lain.');
   const hitung = uang(uang_hitung === '' || uang_hitung === undefined || uang_hitung === null ? NaN : uang_hitung);
   if (!Number.isFinite(hitung) || hitung < 0 || hitung > 1e10) throw new Error('Hitung semua uang di laci, lalu isi jumlahnya.');
-  const r = ringkasanJaga(db, j.id);
-  db.prepare('UPDATE pos_jaga SET tutup_pada = ?, uang_hitung = ?, uang_seharusnya = ?, selisih = ?, catatan = ? WHERE id = ?')
+  const r = await ringkasanJaga(db, j.id);
+  await db.prepare('UPDATE pos_jaga SET tutup_pada = ?, uang_hitung = ?, uang_seharusnya = ?, selisih = ?, catatan = ? WHERE id = ?')
     .run(sekarang(), hitung, r.uang_seharusnya, hitung - r.uang_seharusnya, teks(catatan, 200), j.id);
-  return { ...ambilJaga(db, j.id), ringkas: r };
+  return { ...await ambilJaga(db, j.id), ringkas: r };
 }
 
-function detailJual(db, id, { denganHpp = false } = {}) {
-  const j = db.prepare(`SELECT j.*, (SELECT t.nama FROM toko t WHERE t.id = j.toko_id) AS toko, (SELECT t.perusahaan_id FROM toko t WHERE t.id = j.toko_id) AS perusahaan_id,
+async function detailJual(db, id, { denganHpp = false } = {}) {
+  const j = await db.prepare(`SELECT j.*, (SELECT t.nama FROM toko t WHERE t.id = j.toko_id) AS toko, (SELECT t.perusahaan_id FROM toko t WHERE t.id = j.toko_id) AS perusahaan_id,
       (SELECT a.nama FROM kas_akun a WHERE a.id = j.akun_id) AS akun FROM pos_jual j WHERE j.id = ?`).get(parseInt(id, 10) || 0);
   if (!j) throw new Error('Penjualan tidak ditemukan.');
   j.nama_cara = CARA[j.cara_bayar] || j.cara_bayar;
-  j.items = db.prepare(`SELECT kode, nama, satuan, jumlah, harga, harga_master${denganHpp ? ', hpp' : ''} FROM pos_jual_item WHERE jual_id = ? ORDER BY id`).all(j.id);
+  j.items = await db.prepare(`SELECT kode, nama, satuan, jumlah, harga, harga_master${denganHpp ? ', hpp' : ''} FROM pos_jual_item WHERE jual_id = ? ORDER BY id`).all(j.id);
   if (!denganHpp) delete j.hpp;
   return j;
 }
@@ -102,11 +102,11 @@ function detailJual(db, id, { denganHpp = false } = {}) {
  * Mengembalikan fakturnya, ditambah `peringatan` = kode barang yang stoknya menjadi minus (tetap boleh dijual,
  * karena barangnya nyata ada di depan pembeli; stoknya perlu dihitung ulang).
  */
-function jual(db, jagaId, isian, pengguna) {
-  const jaga = ambilJaga(db, jagaId);
+async function jual(db, jagaId, isian, pengguna) {
+  const jaga = await ambilJaga(db, jagaId);
   if (jaga.tutup_pada) throw new Error('Giliran jaga sudah ditutup. Mulai jaga lagi untuk menjual.');
   if (jaga.kasir_id !== pengguna.id) throw new Error('Giliran jaga ini milik kasir lain.');
-  const toko = db.prepare('SELECT id, nama, akun_kas_id, perusahaan_id FROM toko WHERE id = ?').get(jaga.toko_id);
+  const toko = await db.prepare('SELECT id, nama, akun_kas_id, perusahaan_id FROM toko WHERE id = ?').get(jaga.toko_id);
   if (!Array.isArray(isian.items) || !isian.items.length) throw new Error('Daftar belanja masih kosong.');
   if (isian.items.length > 200) throw new Error('Maksimal 200 baris barang dalam satu penjualan.');
   if (!CARA[isian.cara_bayar]) throw new Error('Pilih cara bayar: tunai atau transfer.');
@@ -127,7 +127,7 @@ function jual(db, jagaId, isian, pengguna) {
   }
   const baris = [];
   for (const [idBarang, p] of pesan) {
-    const b = db.prepare('SELECT id, kode, nama, satuan, harga_jual, aktif, perusahaan_id FROM barang WHERE id = ?').get(idBarang);
+    const b = await db.prepare('SELECT id, kode, nama, satuan, harga_jual, aktif, perusahaan_id FROM barang WHERE id = ?').get(idBarang);
     if (b && toko.perusahaan_id && b.perusahaan_id !== toko.perusahaan_id) throw new Error('Ada barang milik perusahaan lain di daftar belanja. Muat ulang layar kasir.');
     if (!b || !b.aktif) throw new Error('Ada barang yang sudah tidak dijual. Muat ulang layar kasir.');
     if (!(b.harga_jual > 0)) throw new Error(`Harga jual "${b.kode}" belum diisi di Stok Barang.`);
@@ -144,66 +144,66 @@ function jual(db, jagaId, isian, pengguna) {
     akunId = toko.akun_kas_id;
     if (!akunId) throw new Error('Toko ini belum punya akun kas laci. Hubungi admin.');
   } else {
-    const a = akunTransfer(db).find((x) => x.id === (parseInt(isian.akun_id, 10) || 0));
+    const a = (await akunTransfer(db)).find((x) => x.id === (parseInt(isian.akun_id, 10) || 0));
     if (!a) throw new Error('Pilih rekening tujuan transfer / QRIS.');
     akunId = a.id;
   }
 
-  const plg = pelanggan.untukJual(db, isian.pelanggan_id);
-  return transaksi(db, () => {
+  const plg = await pelanggan.untukJual(db, isian.pelanggan_id);
+  return transaksi(db, async () => {
     const tanggal = hariIni();
-    const nomor = nomorBerikut(db, 'kasir', tanggal, { dalamTransaksi: true });
-    const idJual = Number(db.prepare(`INSERT INTO pos_jual (nomor, jaga_id, toko_id, waktu, kasir, pelanggan, pelanggan_id, catatan, total, total_qty, hpp, cara_bayar, akun_id, dibayar, kembali)
+    const nomor = await nomorBerikut(db, 'kasir', tanggal, { dalamTransaksi: true });
+    const idJual = Number((await db.prepare(`INSERT INTO pos_jual (nomor, jaga_id, toko_id, waktu, kasir, pelanggan, pelanggan_id, catatan, total, total_qty, hpp, cara_bayar, akun_id, dibayar, kembali)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`).run(nomor, jaga.id, toko.id, sekarang(), pengguna.nama, plg ? plg.nama : teks(isian.pelanggan, 80), plg ? plg.id : null, teks(isian.catatan, 200),
-      total, totalQty, isian.cara_bayar, akunId, dibayar, dibayar - total).lastInsertRowid);
+      total, totalQty, isian.cara_bayar, akunId, dibayar, dibayar - total)).lastInsertRowid);
 
     const tambahItem = db.prepare('INSERT INTO pos_jual_item (jual_id, barang_id, kode, nama, satuan, jumlah, harga, harga_master, hpp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
     const keluar = new Map(); // barang fisik + dus yang keluar dari stok
     let hppTotal = 0;
     for (const b of baris) {
-      const fisik = new Map([...stok.uraiBarang(db, b.id)].map(([idFisik, n]) => [idFisik, n * b.jumlah]));
-      const dus = stok.kemasanUntuk(db, fisik);
+      const fisik = new Map([...await stok.uraiBarang(db, b.id)].map(([idFisik, n]) => [idFisik, n * b.jumlah]));
+      const dus = await stok.kemasanUntuk(db, fisik);
       let hpp = 0;
       for (const [idBarang, n] of [...fisik, ...dus]) {
-        hpp += (stok.ambilBarang(db, idBarang).modal || 0) * n;
+        hpp += ((await stok.ambilBarang(db, idBarang)).modal || 0) * n;
         keluar.set(idBarang, (keluar.get(idBarang) || 0) + n);
       }
-      tambahItem.run(idJual, b.id, b.kode, b.nama || b.kode, b.satuan || 'pcs', b.jumlah, b.harga, b.harga_jual, Math.round(hpp));
+      await tambahItem.run(idJual, b.id, b.kode, b.nama || b.kode, b.satuan || 'pcs', b.jumlah, b.harga, b.harga_jual, Math.round(hpp));
       hppTotal += hpp;
     }
     const catatKeluar = db.prepare('INSERT INTO pos_keluar (jual_id, barang_id, jumlah) VALUES (?, ?, ?)');
     const peringatan = [];
     for (const [idBarang, n] of keluar) {
-      stok.catatMutasi(db, idBarang, -n, 'pos', `${nomor} · ${toko.nama}`, pengguna.nama);
-      catatKeluar.run(idJual, idBarang, n);
-      const sisa = stok.ambilBarang(db, idBarang);
+      await stok.catatMutasi(db, idBarang, -n, 'pos', `${nomor} · ${toko.nama}`, pengguna.nama);
+      await catatKeluar.run(idJual, idBarang, n);
+      const sisa = await stok.ambilBarang(db, idBarang);
       if (sisa.stok < 0) peringatan.push(sisa.kode);
     }
-    db.prepare('UPDATE pos_jual SET hpp = ? WHERE id = ?').run(Math.round(hppTotal), idJual);
-    kas.catat(db, { tanggal, akun_id: akunId, arah: 'masuk', jumlah: total, kategori: 'penjualan', keterangan: `Kasir ${nomor} · ${toko.nama}` }, pengguna.nama, { sumber: 'pos', ref_id: idJual, untuk: toko.perusahaan_id || undefined });
-    return { ...detailJual(db, idJual), peringatan };
+    await db.prepare('UPDATE pos_jual SET hpp = ? WHERE id = ?').run(Math.round(hppTotal), idJual);
+    await kas.catat(db, { tanggal, akun_id: akunId, arah: 'masuk', jumlah: total, kategori: 'penjualan', keterangan: `Kasir ${nomor} · ${toko.nama}` }, pengguna.nama, { sumber: 'pos', ref_id: idJual, untuk: toko.perusahaan_id || undefined });
+    return { ...await detailJual(db, idJual), peringatan };
   });
 }
 
 /** Batalkan satu penjualan (faktur tetap ada, bertanda batal): stok dan uangnya dikembalikan. */
-function batalJual(db, id, { alasan = '' }, oleh = '') {
-  const j = detailJual(db, id);
+async function batalJual(db, id, { alasan = '' }, oleh = '') {
+  const j = await detailJual(db, id);
   if (j.batal_pada) throw new Error('Penjualan ini sudah dibatalkan.');
-  if (ambilJaga(db, j.jaga_id).tutup_pada) throw new Error('Giliran jaganya sudah ditutup, jadi penjualan ini tidak bisa dibatalkan dari kasir. Catat pengembaliannya lewat admin.');
+  if ((await ambilJaga(db, j.jaga_id)).tutup_pada) throw new Error('Giliran jaganya sudah ditutup, jadi penjualan ini tidak bisa dibatalkan dari kasir. Catat pengembaliannya lewat admin.');
   const sebab = teks(alasan, 200);
   if (sebab.length < 3) throw new Error('Tulis alasan pembatalan.');
-  return transaksi(db, () => {
-    for (const k of db.prepare('SELECT barang_id, jumlah FROM pos_keluar WHERE jual_id = ?').all(j.id)) {
-      stok.catatMutasi(db, k.barang_id, k.jumlah, 'batal_pos', `${j.nomor} dibatalkan: ${sebab}`, oleh);
+  return transaksi(db, async () => {
+    for (const k of await db.prepare('SELECT barang_id, jumlah FROM pos_keluar WHERE jual_id = ?').all(j.id)) {
+      await stok.catatMutasi(db, k.barang_id, k.jumlah, 'batal_pos', `${j.nomor} dibatalkan: ${sebab}`, oleh);
     }
-    kas.hapusDariSumber(db, 'pos', j.id);
-    db.prepare('UPDATE pos_jual SET batal_pada = ?, batal_oleh = ?, batal_alasan = ? WHERE id = ?').run(sekarang(), oleh, sebab, j.id);
+    await kas.hapusDariSumber(db, 'pos', j.id);
+    await db.prepare('UPDATE pos_jual SET batal_pada = ?, batal_oleh = ?, batal_alasan = ? WHERE id = ?').run(sekarang(), oleh, sebab, j.id);
     return detailJual(db, j.id);
   });
 }
 
 /** Daftar penjualan, terbaru dulu. */
-function daftarJual(db, { jaga_id, dari = '', sampai = '', toko = '', cari = '', denganHpp = false, batas = 500, lingkup = 0 } = {}) {
+async function daftarJual(db, { jaga_id, dari = '', sampai = '', toko = '', cari = '', denganHpp = false, batas = 500, lingkup = 0 } = {}) {
   const syarat = []; const nilai = [];
   if (syaratLingkup(lingkup)) syarat.push(syaratLingkup(lingkup, 'j.'));
   if (parseInt(jaga_id, 10)) { syarat.push('j.jaga_id = ?'); nilai.push(parseInt(jaga_id, 10)); }
@@ -214,33 +214,36 @@ function daftarJual(db, { jaga_id, dari = '', sampai = '', toko = '', cari = '',
     syarat.push('(j.nomor LIKE ? OR j.pelanggan LIKE ? OR j.kasir LIKE ? OR EXISTS (SELECT 1 FROM pos_jual_item i WHERE i.jual_id = j.id AND (i.kode LIKE ? OR i.nama LIKE ?)))');
     nilai.push(`%${kata}%`, `%${kata}%`, `%${kata}%`, `%${kata}%`, `%${kata}%`);
   }
-  return db.prepare(`SELECT j.id, j.nomor, j.waktu, j.kasir, j.pelanggan, j.catatan, j.total, j.total_qty, j.cara_bayar, j.dibayar, j.kembali, j.batal_pada, j.batal_oleh, j.batal_alasan,
+  return (await db.prepare(`SELECT j.id, j.nomor, j.waktu, j.kasir, j.pelanggan, j.catatan, j.total, j.total_qty, j.cara_bayar, j.dibayar, j.kembali, j.batal_pada, j.batal_oleh, j.batal_alasan,
       ${denganHpp ? 'j.hpp,' : ''} (SELECT t.nama FROM toko t WHERE t.id = j.toko_id) AS toko, (SELECT a.nama FROM kas_akun a WHERE a.id = j.akun_id) AS akun,
       (SELECT group_concat(i.kode || ' x' || i.jumlah, ', ') FROM pos_jual_item i WHERE i.jual_id = j.id) AS barang,
       (SELECT COUNT(*) FROM pos_jual_item i WHERE i.jual_id = j.id AND i.harga_master IS NOT NULL AND i.harga <> i.harga_master) AS harga_diubah,
       (SELECT COALESCE(SUM((i.harga - i.harga_master) * i.jumlah), 0) FROM pos_jual_item i WHERE i.jual_id = j.id AND i.harga_master IS NOT NULL) AS selisih_harga
-    FROM pos_jual j ${syarat.length ? `WHERE ${syarat.join(' AND ')}` : ''} ORDER BY j.id DESC LIMIT ?`).all(...nilai, batas)
+    FROM pos_jual j ${syarat.length ? `WHERE ${syarat.join(' AND ')}` : ''} ORDER BY j.id DESC LIMIT ?`).all(...nilai, batas))
     .map((j) => ({ ...j, nama_cara: CARA[j.cara_bayar] || j.cara_bayar }));
 }
 
 /** Daftar giliran jaga (laporan kasir), terbaru dulu, dengan angkanya masing-masing. */
-function daftarJaga(db, { dari = '', sampai = '', lingkup = 0 } = {}) {
+async function daftarJaga(db, { dari = '', sampai = '', lingkup = 0 } = {}) {
   const syarat = []; const nilai = [];
   if (syaratLingkup(lingkup)) syarat.push(syaratLingkup(lingkup, 'j.'));
   syaratTanggal('substr(j.buka_pada, 1, 10)', dari, sampai, syarat, nilai);
-  return db.prepare(`SELECT j.*, (SELECT t.nama FROM toko t WHERE t.id = j.toko_id) AS toko FROM pos_jaga j
-    ${syarat.length ? `WHERE ${syarat.join(' AND ')}` : ''} ORDER BY j.id DESC LIMIT 300`).all(...nilai).map((j) => ({ ...j, ringkas: ringkasanJaga(db, j.id) }));
+  const daftar = (await db.prepare(`SELECT j.*, (SELECT t.nama FROM toko t WHERE t.id = j.toko_id) AS toko FROM pos_jaga j
+    ${syarat.length ? `WHERE ${syarat.join(' AND ')}` : ''} ORDER BY j.id DESC LIMIT 300`).all(...nilai));
+  const hasil = [];
+  for (const j of daftar) hasil.push({ ...j, ringkas: await ringkasanJaga(db, j.id) });
+  return hasil;
 }
 
 /** Penjualan kasir satu bulan ("YYYY-MM") per toko, untuk Laba Penjualan. Yang dibatalkan tidak ikut. */
-function penjualanBulan(db, bulan, tokoId = 0, lingkup = 0) {
+async function penjualanBulan(db, bulan, tokoId = 0, lingkup = 0) {
   return db.prepare(`SELECT j.toko_id, (SELECT t.nama FROM toko t WHERE t.id = j.toko_id) AS toko, COUNT(*) AS transaksi,
       COALESCE(SUM(j.total), 0) AS nilai, COALESCE(SUM(j.hpp), 0) AS hpp
     FROM pos_jual j WHERE j.batal_pada IS NULL AND j.waktu LIKE ? ${tokoId ? 'AND j.toko_id = ?' : ''}${syaratLingkup(lingkup) ? ` AND ${syaratLingkup(lingkup, 'j.')}` : ''} GROUP BY j.toko_id`).all(`${bulan}%`, ...(tokoId ? [tokoId] : []));
 }
 
 /** Nilai HPP penjualan kasir per hari dan toko, untuk jurnal Buku Besar. */
-function hppHarian(db) {
+async function hppHarian(db) {
   return db.prepare(`SELECT substr(j.waktu, 1, 10) AS tanggal, (SELECT t.nama FROM toko t WHERE t.id = j.toko_id) AS toko,
       (SELECT t.perusahaan_id FROM toko t WHERE t.id = j.toko_id) AS perusahaan_id, COUNT(*) AS n, COALESCE(SUM(j.hpp), 0) AS hpp
     FROM pos_jual j WHERE j.batal_pada IS NULL GROUP BY tanggal, j.toko_id`).all();

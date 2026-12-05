@@ -136,8 +136,8 @@ const AKSI = [
 // Isian yang tidak boleh ikut tercatat.
 const RAHASIA = ['sandi', 'pengelola', 'lama', 'baru', 'token', 'applyId', 'usernameDesty', 'mobile', 'hpAkun'];
 
-function catat(db, oleh, aksi, rincian = '') {
-  db.prepare('INSERT INTO riwayat (pada, oleh, aksi, rincian) VALUES (?, ?, ?, ?)')
+async function catat(db, oleh, aksi, rincian = '') {
+  await db.prepare('INSERT INTO riwayat (pada, oleh, aksi, rincian) VALUES (?, ?, ?, ?)')
     .run(sekarang(), String(oleh || ''), String(aksi).slice(0, 120), String(rincian || '').slice(0, 400));
 }
 
@@ -162,34 +162,35 @@ function pasangPencatat(r, db) {
     if (!cocok) return next();
     res.on('finish', () => {
       if (res.statusCode >= 400) return;
-      try {
+      // Ditulis setelah jawaban terkirim; galatnya ditangkap di sini supaya tidak pernah menjadi penolakan tak tertangani.
+      (async () => {
         const oleh = req.pengguna && req.pengguna.nama;
         const rincian = ringkasIsian(req);
-        catat(db, oleh, cocok[1], rincian);
+        await catat(db, oleh, cocok[1], rincian);
         if (cocok[2]) {
           // Untuk perubahan stok, nomor barang diganti kodenya supaya laporannya bisa dibaca.
           const idBarang = cocok[2] === 'stok' && (req.path.match(/^\/stok\/barang\/(\d+)/) || [])[1];
-          const barang = idBarang ? db.prepare('SELECT kode FROM barang WHERE id = ?').get(Number(idBarang)) : null;
+          const barang = idBarang ? await db.prepare('SELECT kode FROM barang WHERE id = ?').get(Number(idBarang)) : null;
           const isi = (barang ? rincian.replace(`#${idBarang}`, barang.kode) : rincian).slice(0, 180);
-          lapor(db, cocok[2], `${sekarang().slice(11, 16)} ${cocok[1]}${isi ? ` · ${isi}` : ''} · ${oleh || '-'}`);
+          await lapor(db, cocok[2], `${sekarang().slice(11, 16)} ${cocok[1]}${isi ? ` · ${isi}` : ''} · ${oleh || '-'}`);
         }
-      } catch (e) { console.error('Riwayat gagal dicatat:', e.message); }
+      })().catch((e) => console.error('Riwayat gagal dicatat:', e.message));
     });
     next();
   });
 }
 
-function daftarRiwayat(db, { cari = '', halaman = 1, perHalaman = 100, lihatNama = false } = {}) {
+async function daftarRiwayat(db, { cari = '', halaman = 1, perHalaman = 100, lihatNama = false } = {}) {
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
   const di = kata ? 'WHERE oleh LIKE ? OR aksi LIKE ? OR rincian LIKE ?' : '';
   const nilai = kata ? [`%${kata}%`, `%${kata}%`, `%${kata}%`] : [];
-  const total = db.prepare(`SELECT COUNT(*) AS n FROM riwayat ${di}`).get(...nilai).n;
+  const total = (await db.prepare(`SELECT COUNT(*) AS n FROM riwayat ${di}`).get(...nilai)).n;
   const hal = Math.max(1, parseInt(halaman, 10) || 1);
-  const baris = db.prepare(`SELECT pada, oleh, aksi, rincian FROM riwayat ${di} ORDER BY id DESC LIMIT ? OFFSET ?`)
+  const baris = await db.prepare(`SELECT pada, oleh, aksi, rincian FROM riwayat ${di} ORDER BY id DESC LIMIT ? OFFSET ?`)
     .all(...nilai, perHalaman, (hal - 1) * perHalaman);
   // Bagi akun selain pengembang, nama akun pengembang ditulis "Pengembang" (catatannya sendiri tidak disembunyikan).
   if (!lihatNama) {
-    const nama = new Set(db.prepare('SELECT nama FROM pengguna WHERE pengembang = 1').all().map((p) => p.nama));
+    const nama = new Set((await db.prepare('SELECT nama FROM pengguna WHERE pengembang = 1').all()).map((p) => p.nama));
     for (const b of baris) if (nama.has(b.oleh)) b.oleh = 'Pengembang';
   }
   return { total, halaman: hal, perHalaman, baris };

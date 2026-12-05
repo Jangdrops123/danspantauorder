@@ -43,10 +43,10 @@ async function simpanVideo(db, folder, { orderId, jenis, tipe, aliran, durasi = 
   if (!JENIS.includes(jenis)) throw new Error('Jenis video tidak dikenal.');
   const ekstensi = EKSTENSI[String(tipe || '').split(';')[0].trim().toLowerCase()];
   if (!ekstensi) throw new Error('Format video harus mp4 atau webm.');
-  const order = db.prepare('SELECT id, resi, no_pesanan FROM orders WHERE id = ?').get(orderId);
+  const order = await db.prepare('SELECT id, resi, no_pesanan FROM orders WHERE id = ?').get(orderId);
   if (!order) throw new Error('Pesanan tidak ditemukan.');
 
-  const sudah = db.prepare('SELECT COUNT(*) AS n FROM video WHERE order_id = ? AND jenis = ?').get(order.id, jenis).n;
+  const sudah = (await db.prepare('SELECT COUNT(*) AS n FROM video WHERE order_id = ? AND jenis = ?').get(order.id, jenis)).n;
   if (sudah >= VIDEO_PER_PESANAN) throw new Error(`Pesanan ini sudah punya ${sudah} video. Minta admin menghapus yang tidak dipakai kalau perlu merekam lagi.`);
 
   const tujuan = path.join(folder, jenis);
@@ -73,9 +73,9 @@ async function simpanVideo(db, folder, { orderId, jenis, tipe, aliran, durasi = 
     if (ukuran < 1000) throw new Error('Rekaman kosong.');
     const nama = namaBelumDipakai(tujuan, namaAman(order.resi || order.no_pesanan), ekstensi);
     fs.renameSync(sementara, path.join(tujuan, nama));
-    const r = db.prepare('INSERT INTO video (order_id, jenis, nama_file, ukuran, durasi, oleh, pada) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    const r = await db.prepare('INSERT INTO video (order_id, jenis, nama_file, ukuran, durasi, oleh, pada) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(order.id, jenis, nama, ukuran, Math.max(0, Math.round(Number(durasi) || 0)), oleh, sekarang());
-    return db.prepare('SELECT * FROM video WHERE id = ?').get(Number(r.lastInsertRowid));
+    return await db.prepare('SELECT * FROM video WHERE id = ?').get(Number(r.lastInsertRowid));
   } catch (e) {
     fs.rmSync(sementara, { force: true });
     // Pesan yang kita buat sendiri diteruskan apa adanya; kesalahan sistem dibungkus.
@@ -84,20 +84,20 @@ async function simpanVideo(db, folder, { orderId, jenis, tipe, aliran, durasi = 
   }
 }
 
-function videoOrder(db, orderId) {
+async function videoOrder(db, orderId) {
   return db.prepare('SELECT id, jenis, nama_file, ukuran, durasi, oleh, pada FROM video WHERE order_id = ? ORDER BY id').all(orderId);
 }
 
 /** Lokasi file di disk untuk satu video, atau null kalau catatan / filenya tidak ada. */
-function lokasiVideo(db, folder, id) {
-  const v = db.prepare('SELECT * FROM video WHERE id = ?').get(id);
+async function lokasiVideo(db, folder, id) {
+  const v = await db.prepare('SELECT * FROM video WHERE id = ?').get(id);
   if (!v) return null;
   const lokasi = path.join(folder, v.jenis, namaAman(v.nama_file));
   return fs.existsSync(lokasi) ? { ...v, lokasi } : null;
 }
 
 /** Daftar semua video (terbaru dulu) untuk menu Video Bukti; bisa dicari lewat resi / nomor pesanan. */
-function daftarVideo(db, { cari = '', jenis = '', halaman = 1, perHalaman = 50, lingkup = 0 } = {}) {
+async function daftarVideo(db, { cari = '', jenis = '', halaman = 1, perHalaman = 50, lingkup = 0 } = {}) {
   const syarat = [];
   const S = require('./layanan-perusahaan').syaratLingkup(lingkup, 'o.');
   if (S) syarat.push(S);
@@ -109,9 +109,9 @@ function daftarVideo(db, { cari = '', jenis = '', halaman = 1, perHalaman = 50, 
     nilai.push(`%${kata}%`, `%${kata}%`, `%${kata}%`);
   }
   const di = syarat.length ? `WHERE ${syarat.join(' AND ')}` : '';
-  const total = db.prepare(`SELECT COUNT(*) AS n FROM video v JOIN orders o ON o.id = v.order_id ${di}`).get(...nilai).n;
+  const total = (await db.prepare(`SELECT COUNT(*) AS n FROM video v JOIN orders o ON o.id = v.order_id ${di}`).get(...nilai)).n;
   const hal = Math.max(1, parseInt(halaman, 10) || 1);
-  const baris = db.prepare(`SELECT v.id, v.order_id, v.jenis, v.nama_file, v.ukuran, v.durasi, v.oleh, v.pada,
+  const baris = await db.prepare(`SELECT v.id, v.order_id, v.jenis, v.nama_file, v.ukuran, v.durasi, v.oleh, v.pada,
       o.no_pesanan, o.resi, o.marketplace, (SELECT t.nama FROM toko t WHERE t.id = o.toko_id) AS toko
     FROM video v JOIN orders o ON o.id = v.order_id ${di} ORDER BY v.id DESC LIMIT ? OFFSET ?`)
     .all(...nilai, perHalaman, (hal - 1) * perHalaman);
@@ -122,21 +122,21 @@ function daftarVideo(db, { cari = '', jenis = '', halaman = 1, perHalaman = 50, 
  * Hapus video yang lebih tua dari `hari` hari (file dan catatannya). `hari` = 0 berarti
  * tidak ada yang dihapus. Mengembalikan jumlah video yang dihapus.
  */
-function hapusVideoLama(db, folder, hari) {
+async function hapusVideoLama(db, folder, hari) {
   const n = parseInt(hari, 10) || 0;
   if (n <= 0) return 0;
   const { hariLalu } = require('./waktu');
-  const lama = db.prepare('SELECT id, jenis, nama_file FROM video WHERE pada < ?').all(hariLalu(n));
+  const lama = await db.prepare('SELECT id, jenis, nama_file FROM video WHERE pada < ?').all(hariLalu(n));
   const hapus = db.prepare('DELETE FROM video WHERE id = ?');
   for (const v of lama) {
     if (JENIS.includes(v.jenis)) fs.rmSync(path.join(folder, v.jenis, namaAman(v.nama_file)), { force: true });
-    hapus.run(v.id);
+    await hapus.run(v.id);
   }
   return lama.length;
 }
 
-function ringkasanVideo(db) {
-  const r = db.prepare('SELECT COUNT(*) AS jumlah, COALESCE(SUM(ukuran), 0) AS ukuran FROM video').get();
+async function ringkasanVideo(db) {
+  const r = await db.prepare('SELECT COUNT(*) AS jumlah, COALESCE(SUM(ukuran), 0) AS ukuran FROM video').get();
   return { jumlah: r.jumlah, ukuran: r.ukuran };
 }
 

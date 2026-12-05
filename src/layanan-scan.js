@@ -25,18 +25,18 @@ function bersihkan(kode) {
 }
 
 /** Cari order lewat nomor resi; kalau tidak ada, coba lewat nomor pesanan. */
-function cariOrder(db, kode, lingkup = 0) {
+async function cariOrder(db, kode, lingkup = 0) {
   const pilih = `SELECT o.*, ${NAMA_TOKO} FROM orders o`;
   const S = sqlLingkup(lingkup); // paket perusahaan lain dianggap tidak ditemukan
-  const o = db.prepare(`${pilih} WHERE o.resi = ? AND o.resi <> ''${S} ORDER BY o.id DESC LIMIT 1`).get(kode)
-    || db.prepare(`${pilih} WHERE o.no_pesanan = ?${S} ORDER BY o.id DESC LIMIT 1`).get(kode);
+  const o = await db.prepare(`${pilih} WHERE o.resi = ? AND o.resi <> ''${S} ORDER BY o.id DESC LIMIT 1`).get(kode)
+    || await db.prepare(`${pilih} WHERE o.no_pesanan = ?${S} ORDER BY o.id DESC LIMIT 1`).get(kode);
   if (!o) return null;
-  o.items = db.prepare('SELECT nama_produk, variasi, sku, jumlah, harga FROM order_items WHERE order_id = ? ORDER BY id').all(o.id);
+  o.items = await db.prepare('SELECT nama_produk, variasi, sku, jumlah, harga FROM order_items WHERE order_id = ? ORDER BY id').all(o.id);
   return o;
 }
 
-function catatLog(db, jenis, kode, hasil, orderId, oleh) {
-  db.prepare('INSERT INTO log_scan (jenis, kode, hasil, order_id, oleh, pada) VALUES (?, ?, ?, ?, ?, ?)')
+async function catatLog(db, jenis, kode, hasil, orderId, oleh) {
+  await db.prepare('INSERT INTO log_scan (jenis, kode, hasil, order_id, oleh, pada) VALUES (?, ?, ?, ?, ?, ?)')
     .run(jenis, kode, hasil, orderId || null, oleh || '', sekarang());
 }
 
@@ -68,87 +68,87 @@ function periksa(order, tahap) {
  * hasil: ok | sudah | batal | retur | selesai | belum_bayar | sudah_dikirim | lompat |
  *        belum_diproses | tidak_ditemukan | kosong
  */
-function scanTahap(db, kodeMentah, tahap, oleh = '', lingkup = 0) {
+async function scanTahap(db, kodeMentah, tahap, oleh = '', lingkup = 0) {
   const t = Object.hasOwn(TAHAP, tahap) ? TAHAP[tahap] : null;
   if (!t) throw new Error('Tahap scan tidak dikenal.');
   const kode = bersihkan(kodeMentah);
   if (!kode) return { hasil: 'kosong', tahap };
 
-  return transaksi(db, () => {
-    const order = cariOrder(db, kode, lingkup);
+  return transaksi(db, async () => {
+    const order = await cariOrder(db, kode, lingkup);
     if (!order) {
-      catatLog(db, tahap, kode, 'tidak_ditemukan', null, oleh);
+      await catatLog(db, tahap, kode, 'tidak_ditemukan', null, oleh);
       return { hasil: 'tidak_ditemukan', tahap, kode };
     }
     const hasil = periksa(order, tahap);
     // Stok dipotong saat Ambil Barang: SKU yang belum didaftarkan Admin harus diproses dulu di Stok > SKU Menunggu.
     if (hasil === 'ok' && tahap === 'ambil') {
-      const sku = skuBelumTerdaftar(db, order.id);
+      const sku = await skuBelumTerdaftar(db, order.id);
       if (sku.length) {
-        catatLog(db, tahap, kode, 'sku_belum_terdaftar', order.id, oleh);
+        await catatLog(db, tahap, kode, 'sku_belum_terdaftar', order.id, oleh);
         return { hasil: 'sku_belum_terdaftar', tahap, kode, sku, order };
       }
     }
     if (hasil === 'ok') {
       const kini = sekarang();
-      db.prepare(`UPDATE orders SET ${t.kolom}_pada = ?, ${t.kolom}_oleh = ? WHERE id = ?`).run(kini, oleh, order.id);
+      await db.prepare(`UPDATE orders SET ${t.kolom}_pada = ?, ${t.kolom}_oleh = ? WHERE id = ?`).run(kini, oleh, order.id);
       order[`${t.kolom}_pada`] = kini;
       order[`${t.kolom}_oleh`] = oleh;
       // Paket sisa berarti tidak jadi dibawa kurir.
       if (tahap === 'batal' && order.dikirim_pada) {
-        db.prepare('UPDATE orders SET dikirim_pada = NULL, dikirim_oleh = NULL WHERE id = ?').run(order.id);
+        await db.prepare('UPDATE orders SET dikirim_pada = NULL, dikirim_oleh = NULL WHERE id = ?').run(order.id);
         order.dikirim_pada = null;
       }
-      order.status = segarkanStatus(db, order.id);
+      order.status = await segarkanStatus(db, order.id);
     }
-    catatLog(db, tahap, kode, hasil, order.id, oleh);
+    await catatLog(db, tahap, kode, hasil, order.id, oleh);
     return { hasil, tahap, kode, order };
   });
 }
 
 /** Batalkan scan yang keliru pada satu tahap. */
-function batalScan(db, id, tahap, oleh = '') {
+async function batalScan(db, id, tahap, oleh = '') {
   const t = Object.hasOwn(TAHAP, tahap) ? TAHAP[tahap] : null;
   if (!t) throw new Error('Tahap scan tidak dikenal.');
-  return transaksi(db, () => {
-    const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
+  return transaksi(db, async () => {
+    const o = await db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
     if (!o || !o[`${t.kolom}_pada`]) return false;
     // Mundurnya harus dari tahap paling akhir dulu.
     const lanjut = t.sesudah && TAHAP[t.sesudah];
     if (lanjut && o[`${lanjut.kolom}_pada`]) throw new Error(`Paket ini sudah di tahap ${lanjut.nama}. Batalkan dulu scan ${lanjut.nama}-nya.`);
     if (tahap === 'siap' && o.dikirim_pada) throw new Error('Paket ini sudah ditandai diambil kurir.');
-    db.prepare(`UPDATE orders SET ${t.kolom}_pada = NULL, ${t.kolom}_oleh = NULL WHERE id = ?`).run(id);
-    segarkanStatus(db, id);
-    catatLog(db, tahap, `#${id}`, 'dibatalkan', id, oleh);
+    await db.prepare(`UPDATE orders SET ${t.kolom}_pada = NULL, ${t.kolom}_oleh = NULL WHERE id = ?`).run(id);
+    await segarkanStatus(db, id);
+    await catatLog(db, tahap, `#${id}`, 'dibatalkan', id, oleh);
     return true;
   });
 }
 
 /** Isi layar scan: yang sudah di-scan hari ini di tahap itu, dan berapa yang masih menunggu. */
-function ringkasanTahap(db, tahap, lingkup = 0) {
+async function ringkasanTahap(db, tahap, lingkup = 0) {
   const t = Object.hasOwn(TAHAP, tahap) ? TAHAP[tahap] : null;
   if (!t) throw new Error('Tahap scan tidak dikenal.');
   const awal = `${hariIni()} 00:00:00`;
-  const baris = db.prepare(`SELECT o.id, o.marketplace, o.no_pesanan, o.resi, o.status,
+  const baris = await db.prepare(`SELECT o.id, o.marketplace, o.no_pesanan, o.resi, o.status,
       o.${t.kolom}_pada AS pada, o.${t.kolom}_oleh AS oleh, ${NAMA_TOKO}, ${BARANG}
     FROM orders o WHERE o.${t.kolom}_pada >= ?${sqlLingkup(lingkup)} ORDER BY o.${t.kolom}_pada DESC LIMIT 300`).all(awal);
 
   const hitung = {};
-  for (const r of db.prepare(`SELECT status, COUNT(*) AS n FROM orders WHERE status IN ('masuk', 'ambil', 'packing', 'siap_kirim')${sqlLingkup(lingkup)} GROUP BY status`).all()) hitung[r.status] = r.n;
+  for (const r of await db.prepare(`SELECT status, COUNT(*) AS n FROM orders WHERE status IN ('masuk', 'ambil', 'packing', 'siap_kirim')${sqlLingkup(lingkup)} GROUP BY status`).all()) hitung[r.status] = r.n;
   const hasil = {
     tahap,
     baris,
     jumlah: baris.length,
     menunggu: { masuk: hitung.masuk || 0, ambil: hitung.ambil || 0, packing: hitung.packing || 0, siap_kirim: hitung.siap_kirim || 0 },
   };
-  if (tahap === 'batal') hasil.siapPerKurir = siapPerKurir(db, lingkup);
+  if (tahap === 'batal') hasil.siapPerKurir = await siapPerKurir(db, lingkup);
   return hasil;
 }
 
 /** Paket yang sedang menunggu kurir, dikelompokkan per kurir. */
-function siapPerKurir(db, lingkup = 0) {
+async function siapPerKurir(db, lingkup = 0) {
   const kelompok = new Map();
-  for (const o of db.prepare(`SELECT kurir, resi FROM orders WHERE status = 'siap_kirim'${sqlLingkup(lingkup)}`).all()) {
+  for (const o of await db.prepare(`SELECT kurir, resi FROM orders WHERE status = 'siap_kirim'${sqlLingkup(lingkup)}`).all()) {
     const nama = kelompokKurir(o.kurir, o.resi);
     kelompok.set(nama, (kelompok.get(nama) || 0) + 1);
   }
@@ -159,35 +159,35 @@ function siapPerKurir(db, lingkup = 0) {
  * Kurir sudah datang dan paket sisa sudah di-scan cancel: semua paket "siap kirim"
  * milik kurir itu dianggap sudah dibawa (menjadi "dikirim").
  */
-function kurirAmbil(db, kurir, oleh = '', lingkup = 0) {
-  return transaksi(db, () => {
+async function kurirAmbil(db, kurir, oleh = '', lingkup = 0) {
+  return transaksi(db, async () => {
     const kini = sekarang();
     const ubah = db.prepare('UPDATE orders SET dikirim_pada = ?, dikirim_oleh = ? WHERE id = ?');
     let jumlah = 0;
-    for (const o of db.prepare(`SELECT id, kurir, resi FROM orders WHERE status = 'siap_kirim'${sqlLingkup(lingkup)}`).all()) {
+    for (const o of await db.prepare(`SELECT id, kurir, resi FROM orders WHERE status = 'siap_kirim'${sqlLingkup(lingkup)}`).all()) {
       if (kelompokKurir(o.kurir, o.resi) !== kurir) continue;
-      ubah.run(kini, oleh, o.id);
-      segarkanStatus(db, o.id);
+      await ubah.run(kini, oleh, o.id);
+      await segarkanStatus(db, o.id);
       jumlah++;
     }
-    catatLog(db, 'kurir_ambil', kurir, String(jumlah), null, oleh);
+    await catatLog(db, 'kurir_ambil', kurir, String(jumlah), null, oleh);
     return { kurir, jumlah };
   });
 }
 
 /** Scan resi barang retur yang datang: hanya mencari, belum mencatat apa pun. */
-function cariRetur(db, kodeMentah, oleh = '', lingkup = 0) {
+async function cariRetur(db, kodeMentah, oleh = '', lingkup = 0) {
   const kode = bersihkan(kodeMentah);
   if (!kode) return { hasil: 'kosong' };
-  let order = cariOrder(db, kode, lingkup);
+  let order = await cariOrder(db, kode, lingkup);
   let lewatResiRetur = false;
   if (!order) {
     // Resi pengembalian berbeda dari resi kirim: dicari di data retur dari Desty.
-    const r = db.prepare("SELECT o.no_pesanan FROM desty_retur r JOIN orders o ON o.id = r.order_id WHERE r.resi_retur = ? AND r.resi_retur <> '' AND r.status <> 'Cancelled' ORDER BY r.dilihat DESC LIMIT 1").get(kode);
-    if (r) { order = cariOrder(db, r.no_pesanan, lingkup); lewatResiRetur = !!order; }
+    const r = await db.prepare("SELECT o.no_pesanan FROM desty_retur r JOIN orders o ON o.id = r.order_id WHERE r.resi_retur = ? AND r.resi_retur <> '' AND r.status <> 'Cancelled' ORDER BY r.dilihat DESC LIMIT 1").get(kode);
+    if (r) { order = await cariOrder(db, r.no_pesanan, lingkup); lewatResiRetur = !!order; }
   }
   if (order && lewatResiRetur) order.resi_retur = kode;
-  catatLog(db, 'retur', kode, order ? 'ketemu' : 'tidak_ditemukan', order && order.id, oleh);
+  await catatLog(db, 'retur', kode, order ? 'ketemu' : 'tidak_ditemukan', order && order.id, oleh);
   if (!order) return { hasil: 'tidak_ditemukan', kode };
   return { hasil: 'ketemu', kode, order };
 }
@@ -195,30 +195,30 @@ function cariRetur(db, kodeMentah, oleh = '', lingkup = 0) {
 const KONDISI = ['baik', 'rijek'];
 
 /** Catat barang retur sudah diterima, dengan kondisi baik (bisa dijual lagi) atau rijek (rusak). */
-function catatRetur(db, id, { kondisi, catatan = '' }, oleh = '') {
+async function catatRetur(db, id, { kondisi, catatan = '' }, oleh = '') {
   if (!KONDISI.includes(kondisi)) throw new Error('Pilih kondisi retur: baik atau rijek.');
-  return transaksi(db, () => {
-    const o = db.prepare('SELECT id, retur_diterima_pada FROM orders WHERE id = ?').get(id);
+  return transaksi(db, async () => {
+    const o = await db.prepare('SELECT id, retur_diterima_pada FROM orders WHERE id = ?').get(id);
     if (!o) return null;
-    db.prepare('UPDATE orders SET retur_diterima_pada = ?, retur_kondisi = ?, retur_catatan = ?, retur_oleh = ? WHERE id = ?')
+    await db.prepare('UPDATE orders SET retur_diterima_pada = ?, retur_kondisi = ?, retur_catatan = ?, retur_oleh = ? WHERE id = ?')
       .run(o.retur_diterima_pada || sekarang(), kondisi, String(catatan || '').slice(0, 500), oleh, id);
-    segarkanStatus(db, id);
-    sinkronRetur(db, id, oleh);
+    await segarkanStatus(db, id);
+    await sinkronRetur(db, id, oleh);
     return db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
   });
 }
 
 /** Batalkan catatan retur yang keliru (misalnya salah scan). */
-function batalRetur(db, id) {
-  return transaksi(db, () => {
-    const r = db.prepare(`UPDATE orders SET retur_diterima_pada = NULL, retur_kondisi = NULL, retur_catatan = NULL, retur_oleh = NULL
+async function batalRetur(db, id) {
+  return transaksi(db, async () => {
+    const r = await db.prepare(`UPDATE orders SET retur_diterima_pada = NULL, retur_kondisi = NULL, retur_catatan = NULL, retur_oleh = NULL
       WHERE id = ? AND retur_diterima_pada IS NOT NULL`).run(id);
     if (!r.changes) return false;
     // Kalau order ini bukan retur menurut marketplace, tanggal "retur sejak" ikut dihapus.
-    const o = db.prepare('SELECT mp_retur, mp_batal FROM orders WHERE id = ?').get(id);
-    if (!o.mp_retur && !o.mp_batal) db.prepare('UPDATE orders SET retur_sejak = NULL WHERE id = ?').run(id);
-    segarkanStatus(db, id);
-    sinkronRetur(db, id);
+    const o = await db.prepare('SELECT mp_retur, mp_batal FROM orders WHERE id = ?').get(id);
+    if (!o.mp_retur && !o.mp_batal) await db.prepare('UPDATE orders SET retur_sejak = NULL WHERE id = ?').run(id);
+    await segarkanStatus(db, id);
+    await sinkronRetur(db, id);
     return true;
   });
 }

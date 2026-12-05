@@ -6,36 +6,36 @@ const { hariIni, sekarang } = require('./waktu');
 const POLA_TOKEN = /^\d{6,12}:[A-Za-z0-9_-]{30,60}$/;
 const POLA_CHAT = /^(-?\d{5,16}|@[A-Za-z0-9_]{5,32})$/;
 
-function ambilSambungan(db) {
-  const token = nilaiPengaturan(db, 'telegram_token');
+async function ambilSambungan(db) {
+  const token = await nilaiPengaturan(db, 'telegram_token');
   return {
     adaToken: !!token,
     // Hanya ujung token yang ditampilkan, cukup untuk mengenali bot mana yang terpasang.
     tokenSamar: token ? `${token.split(':')[0]}:••••••${token.slice(-4)}` : '',
-    chat: nilaiPengaturan(db, 'telegram_chat'),
-    harian: nilaiPengaturan(db, 'telegram_harian') === '1',
-    jam: Math.min(23, Math.max(0, parseInt(nilaiPengaturan(db, 'telegram_jam'), 10) || 0)),
-    terakhir: nilaiPengaturan(db, 'telegram_terakhir'),
+    chat: await nilaiPengaturan(db, 'telegram_chat'),
+    harian: await nilaiPengaturan(db, 'telegram_harian') === '1',
+    jam: Math.min(23, Math.max(0, parseInt(await nilaiPengaturan(db, 'telegram_jam'), 10) || 0)),
+    terakhir: await nilaiPengaturan(db, 'telegram_terakhir'),
   };
 }
 
-function simpanSambungan(db, isian) {
+async function simpanSambungan(db, isian) {
   if (isian.token !== undefined && isian.token !== '') {
     const t = String(isian.token).trim();
     if (!POLA_TOKEN.test(t)) throw new Error('Token bot tidak sah. Bentuknya seperti 123456789:ABC… (dari @BotFather).');
-    simpanPengaturan(db, 'telegram_token', t);
+    await simpanPengaturan(db, 'telegram_token', t);
   }
-  if (isian.hapusToken) simpanPengaturan(db, 'telegram_token', '');
+  if (isian.hapusToken) await simpanPengaturan(db, 'telegram_token', '');
   if (isian.chat !== undefined) {
     const c = String(isian.chat).trim();
     if (c && !POLA_CHAT.test(c)) throw new Error('ID chat tidak sah. Isinya angka (misalnya -1001234567890) atau @namakanal.');
-    simpanPengaturan(db, 'telegram_chat', c);
+    await simpanPengaturan(db, 'telegram_chat', c);
   }
-  if (isian.harian !== undefined) simpanPengaturan(db, 'telegram_harian', isian.harian ? '1' : '0');
+  if (isian.harian !== undefined) await simpanPengaturan(db, 'telegram_harian', isian.harian ? '1' : '0');
   if (isian.jam !== undefined) {
     const j = parseInt(isian.jam, 10);
     if (!(j >= 0 && j <= 23)) throw new Error('Jam kirim harus 0 sampai 23.');
-    simpanPengaturan(db, 'telegram_jam', j);
+    await simpanPengaturan(db, 'telegram_jam', j);
   }
   return ambilSambungan(db);
 }
@@ -57,8 +57,8 @@ async function kirimTelegram(db, teks, ambil = fetch, { topik } = {}) {
  * Pesan kesalahannya ditulis untuk orang awam dan tidak pernah memuat token.
  */
 async function panggilTelegram(db, perintah, isian, ambil = fetch, { mentah = false } = {}) {
-  const token = nilaiPengaturan(db, 'telegram_token');
-  const chat = nilaiPengaturan(db, 'telegram_chat');
+  const token = await nilaiPengaturan(db, 'telegram_token');
+  const chat = await nilaiPengaturan(db, 'telegram_chat');
   if (!token || !chat) throw new Error('Token bot dan ID chat harus diisi dulu.');
   let jawab;
   try {
@@ -113,12 +113,12 @@ function teksRingkasan(r, namaUsaha = '', tambahan = []) {
  * `buatTeks` = fungsi yang menghasilkan isi pesan.
  */
 async function kirimHarianBilaWaktunya(db, buatTeks, ambil = fetch, opsi = {}) {
-  const s = ambilSambungan(db);
+  const s = await ambilSambungan(db);
   if (!s.harian || !s.adaToken || !s.chat) return false;
   const kini = sekarang(); // "YYYY-MM-DD HH:mm:ss" WIB
   if (s.terakhir === kini.slice(0, 10) || parseInt(kini.slice(11, 13), 10) < s.jam) return false;
   await kirimTelegram(db, await buatTeks(), ambil, opsi);
-  simpanPengaturan(db, 'telegram_terakhir', kini.slice(0, 10));
+  await simpanPengaturan(db, 'telegram_terakhir', kini.slice(0, 10));
   return true;
 }
 

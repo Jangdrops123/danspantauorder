@@ -39,6 +39,7 @@ test('beli per perusahaan', async () => {
 test('po kolom penerimaan', async () => {
   const { db, p1 } = await siap();
   const l = await lap.laporan(db, 'po', HARI);
-  const b = l.baris.find((x) => x.nomor === db.prepare('SELECT nomor FROM po WHERE id = ?').get(p1).nomor);
+  const nomor = (await db.prepare('SELECT nomor FROM po WHERE id = ?').get(p1)).nomor;
+  const b = l.baris.find((x) => x.nomor === nomor);
   assert.strictEqual(b.penerimaan, '2× · 2026-12-04');
 });

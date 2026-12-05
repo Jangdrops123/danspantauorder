@@ -22,8 +22,8 @@ function pasangRuteLanjutan(r, db, khususAdmin) {
 
   // ---------- Pajak ----------
   // Di tampilan satu perusahaan: pengaturan pajak perusahaan itu. Di tampilan semua perusahaan: pengaturan bawaan.
-  const namaLingkup = (req) => (req.lingkup > 0 ? (db.prepare('SELECT nama FROM perusahaan WHERE id = ?').get(req.lingkup) || {}).nama || '' : '');
-  r.get('/pajak', khususAdmin, async (req, res) => res.json({ ...await pajak.ambilPajak(db, req.lingkup > 0 ? req.lingkup : 0), perusahaan: namaLingkup(req), banyak: db.prepare('SELECT COUNT(*) AS n FROM perusahaan WHERE aktif = 1').get().n > 1 }));
+  const namaLingkup = async (req) => (req.lingkup > 0 ? (await db.prepare('SELECT nama FROM perusahaan WHERE id = ?').get(req.lingkup) || {}).nama || '' : '');
+  r.get('/pajak', khususAdmin, async (req, res) => res.json({ ...await pajak.ambilPajak(db, req.lingkup > 0 ? req.lingkup : 0), perusahaan: await namaLingkup(req), banyak: (await db.prepare('SELECT COUNT(*) AS n FROM perusahaan WHERE aktif = 1').get()).n > 1 }));
   r.post('/pajak', khususAdmin, async (req, res) => res.json(await pajak.simpanPajak(db, req.body, req.lingkup > 0 ? req.lingkup : 0)));
 
   // ---------- Sambungan: Telegram ----------

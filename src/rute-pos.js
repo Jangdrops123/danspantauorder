@@ -18,7 +18,7 @@ function pasangRutePos(r, db, khususAdmin, butuh) {
   // Barang yang dijual kasir = barang milik perusahaan toko tempatnya berjaga.
   r.get('/pos/produk', butuh('kasir'), async (req, res) => {
     const j = await pos.jagaAktif(db, req.pengguna.id);
-    const t = j ? db.prepare('SELECT perusahaan_id FROM toko WHERE id = ?').get(j.toko_id) : null;
+    const t = j ? await db.prepare('SELECT perusahaan_id FROM toko WHERE id = ?').get(j.toko_id) : null;
     res.json(await pos.daftarProduk(db, t ? t.perusahaan_id : req.lingkup));
   });
   r.post('/pos/jaga/mulai', butuh('kasir'), async (req, res) => {

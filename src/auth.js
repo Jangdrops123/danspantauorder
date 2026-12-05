@@ -21,7 +21,7 @@ function cocokSandi(sandi, tersimpan) {
 
 const SANDI_TIRUAN = acakSandi(crypto.randomBytes(16).toString('hex'));
 
-function periksaIsian(db, { username, nama, sandi, peran }, { sandiWajib = true } = {}) {
+async function periksaIsian(db, { username, nama, sandi, peran }, { sandiWajib = true } = {}) {
   username = String(username || '').trim().toLowerCase();
   nama = String(nama || '').trim() || username;
   if (!/^[a-z0-9._-]{3,30}$/.test(username)) throw new Error('Username 3-30 karakter: huruf kecil, angka, titik, atau garis.');
@@ -29,24 +29,24 @@ function periksaIsian(db, { username, nama, sandi, peran }, { sandiWajib = true 
     if (String(sandi || '').length < 8) throw new Error('Kata sandi minimal 8 karakter.');
   }
   // Peran harus salah satu yang terdaftar di menu Hak Akses.
-  if (!db.prepare('SELECT 1 AS x FROM peran WHERE kunci = ?').get(String(peran || ''))) throw new Error('Peran tidak dikenal.');
+  if (!await db.prepare('SELECT 1 AS x FROM peran WHERE kunci = ?').get(String(peran || ''))) throw new Error('Peran tidak dikenal.');
   return { username, nama: nama.slice(0, 60), sandi, peran };
 }
 
-function jumlahPengguna(db) {
-  return db.prepare('SELECT COUNT(*) AS n FROM pengguna').get().n;
+async function jumlahPengguna(db) {
+  return (await db.prepare('SELECT COUNT(*) AS n FROM pengguna').get()).n;
 }
 
-function buatPengguna(db, isian) {
-  const d = periksaIsian(db, isian);
-  if (db.prepare('SELECT 1 AS x FROM pengguna WHERE username = ?').get(d.username)) throw new Error('Username itu sudah dipakai.');
-  const r = db.prepare('INSERT INTO pengguna (username, nama, sandi, peran, dibuat) VALUES (?, ?, ?, ?, ?)')
+async function buatPengguna(db, isian) {
+  const d = await periksaIsian(db, isian);
+  if (await db.prepare('SELECT 1 AS x FROM pengguna WHERE username = ?').get(d.username)) throw new Error('Username itu sudah dipakai.');
+  const r = await db.prepare('INSERT INTO pengguna (username, nama, sandi, peran, dibuat) VALUES (?, ?, ?, ?, ?)')
     .run(d.username, d.nama, acakSandi(d.sandi), d.peran, sekarang());
   const idBaru = Number(r.lastInsertRowid);
   // Selama hanya ada SATU perusahaan aktif, akun baru otomatis masuk perusahaan itu (tidak perlu dipilih).
   // Kalau perusahaannya lebih dari satu, admin memilihnya di formulir Akun Pengguna.
-  const aktif = db.prepare('SELECT id FROM perusahaan WHERE aktif = 1').all();
-  if (aktif.length === 1) db.prepare('INSERT OR IGNORE INTO pengguna_perusahaan (pengguna_id, perusahaan_id) VALUES (?, ?)').run(idBaru, aktif[0].id);
+  const aktif = await db.prepare('SELECT id FROM perusahaan WHERE aktif = 1').all();
+  if (aktif.length === 1) await db.prepare('INSERT OR IGNORE INTO pengguna_perusahaan (pengguna_id, perusahaan_id) VALUES (?, ?)').run(idBaru, aktif[0].id);
   return idBaru;
 }
 
@@ -54,44 +54,44 @@ function buatPengguna(db, isian) {
  * Daftar akun. Akun PENGEMBANG tidak ikut ditampilkan kepada admin lain (`denganPengembang` = false):
  * bagi pemakai aplikasi, akun tertinggi yang terlihat adalah admin / direktur mereka sendiri.
  */
-function daftarPengguna(db, { denganPengembang = false } = {}) {
-  return db.prepare(`SELECT id, username, nama, peran, aktif, dibuat, pengembang FROM pengguna ${denganPengembang ? '' : 'WHERE pengembang = 0'} ORDER BY id`).all()
+async function daftarPengguna(db, { denganPengembang = false } = {}) {
+  return (await db.prepare(`SELECT id, username, nama, peran, aktif, dibuat, pengembang FROM pengguna ${denganPengembang ? '' : 'WHERE pengembang = 0'} ORDER BY id`).all())
     .map((p) => (denganPengembang ? p : { ...p, pengembang: undefined }));
 }
 
-function ubahPengguna(db, id, { nama, sandi, peran, aktif }, idSendiri) {
-  const p = db.prepare('SELECT * FROM pengguna WHERE id = ?').get(id);
+async function ubahPengguna(db, id, { nama, sandi, peran, aktif }, idSendiri) {
+  const p = await db.prepare('SELECT * FROM pengguna WHERE id = ?').get(id);
   if (!p) throw new Error('Pengguna tidak ditemukan.');
-  const d = periksaIsian(db, { username: p.username, nama: nama ?? p.nama, sandi, peran: peran ?? p.peran }, { sandiWajib: false });
+  const d = await periksaIsian(db, { username: p.username, nama: nama ?? p.nama, sandi, peran: peran ?? p.peran }, { sandiWajib: false });
   const aktifBaru = aktif === undefined ? p.aktif : (aktif ? 1 : 0);
   if (id === idSendiri && (d.peran !== 'admin' || !aktifBaru)) throw new Error('Tidak bisa menurunkan atau menonaktifkan akun sendiri.');
-  db.prepare('UPDATE pengguna SET nama = ?, peran = ?, aktif = ?, sandi = ? WHERE id = ?')
+  await db.prepare('UPDATE pengguna SET nama = ?, peran = ?, aktif = ?, sandi = ? WHERE id = ?')
     .run(d.nama, d.peran, aktifBaru, sandi ? acakSandi(sandi) : p.sandi, id);
   // Ganti sandi / dinonaktifkan -> semua perangkat yang masih masuk dikeluarkan.
-  if (sandi || !aktifBaru) db.prepare('DELETE FROM sesi WHERE pengguna_id = ?').run(id);
+  if (sandi || !aktifBaru) await db.prepare('DELETE FROM sesi WHERE pengguna_id = ?').run(id);
 }
 
 /**
  * Pengguna mengganti kata sandinya sendiri: wajib tahu sandi lama.
  * Perangkat lain yang masih masuk dengan akun ini dikeluarkan; perangkat ini tetap masuk.
  */
-function gantiSandiSendiri(db, idPengguna, lama, baru, tokenSekarang) {
-  const p = db.prepare('SELECT * FROM pengguna WHERE id = ?').get(idPengguna);
+async function gantiSandiSendiri(db, idPengguna, lama, baru, tokenSekarang) {
+  const p = await db.prepare('SELECT * FROM pengguna WHERE id = ?').get(idPengguna);
   if (!p || !cocokSandi(lama, p.sandi)) throw new Error('Kata sandi lama salah.');
   if (String(baru || '').length < 8) throw new Error('Kata sandi baru minimal 8 karakter.');
   if (String(baru) === String(lama)) throw new Error('Kata sandi baru harus berbeda dari yang lama.');
-  db.prepare('UPDATE pengguna SET sandi = ? WHERE id = ?').run(acakSandi(baru), idPengguna);
-  db.prepare('DELETE FROM sesi WHERE pengguna_id = ? AND token <> ?').run(idPengguna, String(tokenSekarang || ''));
+  await db.prepare('UPDATE pengguna SET sandi = ? WHERE id = ?').run(acakSandi(baru), idPengguna);
+  await db.prepare('DELETE FROM sesi WHERE pengguna_id = ? AND token <> ?').run(idPengguna, String(tokenSekarang || ''));
 }
 
-function masuk(db, username, sandi) {
-  const p = db.prepare('SELECT * FROM pengguna WHERE username = ?').get(String(username || '').trim());
+async function masuk(db, username, sandi) {
+  const p = await db.prepare('SELECT * FROM pengguna WHERE username = ?').get(String(username || '').trim());
   // Username yang tidak ada tetap dihitung seperti biasa, supaya lama jawabannya tidak membocorkan username mana yang terdaftar.
   if (!p) { cocokSandi(sandi, SANDI_TIRUAN); return null; }
   if (!p.aktif || !cocokSandi(sandi, p.sandi)) return null;
   const token = crypto.randomBytes(32).toString('hex');
-  db.prepare('DELETE FROM sesi WHERE kedaluwarsa < ?').run(Date.now());
-  db.prepare('INSERT INTO sesi (token, pengguna_id, kedaluwarsa) VALUES (?, ?, ?)').run(token, p.id, Date.now() + UMUR_SESI);
+  await db.prepare('DELETE FROM sesi WHERE kedaluwarsa < ?').run(Date.now());
+  await db.prepare('INSERT INTO sesi (token, pengguna_id, kedaluwarsa) VALUES (?, ?, ?)').run(token, p.id, Date.now() + UMUR_SESI);
   return { token, pengguna: { id: p.id, username: p.username, nama: p.nama, peran: p.peran } };
 }
 
@@ -99,21 +99,21 @@ function masuk(db, username, sandi) {
  * Persetujuan pengelola (misalnya untuk membatalkan penjualan kasir): username dan kata sandi akun ADMIN yang aktif.
  * Tidak membuat sesi. Mengembalikan { id, nama } atau null.
  */
-function cekPengelola(db, username, sandi) {
-  const p = db.prepare('SELECT * FROM pengguna WHERE username = ?').get(String(username || '').trim().toLowerCase());
+async function cekPengelola(db, username, sandi) {
+  const p = await db.prepare('SELECT * FROM pengguna WHERE username = ?').get(String(username || '').trim().toLowerCase());
   if (!p) { cocokSandi(sandi, SANDI_TIRUAN); return null; }
   if (!p.aktif || p.peran !== 'admin' || !cocokSandi(sandi, p.sandi)) return null;
   return { id: p.id, nama: p.nama };
 }
 
-function penggunaDariToken(db, token) {
+async function penggunaDariToken(db, token) {
   if (!token) return null;
-  return db.prepare(`SELECT p.id, p.username, p.nama, p.peran FROM sesi s JOIN pengguna p ON p.id = s.pengguna_id
+  return await db.prepare(`SELECT p.id, p.username, p.nama, p.peran FROM sesi s JOIN pengguna p ON p.id = s.pengguna_id
     WHERE s.token = ? AND s.kedaluwarsa > ? AND p.aktif = 1`).get(token, Date.now()) || null;
 }
 
-function keluar(db, token) {
-  if (token) db.prepare('DELETE FROM sesi WHERE token = ?').run(token);
+async function keluar(db, token) {
+  if (token) await db.prepare('DELETE FROM sesi WHERE token = ?').run(token);
 }
 
 function bacaKuki(req) {

@@ -17,14 +17,14 @@ function rapikan(isian) {
   };
 }
 
-function ambil(db, id) {
-  const p = db.prepare('SELECT * FROM pemasok WHERE id = ?').get(parseInt(id, 10) || 0);
+async function ambil(db, id) {
+  const p = await db.prepare('SELECT * FROM pemasok WHERE id = ?').get(parseInt(id, 10) || 0);
   if (!p) throw new Error('Pemasok tidak ditemukan.');
   return p;
 }
 
 /** Daftar pemasok dengan ringkasan: jumlah PO, nilai pembelian, dan hutang yang belum dibayar. */
-function daftar(db, { cari = '' } = {}) {
+async function daftar(db, { cari = '' } = {}) {
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
   return db.prepare(`SELECT p.*,
       (SELECT COUNT(*) FROM po WHERE po.pemasok_id = p.id AND po.status NOT IN ('draf', 'batal')) AS jumlah_po,
@@ -37,19 +37,19 @@ function daftar(db, { cari = '' } = {}) {
 }
 
 /** Tambah pemasok (id kosong) atau ubah yang ada. Mengembalikan id. */
-function simpan(db, id, isian) {
+async function simpan(db, id, isian) {
   const d = rapikan(isian);
   const idP = parseInt(id, 10) || 0;
-  if (db.prepare('SELECT 1 AS x FROM pemasok WHERE nama = ? AND id <> ?').get(d.nama, idP)) throw new Error(`Pemasok "${d.nama}" sudah ada.`);
+  if (await db.prepare('SELECT 1 AS x FROM pemasok WHERE nama = ? AND id <> ?').get(d.nama, idP)) throw new Error(`Pemasok "${d.nama}" sudah ada.`);
   const nilai = [d.nama, d.kontak, d.telepon, d.email, d.alamat, d.rekening, d.termin_hari, d.catatan];
   if (idP) {
-    const lama = ambil(db, idP);
-    db.prepare('UPDATE pemasok SET nama = ?, kontak = ?, telepon = ?, email = ?, alamat = ?, rekening = ?, termin_hari = ?, catatan = ?, aktif = ? WHERE id = ?')
+    const lama = await ambil(db, idP);
+    await db.prepare('UPDATE pemasok SET nama = ?, kontak = ?, telepon = ?, email = ?, alamat = ?, rekening = ?, termin_hari = ?, catatan = ?, aktif = ? WHERE id = ?')
       .run(...nilai, isian.aktif === undefined ? lama.aktif : (isian.aktif ? 1 : 0), idP);
     return idP;
   }
-  return Number(db.prepare('INSERT INTO pemasok (nama, kontak, telepon, email, alamat, rekening, termin_hari, catatan, dibuat) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(...nilai, sekarang()).lastInsertRowid);
+  return Number((await db.prepare('INSERT INTO pemasok (nama, kontak, telepon, email, alamat, rekening, termin_hari, catatan, dibuat) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(...nilai, sekarang())).lastInsertRowid);
 }
 
 module.exports = { daftar, ambil, simpan };

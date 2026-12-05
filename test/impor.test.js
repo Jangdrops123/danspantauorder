@@ -12,7 +12,7 @@ test('lewati baris salah', async () => {
   assert.strictEqual(h.baru, 2);
   assert.strictEqual(h.dilewati, 1);
   assert.strictEqual(h.galat[0].baris, 3);
-  assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM pemasok').get().n, 2);
+  assert.strictEqual((await db.prepare('SELECT COUNT(*) AS n FROM pemasok').get()).n, 2);
   assert.deepStrictEqual(h.rincian.map((r) => r.status), ['baru', 'baru']);
 });
 
@@ -21,5 +21,5 @@ test('simulasi tidak menyimpan', async () => {
   const h = await impor.proses(db, 'pemasok', filePemasok(), { simulasi: true, lingkup: idP }, 'uji');
   assert.strictEqual(h.tersimpan, false);
   assert.strictEqual(h.baru, 2);
-  assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM pemasok').get().n, 0);
+  assert.strictEqual((await db.prepare('SELECT COUNT(*) AS n FROM pemasok').get()).n, 0);
 });

@@ -73,11 +73,11 @@ test('daftar penerimaan', async () => {
 
 test('susulan ikut perusahaan induk', async () => {
   const { db, idP } = dbUji();
-  db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Dua', '2026-12-04')").run();
+  await db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Dua', '2026-12-04')").run();
   const induk = await buatPo(db, idP, [{ kode: 'A', jumlah: 10 }]);
   const s = await po.simpanDraf(db, 0, { induk_id: induk, tanggal: '2026-12-04', items: [{ kode: 'B', jumlah: 1, harga: 1000 }] }, 'uji');
   assert.strictEqual((await po.ambilKepala(db, s)).perusahaan_id, idP);
-  const lain = Number(db.prepare("SELECT id FROM perusahaan WHERE nama = 'PT Dua'").get().id);
+  const lain = Number((await db.prepare("SELECT id FROM perusahaan WHERE nama = 'PT Dua'").get()).id);
   await assert.rejects(async () => await po.simpanDraf(db, 0, { induk_id: induk, perusahaan_id: lain, tanggal: '2026-12-04', items: [{ kode: 'B', jumlah: 1, harga: 1000 }] }, 'uji'), /perusahaan lain/);
 });
 

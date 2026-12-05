@@ -40,7 +40,7 @@ const { sekarang } = require('./waktu');
 
 const unggah = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024, files: 1 } });
 
-function buatRute(db, { folderVideo, folderLogo, folderFoto, folderLampiran, folderFotoBarang } = {}) {
+async function buatRute(db, { folderVideo, folderLogo, folderFoto, folderLampiran, folderFotoBarang } = {}) {
   const r = express.Router();
   const pembatas = auth.buatPembatas();
   const tempatLogo = folderLogo || path.join(os.tmpdir(), 'dans-pantau-order-logo');
@@ -152,7 +152,7 @@ function buatRute(db, { folderVideo, folderLogo, folderFoto, folderLampiran, fol
   r.param('id', async (req, res, next) => {
     // Akun pengembang tidak terlihat dan tidak bisa diubah akun lain (diperlakukan seperti tidak ada).
     if (/^\/pengguna\/\d+/.test(req.path)) {
-      const sasaran = db.prepare('SELECT id, pengembang FROM pengguna WHERE id = ?').get(parseInt(req.params.id, 10) || 0);
+      const sasaran = await db.prepare('SELECT id, pengembang FROM pengguna WHERE id = ?').get(parseInt(req.params.id, 10) || 0);
       if (sasaran && sasaran.pengembang && sasaran.id !== req.pengguna.id) return res.status(404).json({ pesan: 'Pengguna tidak ditemukan.' });
     }
     const cocok = TABEL_ALAMAT.find(([pola]) => pola.test(req.path));

@@ -47,15 +47,15 @@ function tanggalSah(t) {
   return s;
 }
 
-function ambilAkun(db, id) {
-  const a = db.prepare('SELECT * FROM kas_akun WHERE id = ?').get(parseInt(id, 10) || 0);
+async function ambilAkun(db, id) {
+  const a = await db.prepare('SELECT * FROM kas_akun WHERE id = ?').get(parseInt(id, 10) || 0);
   if (!a) throw new Error('Akun kas / bank tidak ditemukan.');
   return a;
 }
 
 /** Perusahaan pemilik akun; 0 = akun bersama. */
-const pemilik = (db, a) => (a.bersama ? 0 : (a.perusahaan_id || perusahaan.utama(db)));
-const namaP = (db, id) => (db.prepare('SELECT nama FROM perusahaan WHERE id = ?').get(id) || {}).nama || '';
+const pemilik = async (db, a) => (a.bersama ? 0 : (a.perusahaan_id || await perusahaan.utama(db)));
+const namaP = async (db, id) => (await db.prepare('SELECT nama FROM perusahaan WHERE id = ?').get(id) || {}).nama || '';
 /** Syarat SQL: akun ber-alias `alias` terlihat oleh lingkup (akun perusahaannya sendiri dan akun bersama). */
 function sqlAkunTerlihat(alias, lingkup) {
   const n = parseInt(lingkup, 10) || 0;
@@ -63,84 +63,86 @@ function sqlAkunTerlihat(alias, lingkup) {
   if (n < 0) return '0';
   return `(${alias}.bersama = 1 OR ${alias}.perusahaan_id = ${n})`;
 }
-const akunTerlihat = (db, akunId, lingkup) => !!db.prepare(`SELECT 1 AS x FROM kas_akun a WHERE a.id = ? AND ${sqlAkunTerlihat('a', lingkup)}`).get(parseInt(akunId, 10) || 0);
+const akunTerlihat = async (db, akunId, lingkup) => !!await db.prepare(`SELECT 1 AS x FROM kas_akun a WHERE a.id = ? AND ${sqlAkunTerlihat('a', lingkup)}`).get(parseInt(akunId, 10) || 0);
 
 /** Untuk perusahaan mana satu mutasi: dari kas_bagi; mutasi lama tanpa catatan = pemilik akunnya. */
-function untukMutasi(db, m) {
-  const baris = db.prepare('SELECT perusahaan_id, jumlah FROM kas_bagi WHERE mutasi_id = ?').all(m.id);
+async function untukMutasi(db, m) {
+  const baris = await db.prepare('SELECT perusahaan_id, jumlah FROM kas_bagi WHERE mutasi_id = ?').all(m.id);
   if (baris.length) return baris;
-  const a = db.prepare('SELECT perusahaan_id, bersama FROM kas_akun WHERE id = ?').get(m.akun_id) || {};
-  return [{ perusahaan_id: a.bersama ? perusahaan.utama(db) : (a.perusahaan_id || perusahaan.utama(db)), jumlah: m.jumlah }];
+  const a = await db.prepare('SELECT perusahaan_id, bersama FROM kas_akun WHERE id = ?').get(m.akun_id) || {};
+  return [{ perusahaan_id: a.bersama ? await perusahaan.utama(db) : (a.perusahaan_id || await perusahaan.utama(db)), jumlah: m.jumlah }];
 }
 
 /** Bagian tiap perusahaan di saldo satu akun bersama: bagian saldo awal + semua mutasi yang ditandai untuknya. */
-function bagianBersama(db, akunId) {
+async function bagianBersama(db, akunId) {
   const peta = new Map();
-  for (const r of db.prepare('SELECT perusahaan_id, jumlah FROM kas_awal WHERE akun_id = ?').all(akunId)) peta.set(r.perusahaan_id, r.jumlah);
-  for (const m of db.prepare('SELECT id, akun_id, jumlah FROM kas_mutasi WHERE akun_id = ?').all(akunId)) {
-    for (const u of untukMutasi(db, m)) peta.set(u.perusahaan_id, (peta.get(u.perusahaan_id) || 0) + u.jumlah);
+  for (const r of await db.prepare('SELECT perusahaan_id, jumlah FROM kas_awal WHERE akun_id = ?').all(akunId)) peta.set(r.perusahaan_id, r.jumlah);
+  for (const m of await db.prepare('SELECT id, akun_id, jumlah FROM kas_mutasi WHERE akun_id = ?').all(akunId)) {
+    for (const u of await untukMutasi(db, m)) peta.set(u.perusahaan_id, (peta.get(u.perusahaan_id) || 0) + u.jumlah);
   }
-  return perusahaan.daftar(db).filter((p) => p.aktif || peta.get(p.id)).map((p) => ({ perusahaan_id: p.id, nama: p.nama, saldo: Math.round(peta.get(p.id) || 0) }));
+  return (await perusahaan.daftar(db)).filter((p) => p.aktif || peta.get(p.id)).map((p) => ({ perusahaan_id: p.id, nama: p.nama, saldo: Math.round(peta.get(p.id) || 0) }));
 }
 
-function daftarAkun(db, { lingkup = 0 } = {}) {
-  return db.prepare(`SELECT a.*, a.saldo_awal + COALESCE((SELECT SUM(m.jumlah) FROM kas_mutasi m WHERE m.akun_id = a.id), 0) AS saldo,
+async function daftarAkun(db, { lingkup = 0 } = {}) {
+  const daftar = (await db.prepare(`SELECT a.*, a.saldo_awal + COALESCE((SELECT SUM(m.jumlah) FROM kas_mutasi m WHERE m.akun_id = a.id), 0) AS saldo,
       (SELECT COUNT(*) FROM kas_mutasi m WHERE m.akun_id = a.id) AS jumlah_mutasi,
       (SELECT p.nama FROM perusahaan p WHERE p.id = a.perusahaan_id) AS pemilik
-    FROM kas_akun a WHERE ${sqlAkunTerlihat('a', lingkup)} ORDER BY a.aktif DESC, a.jenis, a.nama`).all()
-    .map((a) => ({ ...a, nama_jenis: JENIS[a.jenis] || a.jenis, pemilik: a.bersama ? 'Bersama' : a.pemilik, bagian: a.bersama ? bagianBersama(db, a.id) : undefined }));
+    FROM kas_akun a WHERE ${sqlAkunTerlihat('a', lingkup)} ORDER BY a.aktif DESC, a.jenis, a.nama`).all());
+  const hasil = [];
+  for (const a of daftar) hasil.push({ ...a, nama_jenis: JENIS[a.jenis] || a.jenis, pemilik: a.bersama ? 'Bersama' : a.pemilik, bagian: a.bersama ? await bagianBersama(db, a.id) : undefined });
+  return hasil;
 }
 
 /** Pemilik akun dari isian layar: "bersama" atau nomor perusahaan. Kosong = perusahaan yang sedang dibuka / satu-satunya. */
-function bacaPemilik(db, nilai, lingkup) {
+async function bacaPemilik(db, nilai, lingkup) {
   if (nilai === 'bersama') {
-    if (perusahaan.daftar(db).filter((p) => p.aktif).length < 2) throw new Error('Rekening bersama baru bisa dibuat kalau perusahaannya lebih dari satu.');
+    if ((await perusahaan.daftar(db)).filter((p) => p.aktif).length < 2) throw new Error('Rekening bersama baru bisa dibuat kalau perusahaannya lebih dari satu.');
     return { bersama: 1, perusahaan_id: null };
   }
-  const p = perusahaan.ambil(db, nilai ? parseInt(nilai, 10) : perusahaan.kerja(db, lingkup));
+  const p = await perusahaan.ambil(db, nilai ? parseInt(nilai, 10) : await perusahaan.kerja(db, lingkup));
   if (!p.aktif) throw new Error(`Perusahaan "${p.nama}" sudah dinonaktifkan.`);
   return { bersama: 0, perusahaan_id: p.id };
 }
 
 /** Bagian tiap perusahaan di saldo awal akun bersama; jumlahnya harus sama dengan saldo awalnya. */
-function simpanAwal(db, akunId, saldoAwal, awal) {
-  db.prepare('DELETE FROM kas_awal WHERE akun_id = ?').run(akunId);
+async function simpanAwal(db, akunId, saldoAwal, awal) {
+  await db.prepare('DELETE FROM kas_awal WHERE akun_id = ?').run(akunId);
   const baris = (Array.isArray(awal) ? awal : []).map((x) => ({ id: parseInt(x && x.perusahaan_id, 10) || 0, jumlah: Math.round(Number(x && x.jumlah) || 0) })).filter((x) => x.id && x.jumlah);
   if (!saldoAwal && !baris.length) return;
   if (baris.reduce((s, x) => s + x.jumlah, 0) !== saldoAwal) throw new Error('Rekening bersama: bagian saldo awal tiap perusahaan harus dijumlah sama dengan saldo awalnya.');
   const tambah = db.prepare('INSERT INTO kas_awal (akun_id, perusahaan_id, jumlah) VALUES (?, ?, ?)');
-  for (const x of baris) { perusahaan.ambil(db, x.id); tambah.run(akunId, x.id, x.jumlah); }
+  for (const x of baris) { await perusahaan.ambil(db, x.id); await tambah.run(akunId, x.id, x.jumlah); }
 }
 
 /** Tambah akun (id kosong) atau ubah. Saldo awal hanya bisa diubah selama akun belum punya mutasi. */
-function simpanAkun(db, id, isian, { lingkup = 0 } = {}) {
+async function simpanAkun(db, id, isian, { lingkup = 0 } = {}) {
   const nama = teks(isian.nama, 60);
   if (nama.length < 2) throw new Error('Nama akun minimal 2 karakter.');
   if (!JENIS[isian.jenis]) throw new Error('Pilih jenis akun.');
   const idA = parseInt(id, 10) || 0;
-  if (db.prepare('SELECT 1 AS x FROM kas_akun WHERE nama = ? AND id <> ?').get(nama, idA)) throw new Error(`Akun "${nama}" sudah ada.`);
+  if (await db.prepare('SELECT 1 AS x FROM kas_akun WHERE nama = ? AND id <> ?').get(nama, idA)) throw new Error(`Akun "${nama}" sudah ada.`);
   const saldoAwal = isian.saldo_awal === undefined || isian.saldo_awal === '' ? 0 : Math.round(Number(isian.saldo_awal));
   if (!Number.isFinite(saldoAwal) || Math.abs(saldoAwal) > 1e12) throw new Error('Saldo awal tidak sah.');
   if (idA) {
-    const lama = ambilAkun(db, idA);
-    const adaMutasi = db.prepare('SELECT 1 AS x FROM kas_mutasi WHERE akun_id = ?').get(idA);
+    const lama = await ambilAkun(db, idA);
+    const adaMutasi = await db.prepare('SELECT 1 AS x FROM kas_mutasi WHERE akun_id = ?').get(idA);
     if (adaMutasi && saldoAwal !== lama.saldo_awal) throw new Error('Saldo awal tidak bisa diubah karena akun ini sudah punya mutasi. Catat selisihnya sebagai uang masuk atau keluar.');
     let milik = { bersama: lama.bersama, perusahaan_id: lama.perusahaan_id };
     if (isian.pemilik !== undefined && isian.pemilik !== '') {
-      milik = bacaPemilik(db, isian.pemilik, lingkup);
+      milik = await bacaPemilik(db, isian.pemilik, lingkup);
       const berubah = milik.bersama !== lama.bersama || (milik.perusahaan_id || 0) !== (lama.perusahaan_id || 0);
       if (berubah && adaMutasi) throw new Error('Pemilik rekening tidak bisa diganti karena akun ini sudah punya mutasi. Buat akun baru, lalu pindahkan saldonya dengan Transfer antar akun.');
     }
-    db.prepare('UPDATE kas_akun SET nama = ?, jenis = ?, nomor = ?, saldo_awal = ?, aktif = ?, bersama = ?, perusahaan_id = ? WHERE id = ?')
+    await db.prepare('UPDATE kas_akun SET nama = ?, jenis = ?, nomor = ?, saldo_awal = ?, aktif = ?, bersama = ?, perusahaan_id = ? WHERE id = ?')
       .run(nama, isian.jenis, teks(isian.nomor, 60), saldoAwal, isian.aktif === undefined ? lama.aktif : (isian.aktif ? 1 : 0), milik.bersama, milik.perusahaan_id, idA);
-    if (!milik.bersama) db.prepare('DELETE FROM kas_awal WHERE akun_id = ?').run(idA);
-    else if (isian.awal !== undefined || saldoAwal !== lama.saldo_awal || !lama.bersama) simpanAwal(db, idA, saldoAwal, isian.awal);
+    if (!milik.bersama) await db.prepare('DELETE FROM kas_awal WHERE akun_id = ?').run(idA);
+    else if (isian.awal !== undefined || saldoAwal !== lama.saldo_awal || !lama.bersama) await simpanAwal(db, idA, saldoAwal, isian.awal);
     return idA;
   }
-  const milik = bacaPemilik(db, isian.pemilik, lingkup);
-  const idBaru = Number(db.prepare('INSERT INTO kas_akun (nama, jenis, nomor, saldo_awal, bersama, perusahaan_id, dibuat) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(nama, isian.jenis, teks(isian.nomor, 60), saldoAwal, milik.bersama, milik.perusahaan_id, sekarang()).lastInsertRowid);
-  if (milik.bersama) simpanAwal(db, idBaru, saldoAwal, isian.awal);
+  const milik = await bacaPemilik(db, isian.pemilik, lingkup);
+  const idBaru = Number((await db.prepare('INSERT INTO kas_akun (nama, jenis, nomor, saldo_awal, bersama, perusahaan_id, dibuat) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(nama, isian.jenis, teks(isian.nomor, 60), saldoAwal, milik.bersama, milik.perusahaan_id, sekarang())).lastInsertRowid);
+  if (milik.bersama) await simpanAwal(db, idBaru, saldoAwal, isian.awal);
   return idBaru;
 }
 
@@ -150,17 +152,17 @@ function simpanAkun(db, id, isian, { lingkup = 0 } = {}) {
  *   akun milik satu perusahaan -> pemiliknya; akun bersama -> perusahaan yang sedang dibuka (`lingkup`), dan
  *   kalau yang dibuka "semua perusahaan" harus dipilih.
  */
-function tandaiUntuk(db, a, idMutasi, jumlahBertanda, untuk, lingkup = 0) {
+async function tandaiUntuk(db, a, idMutasi, jumlahBertanda, untuk, lingkup = 0) {
   let daftar;
   if (untuk === undefined || untuk === null || untuk === '' || (Array.isArray(untuk) && !untuk.length)) {
-    if (!a.bersama) daftar = [{ perusahaan_id: pemilik(db, a), persen: 100 }];
+    if (!a.bersama) daftar = [{ perusahaan_id: await pemilik(db, a), persen: 100 }];
     else {
-      try { daftar = bagi.rapikan(db, null, { bawaan: lingkup }); } catch (e) { throw new Error(`"${a.nama}" adalah rekening bersama: pilih uang ini milik perusahaan mana, atau bagi persentasenya.`); }
+      try { daftar = await bagi.rapikan(db, null, { bawaan: lingkup }); } catch (e) { throw new Error(`"${a.nama}" adalah rekening bersama: pilih uang ini milik perusahaan mana, atau bagi persentasenya.`); }
     }
-  } else daftar = bagi.rapikan(db, untuk);
+  } else daftar = await bagi.rapikan(db, untuk);
   const tambah = db.prepare('INSERT INTO kas_bagi (mutasi_id, perusahaan_id, jumlah) VALUES (?, ?, ?)');
   const tanda = jumlahBertanda < 0 ? -1 : 1;
-  for (const x of bagi.pecah(Math.abs(jumlahBertanda), daftar)) if (x.jumlah) tambah.run(idMutasi, x.perusahaan_id, tanda * x.jumlah);
+  for (const x of bagi.pecah(Math.abs(jumlahBertanda), daftar)) if (x.jumlah) await tambah.run(idMutasi, x.perusahaan_id, tanda * x.jumlah);
   return daftar;
 }
 
@@ -168,19 +170,19 @@ function tandaiUntuk(db, a, idMutasi, jumlahBertanda, untuk, lingkup = 0) {
  * Catat uang masuk / keluar di satu akun. `arah` = "masuk" atau "keluar".
  * `sumber` + `ref_id` diisi kalau mutasi ini dibuat otomatis oleh menu lain.
  */
-function catat(db, { tanggal, akun_id, arah, jumlah, kategori, keterangan = '' }, oleh = '', { sumber = 'manual', ref_id = null, untuk, lingkup = 0 } = {}) {
-  const a = ambilAkun(db, akun_id);
+async function catat(db, { tanggal, akun_id, arah, jumlah, kategori, keterangan = '' }, oleh = '', { sumber = 'manual', ref_id = null, untuk, lingkup = 0 } = {}) {
+  const a = await ambilAkun(db, akun_id);
   if (!a.aktif) throw new Error(`Akun "${a.nama}" sudah dinonaktifkan.`);
   if (!KATEGORI[arah]) throw new Error('Pilih uang masuk atau uang keluar.');
   if (!KATEGORI[arah][kategori]) throw new Error('Pilih kategori.');
   const n = uang(jumlah, 'Jumlah');
-  pastikanTerbuka(db, tanggalSah(tanggal));
-  const id = Number(db.prepare(`INSERT INTO kas_mutasi (tanggal, akun_id, jumlah, kategori, keterangan, sumber, ref_id, oleh, dibuat)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(tanggalSah(tanggal), a.id, arah === 'masuk' ? n : -n, kategori, teks(keterangan, 200), sumber, ref_id, oleh, sekarang()).lastInsertRowid);
+  await pastikanTerbuka(db, tanggalSah(tanggal));
+  const id = Number((await db.prepare(`INSERT INTO kas_mutasi (tanggal, akun_id, jumlah, kategori, keterangan, sumber, ref_id, oleh, dibuat)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(tanggalSah(tanggal), a.id, arah === 'masuk' ? n : -n, kategori, teks(keterangan, 200), sumber, ref_id, oleh, sekarang())).lastInsertRowid);
   // Kalau penandaannya gagal (misalnya rekening bersama belum dipilih untuk siapa), mutasinya tidak jadi dicatat.
-  try { pastikanTerbuka(db, tanggalSah(tanggal), tandaiUntuk(db, a, id, arah === 'masuk' ? n : -n, untuk, lingkup)); } catch (e) {
-    db.prepare('DELETE FROM kas_bagi WHERE mutasi_id = ?').run(id);
-    db.prepare('DELETE FROM kas_mutasi WHERE id = ?').run(id);
+  try { await pastikanTerbuka(db, tanggalSah(tanggal), await tandaiUntuk(db, a, id, arah === 'masuk' ? n : -n, untuk, lingkup)); } catch (e) {
+    await db.prepare('DELETE FROM kas_bagi WHERE mutasi_id = ?').run(id);
+    await db.prepare('DELETE FROM kas_mutasi WHERE id = ?').run(id);
     throw e;
   }
   return id;
@@ -193,67 +195,75 @@ function catat(db, { tanggal, akun_id, arah, jumlah, kategori, keterangan = '' }
  * pihaknya berbeda perusahaan, transfer ini dihitung sebagai PEMBAYARAN antar perusahaan (lihat src/layanan-antar.js).
  * Dijalankan DI DALAM transaksi pemanggil.
  */
-function transfer(db, { tanggal, dari, ke, jumlah, keterangan = '', untuk_dari: untukDari, untuk_ke: untukKe }, oleh = '', { lingkup = 0, pindahBagian = false } = {}) {
-  const a = ambilAkun(db, dari); const b = ambilAkun(db, ke);
+async function transfer(db, { tanggal, dari, ke, jumlah, keterangan = '', untuk_dari: untukDari, untuk_ke: untukKe }, oleh = '', { lingkup = 0, pindahBagian = false } = {}) {
+  const a = await ambilAkun(db, dari); const b = await ambilAkun(db, ke);
   // Akun yang sama hanya boleh untuk memindahkan bagian antar perusahaan di dalam satu rekening bersama.
   if (a.id === b.id && !(pindahBagian && a.bersama)) throw new Error('Akun asal dan tujuan tidak boleh sama.');
   if (!a.aktif || !b.aktif) throw new Error('Akun yang dinonaktifkan tidak bisa dipakai.');
   const n = uang(jumlah, 'Jumlah');
   const tgl = tanggalSah(tanggal);
-  pastikanTerbuka(db, tgl);
+  await pastikanTerbuka(db, tgl);
   const ket = teks(keterangan, 200);
   const tambah = db.prepare(`INSERT INTO kas_mutasi (tanggal, akun_id, jumlah, kategori, keterangan, sumber, oleh, dibuat)
     VALUES (?, ?, ?, 'transfer', ?, 'transfer', ?, ?)`);
-  const keluar = Number(tambah.run(tgl, a.id, -n, ket || `Transfer ke ${b.nama}`, oleh, sekarang()).lastInsertRowid);
-  const masuk = Number(tambah.run(tgl, b.id, n, ket || `Transfer dari ${a.nama}`, oleh, sekarang()).lastInsertRowid);
-  db.prepare('UPDATE kas_mutasi SET pasangan_id = ? WHERE id = ?').run(masuk, keluar);
-  db.prepare('UPDATE kas_mutasi SET pasangan_id = ? WHERE id = ?').run(keluar, masuk);
+  const keluar = Number((await tambah.run(tgl, a.id, -n, ket || `Transfer ke ${b.nama}`, oleh, sekarang())).lastInsertRowid);
+  const masuk = Number((await tambah.run(tgl, b.id, n, ket || `Transfer dari ${a.nama}`, oleh, sekarang())).lastInsertRowid);
+  await db.prepare('UPDATE kas_mutasi SET pasangan_id = ? WHERE id = ?').run(masuk, keluar);
+  await db.prepare('UPDATE kas_mutasi SET pasangan_id = ? WHERE id = ?').run(keluar, masuk);
   const satu = (v) => (parseInt(v, 10) ? parseInt(v, 10) : undefined);
-  const pihakDari = tandaiUntuk(db, a, keluar, -n, a.bersama ? satu(untukDari) : undefined, lingkup)[0].perusahaan_id;
-  const pihakKe = tandaiUntuk(db, b, masuk, n, b.bersama ? (satu(untukKe) || pihakDari) : undefined, lingkup)[0].perusahaan_id;
-  pastikanTerbuka(db, tgl, [pihakDari, pihakKe]);
+  const pihakDari = (await tandaiUntuk(db, a, keluar, -n, a.bersama ? satu(untukDari) : undefined, lingkup))[0].perusahaan_id;
+  const pihakKe = (await tandaiUntuk(db, b, masuk, n, b.bersama ? (satu(untukKe) || pihakDari) : undefined, lingkup))[0].perusahaan_id;
+  await pastikanTerbuka(db, tgl, [pihakDari, pihakKe]);
   return keluar;
 }
 
 /** Hapus mutasi yang salah catat. Mutasi otomatis dihapus dari menu asalnya; transfer dihapus sepasang. */
-function hapus(db, id) {
-  const m = db.prepare('SELECT * FROM kas_mutasi WHERE id = ?').get(parseInt(id, 10) || 0);
+async function hapus(db, id) {
+  const m = await db.prepare('SELECT * FROM kas_mutasi WHERE id = ?').get(parseInt(id, 10) || 0);
   if (!m) throw new Error('Mutasi tidak ditemukan.');
   if (m.sumber === 'tagihan') throw new Error('Mutasi ini berasal dari pembayaran tagihan. Hapus pembayarannya di menu Tagihan Pemasok.');
   if (m.sumber === 'pencairan') throw new Error('Mutasi ini berasal dari upload pencairan marketplace dan tidak bisa dihapus. Kalau salah akun, pindahkan dengan Transfer antar akun.');
   if (SUMBER_OTOMATIS[m.sumber]) throw new Error(SUMBER_OTOMATIS[m.sumber]);
   if (m.sumber === 'retur_beli') throw new Error('Mutasi ini berasal dari Retur ke Pemasok. Batalkan returnya di menu itu.');
-  pastikanTerbuka(db, m.tanggal, untukMutasi(db, m));
-  db.prepare('DELETE FROM kas_bagi WHERE mutasi_id = ? OR mutasi_id = ?').run(m.id, m.pasangan_id || 0);
-  db.prepare('DELETE FROM kas_mutasi WHERE id = ? OR id = ?').run(m.id, m.pasangan_id || 0);
+  await pastikanTerbuka(db, m.tanggal, await untukMutasi(db, m));
+  await db.prepare('DELETE FROM kas_bagi WHERE mutasi_id = ? OR mutasi_id = ?').run(m.id, m.pasangan_id || 0);
+  await db.prepare('DELETE FROM kas_mutasi WHERE id = ? OR id = ?').run(m.id, m.pasangan_id || 0);
   return true;
 }
 
 /** Dipanggil menu lain saat catatan asalnya dihapus / dibatalkan. */
-function hapusDariSumber(db, sumber, refId) {
-  for (const m of db.prepare('SELECT tanggal FROM kas_mutasi WHERE sumber = ? AND ref_id = ?').all(sumber, refId)) pastikanTerbuka(db, m.tanggal);
-  db.prepare('DELETE FROM kas_bagi WHERE mutasi_id IN (SELECT id FROM kas_mutasi WHERE sumber = ? AND ref_id = ?)').run(sumber, refId);
-  return Number(db.prepare('DELETE FROM kas_mutasi WHERE sumber = ? AND ref_id = ?').run(sumber, refId).changes);
+async function hapusDariSumber(db, sumber, refId) {
+  for (const m of await db.prepare('SELECT tanggal FROM kas_mutasi WHERE sumber = ? AND ref_id = ?').all(sumber, refId)) await pastikanTerbuka(db, m.tanggal);
+  await db.prepare('DELETE FROM kas_bagi WHERE mutasi_id IN (SELECT id FROM kas_mutasi WHERE sumber = ? AND ref_id = ?)').run(sumber, refId);
+  return Number((await db.prepare('DELETE FROM kas_mutasi WHERE sumber = ? AND ref_id = ?').run(sumber, refId)).changes);
 }
 
 /** Mutasi (terbaru dulu) beserta ringkasan masuk / keluar pada rentang yang dipilih. */
-function daftarMutasi(db, { akun = '', bulan = '', cari = '', lingkup = 0 } = {}) {
+async function daftarMutasi(db, { akun = '', bulan = '', cari = '', lingkup = 0 } = {}) {
   const syarat = []; const nilai = [];
   if ((parseInt(lingkup, 10) || 0) !== 0) syarat.push(`m.akun_id IN (SELECT a.id FROM kas_akun a WHERE ${sqlAkunTerlihat('a', lingkup)})`);
-  const banyak = perusahaan.daftar(db).length > 1;
+  const banyak = (await perusahaan.daftar(db)).length > 1;
   const idAkun = parseInt(akun, 10) || 0;
   if (idAkun) { syarat.push('m.akun_id = ?'); nilai.push(idAkun); }
   if (/^\d{4}-\d{2}$/.test(String(bulan))) { syarat.push('m.tanggal LIKE ?'); nilai.push(`${bulan}%`); }
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
   if (kata) { syarat.push('m.keterangan LIKE ?'); nilai.push(`%${kata}%`); }
   const di = syarat.length ? `WHERE ${syarat.join(' AND ')}` : '';
-  const baris = db.prepare(`SELECT m.id, m.tanggal, m.akun_id, a.nama AS akun, m.jumlah, m.kategori, m.keterangan, m.sumber, m.oleh
-    FROM kas_mutasi m JOIN kas_akun a ON a.id = m.akun_id ${di} ORDER BY m.tanggal DESC, m.id DESC LIMIT 500`).all(...nilai)
-    .map((m) => ({ ...m, nama_kategori: NAMA_KATEGORI[m.kategori] || m.kategori,
-      // Untuk perusahaan mana (hanya ditampilkan kalau perusahaannya lebih dari satu).
-      untuk: banyak ? untukMutasi(db, m).map((u, i, semua) => `${namaP(db, u.perusahaan_id)}${semua.length > 1 ? ` Rp${Math.abs(Math.round(u.jumlah)).toLocaleString('id-ID')}` : ''}`).join(' · ') : undefined }));
+  const baris = [];
+  for (const m of await db.prepare(`SELECT m.id, m.tanggal, m.akun_id, a.nama AS akun, m.jumlah, m.kategori, m.keterangan, m.sumber, m.oleh
+    FROM kas_mutasi m JOIN kas_akun a ON a.id = m.akun_id ${di} ORDER BY m.tanggal DESC, m.id DESC LIMIT 500`).all(...nilai)) {
+    // Untuk perusahaan mana (hanya ditampilkan kalau perusahaannya lebih dari satu).
+    let untuk;
+    if (banyak) {
+      const semua = await untukMutasi(db, m);
+      const tulisan = [];
+      for (const u of semua) tulisan.push(`${await namaP(db, u.perusahaan_id)}${semua.length > 1 ? ` Rp${Math.abs(Math.round(u.jumlah)).toLocaleString('id-ID')}` : ''}`);
+      untuk = tulisan.join(' · ');
+    }
+    baris.push({ ...m, nama_kategori: NAMA_KATEGORI[m.kategori] || m.kategori, untuk });
+  }
   // Transfer antar akun tidak dihitung sebagai pemasukan / pengeluaran usaha (kecuali sedang melihat satu akun).
-  const jumlah = db.prepare(`SELECT COALESCE(SUM(CASE WHEN m.jumlah > 0 THEN m.jumlah END), 0) AS masuk,
+  const jumlah = await db.prepare(`SELECT COALESCE(SUM(CASE WHEN m.jumlah > 0 THEN m.jumlah END), 0) AS masuk,
       COALESCE(SUM(CASE WHEN m.jumlah < 0 THEN -m.jumlah END), 0) AS keluar
     FROM kas_mutasi m ${di}${idAkun ? '' : `${di ? ' AND' : ' WHERE'} m.sumber <> 'transfer'`}`).get(...nilai);
   return { baris, masuk: jumlah.masuk, keluar: jumlah.keluar };
@@ -272,10 +282,10 @@ function kategoriManual() {
  * yang positif menurut besar bagiannya. Dipakai menu Hutang Antar Perusahaan, Buku Besar, dan Arus Kas supaya
  * ketiganya menunjukkan angka yang sama.
  */
-function minusBersama(db) {
+async function minusBersama(db) {
   const hasil = [];
-  for (const a of db.prepare('SELECT id, nama FROM kas_akun WHERE bersama = 1').all()) {
-    const bagian = bagianBersama(db, a.id);
+  for (const a of await db.prepare('SELECT id, nama FROM kas_akun WHERE bersama = 1').all()) {
+    const bagian = await bagianBersama(db, a.id);
     const plus = bagian.filter((b) => b.saldo > 0);
     const totalPlus = plus.reduce((s, b) => s + b.saldo, 0);
     for (const minus of bagian.filter((b) => b.saldo < 0)) {
@@ -291,10 +301,10 @@ function minusBersama(db) {
 }
 
 /** Uang milik satu perusahaan saat ini: saldo rekening miliknya ditambah bagiannya di rekening bersama. */
-function saldoPerusahaan(db, idPerusahaan) {
+async function saldoPerusahaan(db, idPerusahaan) {
   const idP = parseInt(idPerusahaan, 10) || 0;
   let total = 0;
-  for (const a of daftarAkun(db)) {
+  for (const a of await daftarAkun(db)) {
     if (a.bersama) total += (a.bagian.find((b) => b.perusahaan_id === idP) || {}).saldo || 0;
     else if (a.perusahaan_id === idP) total += a.saldo;
   }

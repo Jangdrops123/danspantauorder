@@ -27,14 +27,14 @@ function bulanSah(b) {
 }
 
 /** Pembuat fungsi penghitung modal (HPP) satu pesanan. Dipakai laporan laba dan Buku Besar supaya angkanya sama. */
-function penghitungHpp(db) {
+async function penghitungHpp(db) {
   const barang = new Map();
   const menurutId = new Map();
   // Kode yang sama bisa ada di beberapa perusahaan, jadi kuncinya "perusahaan|kode".
-  for (const b of db.prepare('SELECT id, kode, modal, jenis, perusahaan_id FROM barang').all()) { barang.set(`${b.perusahaan_id}|${b.kode.toLowerCase()}`, b); menurutId.set(b.id, b); }
-  const milikPesanan = (orderId) => require('./layanan-perusahaan').milikPesanan(db, orderId);
+  for (const b of await db.prepare('SELECT id, kode, modal, jenis, perusahaan_id FROM barang').all()) { barang.set(`${b.perusahaan_id}|${b.kode.toLowerCase()}`, b); menurutId.set(b.id, b); }
+  const milikPesanan = async (orderId) => await require('./layanan-perusahaan').milikPesanan(db, orderId);
   const isiBundle = new Map();
-  for (const i of db.prepare('SELECT bundle_id, barang_id, jumlah FROM bundle_isi').all()) {
+  for (const i of await db.prepare('SELECT bundle_id, barang_id, jumlah FROM bundle_isi').all()) {
     if (!isiBundle.has(i.bundle_id)) isiBundle.set(i.bundle_id, []);
     isiBundle.get(i.bundle_id).push(i);
   }
@@ -44,21 +44,21 @@ function penghitungHpp(db) {
   const ambilItem = db.prepare('SELECT sku, jumlah FROM order_items WHERE order_id = ?');
   const ambilPotret = db.prepare('SELECT barang_id, jumlah FROM kebutuhan_pesanan WHERE order_id = ?');
   /** Modal satu pesanan (barang + dus); `lengkap` = false kalau ada yang modalnya belum diisi; `kemasan` = bagian dusnya saja. */
-  return (orderId) => {
+  return async (orderId) => {
     let total = 0;
     let lengkap = true;
-    const kunci = new Map(ambilKunci.all(orderId).map((r) => [r.barang_id, r.modal]));
+    const kunci = new Map((await ambilKunci.all(orderId)).map((r) => [r.barang_id, r.modal]));
     // Pesanan yang barangnya sudah keluar dihitung dari catatan barang keluarnya, supaya mengubah aturan bundle
     // belakangan tidak mengubah laba pesanan lama.
-    const potret = ambilPotret.all(orderId);
+    const potret = await ambilPotret.all(orderId);
     for (const d of potret) {
       const c = menurutId.get(d.barang_id);
       const m = c ? (kunci.has(c.id) ? kunci.get(c.id) : c.modal) || 0 : 0;
       if (!m) lengkap = false;
       total += m * d.jumlah;
     }
-    const pemilik = potret.length ? 0 : milikPesanan(orderId);
-    for (const it of ambilItem.all(orderId)) {
+    const pemilik = potret.length ? 0 : await milikPesanan(orderId);
+    for (const it of await ambilItem.all(orderId)) {
       const kode = pecahSku(it.sku);
       if (!kode.length) lengkap = false;
       if (potret.length) continue;
@@ -75,7 +75,7 @@ function penghitungHpp(db) {
       }
     }
     let kemasan = 0;
-    for (const d of ambilDus.all(orderId)) {
+    for (const d of await ambilDus.all(orderId)) {
       const c = menurutId.get(d.barang_id);
       const m = c ? (kunci.has(c.id) ? kunci.get(c.id) : c.modal) || 0 : 0;
       if (!m) lengkap = false;
@@ -85,9 +85,9 @@ function penghitungHpp(db) {
   };
 }
 
-function laporanKeuangan(db, { bulan, toko = '', perusahaan = 0 } = {}) {
+async function laporanKeuangan(db, { bulan, toko = '', perusahaan = 0 } = {}) {
   const bln = bulanSah(bulan);
-  const hpp = penghitungHpp(db);
+  const hpp = await penghitungHpp(db);
 
   const idToko = parseInt(toko, 10) || 0;
   const S = require('./layanan-perusahaan').sqlLingkup(perusahaan);
@@ -110,10 +110,10 @@ function laporanKeuangan(db, { bulan, toko = '', perusahaan = 0 } = {}) {
 
   // 1. Pesanan selesai: uangnya cair di bulan ini.
   let tanpaModal = 0;
-  const selesai = db.prepare(`SELECT ${kolom} FROM orders o WHERE o.status = 'selesai' AND o.cair_pada LIKE ? ${saring} ORDER BY o.cair_pada DESC, o.id DESC`)
+  const selesai = await db.prepare(`SELECT ${kolom} FROM orders o WHERE o.status = 'selesai' AND o.cair_pada LIKE ? ${saring} ORDER BY o.cair_pada DESC, o.id DESC`)
     .all(`${bln}%`, ...nilaiToko);
   for (const o of selesai) {
-    const h = hpp(o.id);
+    const h = await hpp(o.id);
     o.hpp = h.total;
     o.modal_lengkap = h.lengkap;
     o.laba = o.cair_jumlah - h.total;
@@ -130,7 +130,7 @@ function laporanKeuangan(db, { bulan, toko = '', perusahaan = 0 } = {}) {
 
   // 1b. Penjualan kasir toko offline bulan ini (yang dibatalkan tidak ikut). Masuk angka yang sama dengan pesanan selesai.
   const kasir = { transaksi: 0, nilai: 0, hpp: 0 };
-  for (const p of pos.penjualanBulan(db, bln, idToko, perusahaan)) {
+  for (const p of await pos.penjualanBulan(db, bln, idToko, perusahaan)) {
     for (const w of [total, wadahToko({ marketplace: 'offline', toko_id: p.toko_id, toko: p.toko })]) {
       w.pesanan += p.transaksi; w.nilaiJual += p.nilai; w.cair += p.nilai; w.hpp += p.hpp; w.laba += p.nilai - p.hpp;
     }
@@ -138,11 +138,11 @@ function laporanKeuangan(db, { bulan, toko = '', perusahaan = 0 } = {}) {
   }
 
   // 2. Retur yang barangnya diterima di bulan ini.
-  for (const o of db.prepare(`SELECT ${kolom}, o.retur_kondisi FROM orders o WHERE o.retur_diterima_pada LIKE ? ${saring}`).all(`${bln}%`, ...nilaiToko)) {
+  for (const o of await db.prepare(`SELECT ${kolom}, o.retur_kondisi FROM orders o WHERE o.retur_diterima_pada LIKE ? ${saring}`).all(`${bln}%`, ...nilaiToko)) {
     // Pesanan tanpa catatan rijek (misalnya SKU-nya kosong) tetap dihitung rugi sebesar modalnya.
-    const rugi = o.retur_kondisi === 'rijek' ? (rijek.rugiRetur(db, o.id) ?? hpp(o.id).total) : 0;
+    const rugi = o.retur_kondisi === 'rijek' ? (await rijek.rugiRetur(db, o.id) ?? (await hpp(o.id)).total) : 0;
     // Dus pesanan retur tidak kembali ke stok: nilainya menjadi beban, apa pun kondisi barangnya.
-    const dus = hpp(o.id).kemasan;
+    const dus = (await hpp(o.id)).kemasan;
     for (const w of [total, wadahToko(o)]) {
       if (o.retur_kondisi === 'rijek') { w.rijek++; w.rugiRijek += rugi; } else w.returBaik++;
       w.bebanKemasan += dus;
@@ -152,25 +152,25 @@ function laporanKeuangan(db, { bulan, toko = '', perusahaan = 0 } = {}) {
   // 2b. Uang kembali tanpa barang kembali (dari Desty) yang selesai di bulan ini: barangnya tidak kembali dan uangnya
   // tidak cair, jadi modalnya menjadi rugi. Pesanan yang tetap cair (uang kembali sebagian) sudah dihitung di bagian 1.
   const returUang = { pesanan: 0, rugi: 0 };
-  for (const o of db.prepare(`SELECT ${kolom} FROM orders o WHERE ${syaratRugiUang()} AND o.retur_tb_pada LIKE ? ${saring}`).all(`${bln}%`, ...nilaiToko)) {
-    const rugi = hpp(o.id).total;
+  for (const o of await db.prepare(`SELECT ${kolom} FROM orders o WHERE ${syaratRugiUang()} AND o.retur_tb_pada LIKE ? ${saring}`).all(`${bln}%`, ...nilaiToko)) {
+    const rugi = (await hpp(o.id)).total;
     for (const w of [total, wadahToko(o)]) { w.rijek++; w.rugiRijek += rugi; }
     returUang.pesanan++; returUang.rugi += rugi;
   }
 
-  const gudang = idToko ? { pcs: 0, rugi: 0 } : rijek.rugiGudang(db, bln, perusahaan);
+  const gudang = idToko ? { pcs: 0, rugi: 0 } : await rijek.rugiGudang(db, bln, perusahaan);
   // Barang keluar manual yang dipilih "jadi biaya". Tidak terikat toko, jadi hanya masuk total.
   // Barang keluar yang jadi biaya sudah terpisah per perusahaan (barangnya milik satu perusahaan); per toko tidak.
-  const keluar = idToko ? { pcs: 0, nilai: 0 } : biayaKeluar(db, bln, perusahaan);
+  const keluar = idToko ? { pcs: 0, nilai: 0 } : await biayaKeluar(db, bln, perusahaan);
   // Biaya usaha dari menu Pengeluaran (bulan tanggal biayanya). Tidak terikat toko, jadi hanya masuk total.
-  const biaya = tanpaUmum ? { total: 0, perKategori: [] } : require('./layanan-pengeluaran').totalBulan(db, bln, { pkp: ambilPajak(db, perusahaan).pkp, perusahaan });
+  const biaya = tanpaUmum ? { total: 0, perKategori: [] } : await require('./layanan-pengeluaran').totalBulan(db, bln, { pkp: (await ambilPajak(db, perusahaan)).pkp, perusahaan });
   // Transfer stok ke perusahaan lain: laba (harga transfer - HPP) dan rugi barang yang tidak sampai, bagi PENGIRIM.
-  const transfer = tanpaUmum ? { pcs: 0, nilai: 0, laba: 0, hilang: 0, rugi: 0 } : require('./layanan-transfer').hasilBulan(db, bln, perusahaan);
+  const transfer = tanpaUmum ? { pcs: 0, nilai: 0, laba: 0, hilang: 0, rugi: 0 } : await require('./layanan-transfer').hasilBulan(db, bln, perusahaan);
 
   // 3. Keadaan sekarang (tidak tergantung bulan): uang yang masih di jalan.
-  const jalan = db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(o.total), 0) AS nilai FROM orders o WHERE o.status = 'dikirim' ${saring}`).get(...nilaiToko);
+  const jalan = await db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(o.total), 0) AS nilai FROM orders o WHERE o.status = 'dikirim' ${saring}`).get(...nilaiToko);
 
-  const bulanAda = db.prepare("SELECT DISTINCT substr(cair_pada, 1, 7) AS b FROM orders WHERE cair_pada IS NOT NULL ORDER BY b DESC LIMIT 36").all().map((r) => r.b);
+  const bulanAda = (await db.prepare("SELECT DISTINCT substr(cair_pada, 1, 7) AS b FROM orders WHERE cair_pada IS NOT NULL ORDER BY b DESC LIMIT 36").all()).map((r) => r.b);
   if (!bulanAda.includes(bln)) bulanAda.unshift(bln);
 
   return {
@@ -190,10 +190,10 @@ function laporanKeuangan(db, { bulan, toko = '', perusahaan = 0 } = {}) {
     tanpaModal,
     belumCair: { pesanan: jalan.n, nilai: jalan.nilai },
     // Perkiraan pajak dari nilai jual bulan ini, memakai tarif di Admin > Pengaturan Pajak.
-    pajak: (() => {
-      const p = { ...ambilPajak(db, perusahaan), ...perkiraanPajak(ambilPajak(db, perusahaan), total.nilaiJual) };
+    pajak: await (async () => {
+      const p = { ...await ambilPajak(db, perusahaan), ...perkiraanPajak(await ambilPajak(db, perusahaan), total.nilaiJual) };
       // PPN masukan = PPN yang dibayar ke pemasok (dari tagihan bulan ini). Hanya usaha PKP yang bisa mengkreditkannya.
-      p.ppnMasukan = require('./layanan-tagihan').ppnMasukan(db, bln, perusahaan);
+      p.ppnMasukan = await require('./layanan-tagihan').ppnMasukan(db, bln, perusahaan);
       p.ppnKurangBayar = p.pkp ? p.ppnNilai - p.ppnMasukan : null;
       return p;
     })(),

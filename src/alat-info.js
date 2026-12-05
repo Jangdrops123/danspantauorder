@@ -20,15 +20,15 @@ const folderData = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
     console.log(`${p.username}: ${perintah === 'pengembang' ? 'sekarang akun pengembang' : 'bukan pengembang lagi'}`);
   } else if (perintah === 'terbit') {
     if (!a || !b) throw new Error('Pemakaian: terbit <judul> <file-isi.txt> [file-lampiran]');
-    const penulis = db.prepare('SELECT id, nama FROM pengguna WHERE pengembang = 1 AND aktif = 1 ORDER BY id LIMIT 1').get();
+    const penulis = await db.prepare('SELECT id, nama FROM pengguna WHERE pengembang = 1 AND aktif = 1 ORDER BY id LIMIT 1').get();
     if (!penulis) throw new Error('Belum ada akun pengembang. Jalankan dulu: pengembang <username>');
-    if (db.prepare('SELECT 1 AS x FROM info WHERE judul = ?').get(a)) throw new Error('Info dengan judul itu sudah ada (tidak dibuat dua kali).');
+    if (await db.prepare('SELECT 1 AS x FROM info WHERE judul = ?').get(a)) throw new Error('Info dengan judul itu sudah ada (tidak dibuat dua kali).');
     const lampiran = c ? { buf: fs.readFileSync(c), nama: path.basename(c) } : null;
     const id = await transaksi(db, async () => await info.simpan(db, folderLampiran, 0, { judul: a, isi: fs.readFileSync(b, 'utf8'), terbit: true }, lampiran, penulis));
     console.log(`Info nomor ${id} terbit${lampiran ? ' dengan lampiran' : ''}.`);
   } else if (perintah === 'daftar') {
-    console.log('Pengembang:', db.prepare('SELECT username FROM pengguna WHERE pengembang = 1').all().map((p) => p.username).join(', ') || '(belum ada)');
-    for (const i of db.prepare('SELECT id, judul, terbit, lampiran_nama FROM info ORDER BY id').all()) console.log(`#${i.id} ${i.terbit ? 'terbit' : 'draf'} · ${i.judul}${i.lampiran_nama ? ` · lampiran: ${i.lampiran_nama}` : ''}`);
+    console.log('Pengembang:', (await db.prepare('SELECT username FROM pengguna WHERE pengembang = 1').all()).map((p) => p.username).join(', ') || '(belum ada)');
+    for (const i of await db.prepare('SELECT id, judul, terbit, lampiran_nama FROM info ORDER BY id').all()) console.log(`#${i.id} ${i.terbit ? 'terbit' : 'draf'} · ${i.judul}${i.lampiran_nama ? ` · lampiran: ${i.lampiran_nama}` : ''}`);
   } else {
     console.log('Perintah: pengembang <username> | cabut <username> | terbit <judul> <file-isi.txt> [file-lampiran] | daftar');
   }

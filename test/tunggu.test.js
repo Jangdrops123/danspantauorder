@@ -6,9 +6,9 @@ const master = require('../src/layanan-master-barang');
 const scan = require('../src/layanan-scan');
 const desty = require('../src/layanan-desty-produk');
 
-function pesanan(db, resi, sku) {
-  const id = Number(db.prepare("INSERT INTO orders (marketplace, no_pesanan, resi, dibuat, diubah, status) VALUES ('shopee', ?, ?, '2026-12-04', '2026-12-04', 'masuk')").run(`NO-${resi}`, resi).lastInsertRowid);
-  db.prepare('INSERT INTO order_items (order_id, sku, jumlah) VALUES (?, ?, 1)').run(id, sku);
+async function pesanan(db, resi, sku) {
+  const id = Number((await db.prepare("INSERT INTO orders (marketplace, no_pesanan, resi, dibuat, diubah, status) VALUES ('shopee', ?, ?, '2026-12-04', '2026-12-04', 'masuk')").run(`NO-${resi}`, resi)).lastInsertRowid);
+  await db.prepare('INSERT INTO order_items (order_id, sku, jumlah) VALUES (?, ?, 1)').run(id, sku);
   return id;
 }
 const stokDari = async (db, idP, kode) => (await stok.ambilBarang(db, (await stok.cariBarang(db, kode, idP)).id)).stok;
@@ -34,8 +34,8 @@ test('scan ditolak', async () => {
   const h = await scan.scanTahap(db, 'R1', 'ambil', 'uji');
   assert.strictEqual(h.hasil, 'sku_belum_terdaftar');
   assert.deepStrictEqual(h.sku, ['Baru 1']);
-  assert.strictEqual(db.prepare("SELECT ambil_pada FROM orders WHERE resi = 'R1'").get().ambil_pada, null);
-  assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM mutasi_stok').get().n, 0);
+  assert.strictEqual((await db.prepare("SELECT ambil_pada FROM orders WHERE resi = 'R1'").get()).ambil_pada, null);
+  assert.strictEqual((await db.prepare('SELECT COUNT(*) AS n FROM mutasi_stok').get()).n, 0);
   assert.strictEqual(idP > 0, true);
 });
 
