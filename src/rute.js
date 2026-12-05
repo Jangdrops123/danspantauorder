@@ -3,7 +3,7 @@ const path = require('node:path');
 const express = require('express');
 const multer = require('multer');
 const auth = require('./auth');
-const { ambilPengaturan, simpanPengaturan, DAFTAR_TEMA } = require('./db');
+const { ambilPengaturan, simpanPengaturan, DAFTAR_TEMA, PESAN_SIBUK } = require('./db');
 const { bacaOrder } = require('./parser-order');
 const { bacaPencairan } = require('./parser-pencairan');
 const order = require('./layanan-order');
@@ -401,16 +401,20 @@ async function buatRute(db, { folderVideo, folderLogo, folderFoto, folderLampira
   pasangRuteTransfer(r, db, khususAdmin, butuh);
   pasangRuteAntar(r, db, khususAdmin, butuh);
 
-  // Kesalahan isian (misalnya sandi terlalu pendek) dikembalikan sebagai pesan biasa.
-  r.use((err, req, res, next) => {
-    if (err && err.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ pesan: 'File terlalu besar.' });
-    if (err && err.type && err.status >= 400 && err.status < 500) return res.status(err.status).json({ pesan: 'Isi permintaan tidak bisa dibaca.' });
-    if (err && err.name === 'Error' && !err.code) return res.status(400).json({ pesan: err.message });
-    console.error(err);
-    res.status(500).json({ pesan: 'Terjadi kesalahan di server.' });
-  });
+  r.use(penanganGalat);
 
   return r;
+}
+
+// Kesalahan isian (misalnya sandi terlalu pendek) dikembalikan sebagai pesan biasa.
+function penanganGalat(err, req, res, next) {
+  if (err && err.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ pesan: 'File terlalu besar.' });
+  if (err && err.type && err.status >= 400 && err.status < 500) return res.status(err.status).json({ pesan: 'Isi permintaan tidak bisa dibaca.' });
+  // Deadlock atau menunggu kunci terlalu lama: baris sedang dipakai transaksi lain.
+  if (err && (err.code === '40P01' || err.code === '55P03')) return res.status(409).json({ pesan: PESAN_SIBUK });
+  if (err && err.name === 'Error' && !err.code) return res.status(400).json({ pesan: err.message });
+  console.error(err);
+  res.status(500).json({ pesan: 'Terjadi kesalahan di server.' });
 }
 
 const teks = (v) => (typeof v === 'string' ? v : '');
@@ -427,4 +431,4 @@ function namaFile(file) {
   return Buffer.from(file.originalname || '', 'latin1').toString('utf8').slice(0, 150);
 }
 
-module.exports = { buatRute };
+module.exports = { buatRute, penanganGalat };

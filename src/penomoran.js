@@ -4,7 +4,7 @@
 // Kode yang bisa dipakai di dalam format:
 //   {NOMOR}  nomor urut (wajib ada)        {TAHUN} 2026     {TH} 26
 //   {BULAN}  11                            {ROMAWI} XI
-const { transaksi, simpanPengaturan, nilaiPengaturan } = require('./db');
+const { simpanPengaturan, nilaiPengaturan } = require('./db');
 const { hariIni } = require('./waktu');
 
 const JENIS = {
@@ -95,19 +95,16 @@ async function contohNomor(db, jenis, tanggal = hariIni()) {
 
 /**
  * Ambil nomor berikutnya dan catat sebagai terpakai. Dipanggil saat dokumen benar-benar dibuat.
- * `dalamTransaksi` = pemanggil sudah berada di dalam transaksi (transaksi tidak bisa bersarang).
+ * Satu pernyataan atomik: baris penghitung terkunci sampai transaksi pemanggil selesai, jadi dua pemanggil
+ * serentak tidak pernah mendapat nomor yang sama. Opsi `{ dalamTransaksi }` masih diterima, tidak lagi diperlukan.
  */
-async function nomorBerikut(db, jenis, tanggal = hariIni(), { dalamTransaksi = false } = {}) {
+async function nomorBerikut(db, jenis, tanggal = hariIni()) {
   const aturan = (await ambilAturan(db))[jenis];
   if (!aturan) throw new Error('Jenis dokumen tidak dikenal.');
-  const jalankan = dalamTransaksi ? (d, kerja) => kerja() : transaksi;
-  return jalankan(db, async () => {
-    const periode = periodeUntuk(aturan.reset, tanggal);
-    const nomor = await terakhir(db, jenis, periode) + 1;
-    await db.prepare(`INSERT INTO nomor_dokumen (jenis, periode, terakhir) VALUES (?, ?, ?)
-      ON CONFLICT(jenis, periode) DO UPDATE SET terakhir = excluded.terakhir`).run(jenis, periode, nomor);
-    return bentuk(aturan, nomor, tanggal);
-  });
+  const periode = periodeUntuk(aturan.reset, tanggal);
+  const { terakhir: nomor } = await db.prepare(`INSERT INTO nomor_dokumen (jenis, periode, terakhir) VALUES (?, ?, 1)
+    ON CONFLICT (jenis, periode) DO UPDATE SET terakhir = nomor_dokumen.terakhir + 1 RETURNING terakhir`).get(jenis, periode);
+  return bentuk(aturan, nomor, tanggal);
 }
 
 module.exports = { JENIS, RESET, ambilAturan, simpanAturan, contohNomor, nomorBerikut, periksa, bentuk };

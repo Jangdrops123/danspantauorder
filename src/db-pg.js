@@ -49,15 +49,15 @@ async function bukaPool({ database, schema } = {}) {
   if (schema && !/^[A-Za-z0-9_]+$/.test(schema)) throw new Error(`Nama skema tidak valid: ${schema}`);
   // Lewat parameter startup (bukan SET) supaya tidak ada query yang berebut dengan query pertama pemakai.
   const options = `-c lock_timeout=30s${schema ? ` -c search_path=${schema},public` : ''}`;
-  const pool = new Pool({ max: 10, types: tipe, options, database });
-  pool.on('error', () => {}); // koneksi menganggur putus: pool membuat yang baru saat dibutuhkan
+  const pool = new Pool({ max: 10, types: tipe, options, database, connectionTimeoutMillis: 30000 });
+  pool.on('error', (e) => console.error('Koneksi database:', e.message)); // koneksi menganggur putus: pool membuat yang baru saat dibutuhkan
 
   const als = new AsyncLocalStorage();
   const lupaAwait = [];
   const aktif = process.env.DETEKTOR_AWAIT === '1'; // dibaca sekali; stack per query itu mahal
   let periksa = [];
   const janji = (kerja) => {
-    const p = new Janji((ok) => ok(kerja()));
+    const p = new Janji((ok) => ok(kerja().catch(sibukBilaPenuh)));
     if (!aktif) return p;
     p.asal = new Error('Query tanpa await').stack;
     if (!periksa.length) {
@@ -97,11 +97,28 @@ async function bukaPool({ database, schema } = {}) {
   };
 }
 
+const PESAN_SIBUK = 'Data sedang dipakai pengguna lain, silakan coba lagi.';
+
+// Pool penuh sampai connectionTimeoutMillis: galat pg tanpa kode; diberi kode lock_timeout supaya keluar sebagai 409.
+function sibukBilaPenuh(e) {
+  if (e && !e.code && /timeout exceeded when trying to connect/.test(e.message)) e.code = '55P03';
+  throw e;
+}
+
+/** Kunci baris `ids` di `tabel` (FOR UPDATE) sampai transaksi selesai. Urut id naik supaya dua pengunci tidak saling tunggu. */
+async function kunciBaris(db, tabel, ids) {
+  if (!/^[a-z_]+$/.test(tabel)) throw new Error(`Nama tabel tidak valid: ${tabel}`);
+  if (!db._als.getStore()) throw new Error('kunciBaris harus di dalam transaksi');
+  const daftar = [].concat(ids);
+  if (!daftar.length) return;
+  await db.prepare(`SELECT id FROM ${tabel} WHERE id = ANY(?::bigint[]) ORDER BY id FOR UPDATE`).all(daftar);
+}
+
 /** Beberapa perubahan sekaligus: gagal satu, batal semua. Di dalam transaksi menjadi SAVEPOINT bersarang. */
 async function transaksi(db, kerja) {
   const dalam = db._als.getStore();
   if (dalam) return titikSimpan(db, `sp_${++dalam.n}`, kerja);
-  const client = await db._pool.connect();
+  const client = await db._pool.connect().catch(sibukBilaPenuh);
   const toko = { client, n: 0, selesai: false };
   let rusak; // bila BEGIN atau ROLLBACK gagal, client dibuang (release(galat)) supaya tidak kembali ke pool dalam keadaan tak menentu
   const abaikan = () => {}; // putus saat dipegang: ditangani lewat galat query berikutnya; dilepas lagi di finally
@@ -137,10 +154,12 @@ async function titikSimpan(db, nama, kerja) {
     await q(`RELEASE ${nama}`);
     return hasil;
   } catch (e) {
-    await q(`ROLLBACK TO ${nama}`);
-    await q(`RELEASE ${nama}`);
+    try {
+      await q(`ROLLBACK TO ${nama}`);
+      await q(`RELEASE ${nama}`);
+    } catch (e2) { /* transaksi luar sudah rusak dan akan dibatalkan; yang penting galat aslinya */ }
     throw e;
   }
 }
 
-module.exports = { bukaPool, cekNamaDb, terjemah, transaksi, titikSimpan };
+module.exports = { bukaPool, cekNamaDb, terjemah, transaksi, titikSimpan, kunciBaris, PESAN_SIBUK };

@@ -1,7 +1,7 @@
 // Database aplikasi (PostgreSQL). Skema di src/skema.sql; lapisan koneksi dan transaksi di src/db-pg.js.
 const fs = require('node:fs');
 const path = require('node:path');
-const { bukaPool, transaksi, titikSimpan } = require('./db-pg');
+const { bukaPool, transaksi, titikSimpan, kunciBaris, PESAN_SIBUK } = require('./db-pg');
 
 const SKEMA = fs.readFileSync(path.join(__dirname, 'skema.sql'), 'utf8');
 
@@ -120,4 +120,4 @@ async function simpanPengaturan(db, kunci, nilai) {
     .run(kunci, String(nilai));
 }
 
-module.exports = { bukaDb, transaksi, titikSimpan, ambilPengaturan, simpanPengaturan, nilaiPengaturan, DAFTAR_TEMA };
+module.exports = { bukaDb, transaksi, titikSimpan, kunciBaris, PESAN_SIBUK, ambilPengaturan, simpanPengaturan, nilaiPengaturan, DAFTAR_TEMA };
