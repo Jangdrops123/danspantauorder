@@ -2,9 +2,21 @@
 const XLSX = require('xlsx');
 const { bukaDb } = require('../src/db');
 
+// Query yang lupa ditunggu, dari semua dbUji() di file tes ini. Tiap file tes berjalan di prosesnya sendiri, jadi
+// daftar yang tidak kosong saat proses selesai menggagalkan file itu.
+const semuaLupa = [];
+process.on('exit', () => {
+  const lupa = semuaLupa.flat();
+  if (!lupa.length) return;
+  console.error(`${lupa.length} query tanpa await:\n${lupa.join('\n\n')}`);
+  process.exitCode = 1;
+});
+
 function dbUji() {
+  // Database kosong: potretPesananLama tidak menemukan pesanan lama, jadi `db.siap` tidak perlu ditunggu.
   const db = bukaDb(':memory:');
-  const idP = db.prepare('SELECT MIN(id) AS id FROM perusahaan').get().id; // perusahaan utama, pemilik pesanan tanpa toko
+  semuaLupa.push(db.lupaAwait);
+  const idP = db.mentah.prepare('SELECT MIN(id) AS id FROM perusahaan').get().id; // perusahaan utama, pemilik pesanan tanpa toko
   return { db, idP };
 }
 

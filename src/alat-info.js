@@ -12,6 +12,7 @@ const info = require('./layanan-info');
 const folderData = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 (async () => {
   const db = bukaDb(path.join(folderData, 'pantau-order.db'));
+  await db.siap; // migrasi async potretPesananLama selesai dulu
   const folderLampiran = path.join(folderData, 'lampiran');
   const [, , perintah, a, b, c] = process.argv;
 

@@ -1016,10 +1016,9 @@ function bukaDb(lokasi) {
   if (tambahKolom(db, 'orders', 'kemasan_dicatat', 'INTEGER NOT NULL DEFAULT 0')) db.exec('UPDATE orders SET kemasan_dicatat = 1 WHERE ambil_pada IS NOT NULL');
   // Tanda isi pesanan saat barangnya dicatat keluar (lihat kebutuhan_pesanan). Pesanan yang sudah keluar sebelum
   // fitur ini ada dipotret sekarang, sekali saja, dengan aturan SKU yang berlaku saat ini.
-  // shortcut: potretPesananLama async (memakai layanan stok) sedangkan bukaDb sinkron. Di atas SQLite sinkron seluruh kerjanya
-  // selesai di antrean microtask sebelum permintaan apa pun dilayani; galatnya tetap menghentikan proses (penolakan tak tertangani).
-  // Naikkan bila migrasi ini harus selesai sebelum bukaDb kembali (Tahap 2 tidak membawa migrasi lama ini).
-  if (tambahKolom(db, 'orders', 'barang_tanda', 'TEXT')) require('./layanan-stok').potretPesananLama(db);
+  // potretPesananLama async (memakai layanan stok) sedangkan bukaDb sinkron: ia berjalan atas pegangan sinkron mentah dan
+  // selesai sesudah bukaDb kembali. Pemanggil yang memakai database lama menunggu `db.siap` dulu (server.js, alat-info.js).
+  const siap = tambahKolom(db, 'orders', 'barang_tanda', 'TEXT') ? require('./layanan-stok').potretPesananLama(db) : Promise.resolve();
   // Pesanan "Booking" Shopee (lewat Desty): belum punya nomor pesanan, dicatat dengan nomor booking-nya.
   tambahKolom(db, 'orders', 'booking', 'INTEGER NOT NULL DEFAULT 0');
   // Retur dari Desty: ada retur barang / tukar yang masih berlaku; atau hanya uang kembali (tidak ada barang yang ditunggu).
@@ -1088,7 +1087,43 @@ function bukaDb(lokasi) {
     }
     db.prepare("INSERT INTO pengaturan (kunci, nilai) VALUES ('migrasi_izin_pelanggan', '1')").run();
   }
-  return db;
+  return bungkusAsync(db, siap);
+}
+
+// Promise hasil query. `then` dipanggil oleh await / .then / .catch / .finally; yang tidak pernah dipanggil = lupa await.
+class Janji extends Promise {
+  static get [Symbol.species]() { return Promise; }
+  then(...a) { this.dipakai = true; return super.then(...a); }
+}
+
+/**
+ * Wajah async di atas DatabaseSync yang sama: get/all/run/exec mengembalikan Promise yang langsung selesai (SQLite tetap
+ * sinkron, jadi tidak ada permintaan lain yang bisa menyela di tengah transaksi). Promise yang tidak ditunggu sampai
+ * setImmediate berikutnya dicetak dan dicatat di `lupaAwait`. `mentah` = pegangan sinkron (untuk salin-ke-pg dan uji).
+ */
+function bungkusAsync(mentah, siap) {
+  const lupaAwait = [];
+  let periksa = [];
+  const janji = (kerja) => {
+    const p = new Janji((ok) => ok(kerja())); // galat SQL menjadi penolakan
+    p.asal = new Error('Query tanpa await').stack;
+    if (!periksa.length) {
+      setImmediate(() => {
+        for (const q of periksa) if (!q.dipakai) { console.error('Query tanpa await', q.asal); lupaAwait.push(q.asal); }
+        periksa = [];
+      });
+    }
+    periksa.push(p);
+    return p;
+  };
+  return {
+    mentah, siap, lupaAwait,
+    prepare(sql) {
+      const s = mentah.prepare(sql);
+      return { get: (...p) => janji(() => s.get(...p)), all: (...p) => janji(() => s.all(...p)), run: (...p) => janji(() => s.run(...p)) };
+    },
+    exec: (sql) => janji(() => mentah.exec(sql)),
+  };
 }
 
 function pisahBarangPerPerusahaan(db) {

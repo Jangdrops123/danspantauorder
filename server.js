@@ -40,6 +40,7 @@ if (require.main === module) {
     const folderData = process.env.DATA_DIR || path.join(__dirname, 'data');
     fs.mkdirSync(folderData, { recursive: true });
     const db = bukaDb(path.join(folderData, 'pantau-order.db'));
+    await db.siap; // migrasi async potretPesananLama selesai dulu
     const port = parseInt(process.env.PORT, 10) || 3400;
     // Video bukti disimpan di data/video/packing dan data/video/retur, nama file = nomor resi.
     const folderVideo = path.join(folderData, 'video');

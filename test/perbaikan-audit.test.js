@@ -21,14 +21,14 @@ async function ruteTiruan(pasang, db) {
   };
 }
 
-function duaPerusahaan() {
+async function duaPerusahaan() {
   const u = dbUji();
-  u.idB = Number(u.db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Dua', '2026-12-01')").run().lastInsertRowid);
+  u.idB = Number((await u.db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Dua', '2026-12-01')").run()).lastInsertRowid);
   return u;
 }
 
 test('faktur kasir perusahaan lain tidak bisa dibuka', async () => {
-  const { db, idP, idB } = duaPerusahaan();
+  const { db, idP, idB } = await duaPerusahaan();
   const tokoB = Number((await db.prepare("INSERT INTO toko (marketplace, nama, dibuat, perusahaan_id) VALUES ('offline', 'Kios B', '2026-12-01', ?)").run(idB)).lastInsertRowid);
   await db.prepare("INSERT INTO pos_jaga (toko_id, kasir_id, buka_pada) VALUES (?, 1, '2026-12-05 08:00:00')").run(tokoB);
   const idJual = Number((await db.prepare("INSERT INTO pos_jual (nomor, jaga_id, toko_id, waktu, total, total_qty, cara_bayar, dibayar) VALUES ('KS-B', 1, ?, '2026-12-05 09:00:00', 100, 1, 'tunai', 100)").run(tokoB)).lastInsertRowid);
@@ -40,7 +40,7 @@ test('faktur kasir perusahaan lain tidak bisa dibuka', async () => {
 });
 
 test('rekonsiliasi rekening perusahaan lain ditolak', async () => {
-  const { db, idP, idB } = duaPerusahaan();
+  const { db, idP, idB } = await duaPerusahaan();
   const akunB = await kas.simpanAkun(db, 0, { nama: 'BCA PT Dua', jenis: 'bank' }, { lingkup: idB });
   const baris = Number((await db.prepare("INSERT INTO bank_baris (akun_id, tanggal, jumlah, kunci, dibuat) VALUES (?, '2026-12-05', 5000, 'k1', '2026-12-05')").run(akunB)).lastInsertRowid);
   const minta = await ruteTiruan(require('../src/rute-pegawai').pasangRutePegawai, db);

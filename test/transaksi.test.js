@@ -25,3 +25,28 @@ test('titikSimpan membatalkan hanya bagiannya', async () => {
   });
   assert.deepStrictEqual((await db.prepare('SELECT jenis FROM unggahan').all()).map((r) => r.jenis), ['a']);
 });
+
+test('hasil db adalah Promise', async () => {
+  const { db } = dbUji();
+  const hasil = db.prepare('SELECT 1 AS x').get();
+  assert.ok(hasil instanceof Promise);
+  await hasil; // ditunggu agar detektor lupa-await tidak mencatatnya
+});
+
+test('setImmediate tidak berjalan di dalam transaksi', async () => {
+  const { db } = dbUji();
+  let sela = false;
+  await transaksi(db, async () => {
+    setImmediate(() => { sela = true; });
+    for (let i = 0; i < 50; i++) await db.prepare('SELECT 1').get();
+    assert.strictEqual(sela, false);
+  });
+});
+
+test('query tanpa await terdeteksi', async () => {
+  const { db } = dbUji();
+  db.prepare('SELECT 1').get();
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(db.lupaAwait.length, 1);
+  db.lupaAwait.length = 0; // dikosongkan agar pemeriksaan saat exit tidak menggagalkan file ini
+});
