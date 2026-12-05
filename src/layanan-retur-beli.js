@@ -43,7 +43,7 @@ async function daftar(db, { status = '', cari = '', perusahaan: idP = 0 } = {}) 
   if (parseInt(idP, 10) > 0) { syarat.push('r.perusahaan_id = ?'); nilai.push(parseInt(idP, 10)); }
   if (STATUS[status]) { syarat.push('r.status = ?'); nilai.push(status); }
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
-  if (kata) { syarat.push('(r.nomor LIKE ? OR s.nama LIKE ? OR r.alasan LIKE ?)'); nilai.push(`%${kata}%`, `%${kata}%`, `%${kata}%`); }
+  if (kata) { syarat.push('(r.nomor ILIKE ? OR s.nama ILIKE ? OR r.alasan ILIKE ?)'); nilai.push(`%${kata}%`, `%${kata}%`, `%${kata}%`); }
   const baris = await db.prepare(`SELECT r.id, r.nomor, r.tanggal, r.status, r.alasan, r.penyelesaian, r.nilai_selesai, s.nama AS pemasok,
       (SELECT COALESCE(SUM(i.jumlah), 0) FROM retur_beli_item i WHERE i.retur_id = r.id) AS total_pcs,
       (SELECT COALESCE(SUM(i.jumlah * COALESCE(i.harga, 0)), 0) FROM retur_beli_item i WHERE i.retur_id = r.id) AS total_nilai

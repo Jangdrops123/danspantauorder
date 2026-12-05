@@ -182,7 +182,7 @@ function pasangPencatat(r, db) {
 
 async function daftarRiwayat(db, { cari = '', halaman = 1, perHalaman = 100, lihatNama = false } = {}) {
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
-  const di = kata ? 'WHERE oleh LIKE ? OR aksi LIKE ? OR rincian LIKE ?' : '';
+  const di = kata ? 'WHERE oleh ILIKE ? OR aksi ILIKE ? OR rincian ILIKE ?' : '';
   const nilai = kata ? [`%${kata}%`, `%${kata}%`, `%${kata}%`] : [];
   const total = (await db.prepare(`SELECT COUNT(*) AS n FROM riwayat ${di}`).get(...nilai)).n;
   const hal = Math.max(1, parseInt(halaman, 10) || 1);

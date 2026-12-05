@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const { dbUji } = require('./bantu'); // di tingkat atas: hook penutup pool di bantu harus terpasang di akar, bukan di dalam satu tes
 
 const ctx = {};
 vm.runInNewContext(fs.readFileSync('public/js/cari-barang.js', 'utf8'), ctx);
@@ -48,4 +49,29 @@ test('barang yang sama lagi = jumlah +1', () => {
   isian.value = '';
   vm.runInNewContext('tambahSatu(isian)', ctx);
   assert.strictEqual(isian.value, '1');
+});
+
+test('cari barang tidak peka huruf', async () => {
+  const master = require('../src/layanan-master-barang');
+  const stok = require('../src/layanan-stok');
+  const { db, idP } = await dbUji();
+  await master.simpanBarang(db, { kode: 'ABC-1', nama: 'Kaos Merah' }, { perusahaan: idP });
+  assert.ok((await stok.daftarStok(db, { cari: 'abc', perusahaan: idP })).baris.some((b) => b.kode === 'ABC-1'));
+  assert.ok((await stok.daftarStok(db, { cari: 'kaos merah', perusahaan: idP })).baris.some((b) => b.kode === 'ABC-1'));
+});
+
+test('nama peran dan barcode unik tanpa peka huruf (bekas COLLATE NOCASE)', async () => {
+  const peran = require('../src/layanan-peran');
+  const master = require('../src/layanan-master-barang');
+  const produk = require('../src/layanan-produk');
+  const { db, idP } = await dbUji();
+  const id = await peran.buatPeran(db, { nama: 'Gudang Pusat' });
+  await assert.rejects(async () => await peran.buatPeran(db, { nama: 'GUDANG pusat' }), /sudah ada/);
+  const lain = await peran.buatPeran(db, { nama: 'Kasir' });
+  await assert.rejects(async () => await peran.ubahPeran(db, lain, { nama: 'gudang PUSAT' }), /sudah ada/);
+  await peran.ubahPeran(db, id, { nama: 'gudang pusat' }); // dirinya sendiri boleh
+  await master.simpanBarang(db, { kode: 'A1', barcode: 'BC-X' }, { perusahaan: idP });
+  await master.simpanBarang(db, { kode: 'A2' }, { perusahaan: idP });
+  const a2 = (await db.prepare("SELECT id FROM barang WHERE kode = 'A2'").get()).id;
+  await assert.rejects(async () => await produk.simpanRincian(db, a2, { barcode: 'bc-x' }), /sudah dipakai/);
 });

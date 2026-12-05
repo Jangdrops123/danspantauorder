@@ -7,7 +7,7 @@ const { skuBelumTerdaftar } = require('./layanan-stok');
 const { sinkronRetur } = require('./layanan-rijek');
 
 const NAMA_TOKO = '(SELECT t.nama FROM toko t WHERE t.id = o.toko_id) AS toko';
-const BARANG = `(SELECT group_concat(TRIM(COALESCE(i.nama_produk, '') || ' ' || COALESCE(i.variasi, '')) || ' x' || i.jumlah, ' | ')
+const BARANG = `(SELECT string_agg(TRIM(COALESCE(i.nama_produk, '') || ' ' || COALESCE(i.variasi, '')) || ' x' || i.jumlah, ' | ' ORDER BY i.id)
   FROM order_items i WHERE i.order_id = o.id) AS barang`;
 
 // Empat tahap scan di gudang. `kolom` = kolom waktu di tabel orders;

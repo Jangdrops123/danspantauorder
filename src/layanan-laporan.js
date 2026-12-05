@@ -112,14 +112,14 @@ async function laporanPosisiStok(db, { perusahaan, denganHpp, batas }) {
   const p0 = parseInt(perusahaan, 10) || 0;
   const dari_ = `FROM barang b WHERE b.dihapus_pada IS NULL AND b.jenis <> 'bundle' AND (? = 0 OR b.perusahaan_id = ?)`;
   const STOK = 'COALESCE((SELECT SUM(m.jumlah) FROM mutasi_stok m WHERE m.barang_id = b.id), 0)';
-  const r = await db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(${STOK}), 0) AS pcs, COALESCE(SUM(MAX(${STOK}, 0) * b.modal), 0) AS nilai ${dari_}`).get(p0, p0);
+  const r = await db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(${STOK}), 0) AS pcs, COALESCE(SUM(GREATEST(${STOK}, 0) * b.modal), 0) AS nilai ${dari_}`).get(p0, p0);
   const ringkasan = [angka('Jenis barang', r.n), angka('Total stok (pcs)', r.pcs)];
   if (denganHpp) ringkasan.push(rupiah('Nilai stok', r.nilai));
   const kolom = [k('barang', 'Barang'), k('perusahaan', 'Perusahaan'), k('rak', 'Rak'), k('stok', 'Stok (pcs)', 'angka')];
   if (denganHpp) kolom.push(k('hpp', 'HPP', 'rupiah'), k('nilai', 'Nilai', 'rupiah'));
   const baris = await db.prepare(`SELECT b.kode AS barang, (SELECT p.nama FROM perusahaan p WHERE p.id = b.perusahaan_id) AS perusahaan,
-      TRIM(COALESCE((SELECT l.kode FROM lokasi l WHERE l.id = b.lokasi_id), '') || COALESCE(' + ' || (SELECT group_concat(l2.kode, ', ') FROM barang_lokasi_lain x JOIN lokasi l2 ON l2.id = x.lokasi_id WHERE x.barang_id = b.id), '')) AS rak,
-      ${STOK} AS stok, b.modal AS hpp, MAX(${STOK}, 0) * b.modal AS nilai ${dari_} ORDER BY b.kode LIMIT ?`).all(p0, p0, batas);
+      TRIM(COALESCE((SELECT l.kode FROM lokasi l WHERE l.id = b.lokasi_id), '') || COALESCE(' + ' || (SELECT string_agg((l2.kode)::text, ', ' ORDER BY x.lokasi_id) FROM barang_lokasi_lain x JOIN lokasi l2 ON l2.id = x.lokasi_id WHERE x.barang_id = b.id), '')) AS rak,
+      ${STOK} AS stok, b.modal AS hpp, GREATEST(${STOK}, 0) * b.modal AS nilai ${dari_} ORDER BY b.kode LIMIT ?`).all(p0, p0, batas);
   if (!denganHpp) for (const b of baris) { delete b.hpp; delete b.nilai; }
   return { ringkasan, kolom, baris, total_baris: r.n };
 }
@@ -143,7 +143,7 @@ async function laporanOpname(db, { dari, sampai, perusahaan, batas }) {
   const semua = await db.prepare(`SELECT o.nomor, o.tanggal, COUNT(i.hitung) AS dihitung,
       COALESCE(SUM(CASE WHEN i.hitung > i.stok_sistem THEN i.hitung - i.stok_sistem END), 0) AS lebih,
       COALESCE(SUM(CASE WHEN i.hitung < i.stok_sistem THEN i.hitung - i.stok_sistem END), 0) AS kurang,
-      SUM(i.hitung IS NOT NULL AND i.hitung <> i.stok_sistem) AS selisih
+      SUM((i.hitung IS NOT NULL AND i.hitung <> i.stok_sistem)::int) AS selisih
     FROM opname o JOIN opname_item i ON i.opname_id = o.id WHERE o.status = 'selesai' AND ${t.sql} AND (? = 0 OR o.perusahaan_id = ?)
     GROUP BY o.id ORDER BY o.tanggal DESC, o.id DESC`).all(...t.nilai, p0, p0);
   const jumlah = (kunci) => semua.reduce((s, o) => s + o[kunci], 0);
@@ -166,7 +166,7 @@ function laporanKasirPer(kelompokSql, kunci, judulKunci) {
   return async (db, opsi) => {
     const d = dariItemKasir(opsi);
     const semua = (await db.prepare(`SELECT ${kelompokSql} AS kunci, SUM(i.jumlah) AS pcs, SUM(i.harga * i.jumlah) AS omzet, SUM(i.hpp) AS hpp, COUNT(DISTINCT j.id) AS transaksi
-      ${d.sql} GROUP BY kunci ORDER BY omzet DESC`).all(...d.nilai)).map(({ kunci: x, ...r }) => ({ [kunci]: x, ...r }));
+      ${d.sql} GROUP BY kunci ORDER BY omzet DESC, kunci`).all(...d.nilai)).map(({ kunci: x, ...r }) => ({ [kunci]: x, ...r }));
     const omzet = semua.reduce((s, r) => s + r.omzet, 0); const hpp = semua.reduce((s, r) => s + r.hpp, 0);
     const ringkasan = [angka(judulKunci, semua.length), angka('Terjual (pcs)', semua.reduce((s, r) => s + r.pcs, 0)), rupiah('Omzet', omzet)];
     if (opsi.denganHpp) ringkasan.push(rupiah('HPP', hpp), rupiah('Laba kotor', omzet - hpp));
@@ -203,7 +203,7 @@ async function laporanKasir(db, { dari, sampai, perusahaan, denganHpp, batas, ..
   const t = saringTanggal('substr(j.waktu, 1, 10)', dari, sampai);
   const L = syaratLingkup(perusahaan, 'j.');
   const dari_ = `FROM pos_jual j WHERE ${t.sql}${L ? ` AND ${L}` : ''}${saringJual(o)}`;
-  const r = await db.prepare(`SELECT SUM(j.batal_pada IS NULL) AS transaksi, SUM(j.batal_pada IS NOT NULL) AS batal,
+  const r = await db.prepare(`SELECT SUM((j.batal_pada IS NULL)::int) AS transaksi, SUM((j.batal_pada IS NOT NULL)::int) AS batal,
       COALESCE(SUM(CASE WHEN j.batal_pada IS NULL THEN j.total END), 0) AS nilai, COALESCE(SUM(CASE WHEN j.batal_pada IS NULL THEN j.total_qty END), 0) AS qty,
       COALESCE(SUM(CASE WHEN j.batal_pada IS NULL AND j.cara_bayar = 'tunai' THEN j.total END), 0) AS tunai,
       COALESCE(SUM(CASE WHEN j.batal_pada IS NULL AND j.cara_bayar <> 'tunai' THEN j.total END), 0) AS transfer,
@@ -261,8 +261,8 @@ function dariPesanan(tgl, { dari, sampai, perusahaan, ...o }) {
 async function laporanMpBarang(db, opsi) {
   // Per SKU seperti tercatat di pesanan: SKU gabungan "A+B" tetap satu baris (tidak dipecah).
   const d = dariPesanan(TGL_PESANAN, opsi);
-  const semua = await db.prepare(`SELECT i.sku AS barang, SUM(i.jumlah) AS pcs, COALESCE(SUM(i.harga * i.jumlah), 0) AS omzet, COUNT(DISTINCT o.id) AS pesanan
-    FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.id IN (SELECT o.id ${d.sql} AND ${SQL_BERSIH}) GROUP BY lower(i.sku) ORDER BY omzet DESC, pcs DESC`).all(...d.nilai);
+  const semua = await db.prepare(`SELECT MIN(i.sku) AS barang, SUM(i.jumlah) AS pcs, COALESCE(SUM(i.harga * i.jumlah), 0) AS omzet, COUNT(DISTINCT o.id) AS pesanan
+    FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.id IN (SELECT o.id ${d.sql} AND ${SQL_BERSIH}) GROUP BY lower(i.sku) ORDER BY omzet DESC, pcs DESC, lower(i.sku)`).all(...d.nilai);
   return {
     ringkasan: [angka('Pesanan bersih', (await db.prepare(`SELECT COUNT(*) AS n ${d.sql} AND ${SQL_BERSIH}`).get(...d.nilai)).n), angka('Barang terjual (pcs)', semua.reduce((s, b) => s + b.pcs, 0)), rupiah('Omzet', semua.reduce((s, b) => s + b.omzet, 0))],
     catatan: 'Per SKU seperti tercatat di pesanan: SKU gabungan "A+B" tetap satu baris. Omzet = harga barang × jumlah; barang tanpa harga di file pesanan hanya dihitung pcs-nya, jadi omzet di sini bisa lebih kecil dari Penjualan per Toko.',
@@ -274,7 +274,7 @@ async function laporanMpBarang(db, opsi) {
 async function laporanMpPerusahaan(db, opsi) {
   const d = dariPesanan(TGL_PESANAN, opsi);
   const semua = await db.prepare(`SELECT COALESCE((SELECT p.nama FROM toko t JOIN perusahaan p ON p.id = t.perusahaan_id WHERE t.id = o.toko_id), '-') AS perusahaan,
-      COUNT(*) AS pesanan, SUM(o.total) AS omzet ${d.sql} AND ${SQL_BERSIH} GROUP BY perusahaan ORDER BY omzet DESC`).all(...d.nilai);
+      COUNT(*) AS pesanan, SUM(o.total) AS omzet ${d.sql} AND ${SQL_BERSIH} GROUP BY perusahaan ORDER BY omzet DESC, perusahaan`).all(...d.nilai);
   return {
     ringkasan: [angka('Pesanan bersih', semua.reduce((s, r) => s + r.pesanan, 0)), rupiah('Omzet', semua.reduce((s, r) => s + r.omzet, 0))],
     kolom: [k('perusahaan', 'Perusahaan'), k('pesanan', 'Pesanan', 'angka'), k('omzet', 'Omzet', 'rupiah')],
@@ -318,9 +318,9 @@ async function laporanMarketplace(db, opsi) {
   const BATAL = SQL_BATAL; const BERSIH = SQL_BERSIH;
   const BELUM = `(o.mp_belum_bayar = 1 AND NOT ${BATAL})`;
   const r = await db.prepare(`SELECT COUNT(*) AS pesanan, COALESCE(SUM(CASE WHEN ${BERSIH} THEN o.total END), 0) AS bersih,
-      SUM(${BATAL}) AS batal, SUM(${BELUM}) AS belum, SUM(o.status = 'retur' OR o.mp_retur = 1) AS retur ${dari_}`).get(...nilai);
+      SUM((${BATAL})::int) AS batal, SUM((${BELUM})::int) AS belum, SUM((o.status = 'retur' OR o.mp_retur = 1)::int) AS retur ${dari_}`).get(...nilai);
   const rekap = await db.prepare(`SELECT o.marketplace, COALESCE((SELECT x.nama FROM toko x WHERE x.id = o.toko_id), '-') AS toko, COUNT(*) AS n, SUM(o.total) AS nilai
-    ${dari_} AND ${BERSIH} GROUP BY o.marketplace, o.toko_id ORDER BY nilai DESC`).all(...nilai);
+    ${dari_} AND ${BERSIH} GROUP BY o.marketplace, o.toko_id ORDER BY nilai DESC, o.marketplace, o.toko_id NULLS FIRST`).all(...nilai);
   return {
     ringkasan: [angka('Pesanan', r.pesanan), rupiah('Nilai bersih', r.bersih), angka('Batal', r.batal), angka('Belum dibayar', r.belum), angka('Retur', r.retur)],
     rekap: { judul: 'Per marketplace dan toko (tanpa batal dan belum dibayar)', kolom: [{ judul: 'Marketplace', format: 'teks' }, { judul: 'Toko', format: 'teks' }, { judul: 'Pesanan', format: 'angka' }, { judul: 'Nilai', format: 'rupiah' }],
@@ -328,7 +328,7 @@ async function laporanMarketplace(db, opsi) {
     kolom: [k('no', 'No. pesanan'), k('tanggal', 'Tanggal'), k('marketplace', 'Marketplace'), k('toko', 'Toko'), k('barang', 'Barang'), k('total', 'Total', 'rupiah'), k('status', 'Status'), k('tanda', 'Tanda')],
     total_baris: r.pesanan,
     baris: await db.prepare(`SELECT o.no_pesanan AS no, substr(COALESCE(NULLIF(o.waktu_pesanan, ''), o.dibuat), 1, 16) AS tanggal, o.marketplace,
-        (SELECT x.nama FROM toko x WHERE x.id = o.toko_id) AS toko, (SELECT group_concat(i.sku || ' x' || i.jumlah, ', ') FROM order_items i WHERE i.order_id = o.id) AS barang,
+        (SELECT x.nama FROM toko x WHERE x.id = o.toko_id) AS toko, (SELECT string_agg(i.sku || ' x' || i.jumlah, ', ' ORDER BY i.id) FROM order_items i WHERE i.order_id = o.id) AS barang,
         o.total, o.status, CASE WHEN ${BATAL} THEN 'Batal' WHEN ${BELUM} THEN 'Belum dibayar' WHEN o.status = 'retur' OR o.mp_retur = 1 THEN 'Retur' ELSE '' END AS tanda
       ${dari_} ORDER BY tanggal DESC LIMIT ?`).all(...nilai, opsi.batas),
   };

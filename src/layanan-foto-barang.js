@@ -47,7 +47,7 @@ async function petaFoto(db, idPerusahaan = 0) {
   const hasil = {};
   const p = parseInt(idPerusahaan, 10) || 0;
   // Tampilan semua perusahaan: kode yang sama di dua perusahaan memakai foto perusahaan yang lebih dulu.
-  for (const b of await db.prepare("SELECT id, kode, foto FROM barang WHERE foto IS NOT NULL AND foto <> '' AND (? = 0 OR perusahaan_id = ?) ORDER BY perusahaan_id DESC").all(p, p)) {
+  for (const b of await db.prepare("SELECT id, kode, foto FROM barang WHERE foto IS NOT NULL AND foto <> '' AND (? = 0 OR perusahaan_id = ?) ORDER BY perusahaan_id DESC NULLS LAST").all(p, p)) {
     if (POLA_FILE.test(b.foto)) hasil[b.kode.toLowerCase()] = [b.id, b.foto];
   }
   return hasil;

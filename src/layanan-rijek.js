@@ -43,7 +43,7 @@ async function rugiRetur(db, orderId) {
 /** Kerugian rijek temuan gudang (bukan dari retur pembeli) yang dicatat pada bulan itu ("2026-11"). */
 async function rugiGudang(db, bulan, idPerusahaan = 0) {
   const p = parseInt(idPerusahaan, 10) || 0;
-  const baris = await db.prepare("SELECT r.jumlah, r.nilai, r.hasil, r.status FROM rijek r JOIN barang b ON b.id = r.barang_id WHERE r.sumber <> 'retur' AND r.tanggal LIKE ? AND (? = 0 OR b.perusahaan_id = ?)").all(`${bulan}%`, p, p);
+  const baris = await db.prepare("SELECT r.jumlah, r.nilai, r.hasil, r.status FROM rijek r JOIN barang b ON b.id = r.barang_id WHERE r.sumber <> 'retur' AND r.tanggal ILIKE ? AND (? = 0 OR b.perusahaan_id = ?)").all(`${bulan}%`, p, p);
   return {
     catatan: baris.length,
     pcs: baris.reduce((s, r) => s + r.jumlah, 0),
@@ -66,7 +66,7 @@ async function daftar(db, { status = '', sumber = '', cari = '', dari = '', samp
   if (TINDAK[status]) { syarat.push('r.status = ?'); nilai.push(status); }
   if (SUMBER[sumber]) { syarat.push('r.sumber = ?'); nilai.push(sumber); }
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
-  if (kata) { syarat.push('(b.kode LIKE ? OR r.nomor LIKE ? OR r.alasan LIKE ? OR r.referensi LIKE ?)'); nilai.push(`%${kata}%`, `%${kata}%`, `%${kata}%`, `%${kata}%`); }
+  if (kata) { syarat.push('(b.kode ILIKE ? OR r.nomor ILIKE ? OR r.alasan ILIKE ? OR r.referensi ILIKE ?)'); nilai.push(`%${kata}%`, `%${kata}%`, `%${kata}%`, `%${kata}%`); }
   const baris = await db.prepare(`SELECT r.id, r.nomor, r.tanggal, r.barang_id, b.kode, r.jumlah, r.sumber, r.order_id, r.referensi, r.alasan, r.nilai, r.hasil,
       r.status, r.tindak_catatan, r.tindak_oleh, r.tindak_pada, r.dibuat_oleh,
       (SELECT COUNT(*) FROM rijek_foto f WHERE f.rijek_id = r.id) AS foto

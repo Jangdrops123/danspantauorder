@@ -58,7 +58,7 @@ async function buatPeran(db, { nama, izin = [] }) {
   if (dasar === 'admin') dasar = 'admin-2';
   let kunci = dasar;
   for (let i = 2; await adaPeran(db, kunci); i++) kunci = `${dasar}-${i}`;
-  if (await db.prepare('SELECT 1 AS x FROM peran WHERE nama = ? COLLATE NOCASE').get(n)) throw new Error(`Peran "${n}" sudah ada.`);
+  if (await db.prepare('SELECT 1 AS x FROM peran WHERE lower(nama) = lower(?::text)').get(n)) throw new Error(`Peran "${n}" sudah ada.`);
   const r = await db.prepare('INSERT INTO peran (kunci, nama, izin) VALUES (?, ?, ?)').run(kunci, n, JSON.stringify(rapikanIzin(izin)));
   return Number(r.lastInsertRowid);
 }
@@ -68,7 +68,7 @@ async function ubahPeran(db, id, { nama, izin }) {
   if (!p) throw new Error('Peran tidak ditemukan.');
   if (p.tetap) throw new Error('Peran Admin selalu boleh membuka semua menu dan tidak bisa diubah.');
   const n = nama === undefined ? p.nama : rapikanNama(nama);
-  if (await db.prepare('SELECT 1 AS x FROM peran WHERE nama = ? COLLATE NOCASE AND id <> ?').get(n, id)) throw new Error(`Peran "${n}" sudah ada.`);
+  if (await db.prepare('SELECT 1 AS x FROM peran WHERE lower(nama) = lower(?::text) AND id <> ?').get(n, id)) throw new Error(`Peran "${n}" sudah ada.`);
   await db.prepare('UPDATE peran SET nama = ?, izin = ? WHERE id = ?')
     .run(n, izin === undefined ? p.izin : JSON.stringify(rapikanIzin(izin)), id);
 }

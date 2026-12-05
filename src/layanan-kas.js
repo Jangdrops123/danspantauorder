@@ -245,9 +245,9 @@ async function daftarMutasi(db, { akun = '', bulan = '', cari = '', lingkup = 0 
   const banyak = (await perusahaan.daftar(db)).length > 1;
   const idAkun = parseInt(akun, 10) || 0;
   if (idAkun) { syarat.push('m.akun_id = ?'); nilai.push(idAkun); }
-  if (/^\d{4}-\d{2}$/.test(String(bulan))) { syarat.push('m.tanggal LIKE ?'); nilai.push(`${bulan}%`); }
+  if (/^\d{4}-\d{2}$/.test(String(bulan))) { syarat.push('m.tanggal ILIKE ?'); nilai.push(`${bulan}%`); }
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
-  if (kata) { syarat.push('m.keterangan LIKE ?'); nilai.push(`%${kata}%`); }
+  if (kata) { syarat.push('m.keterangan ILIKE ?'); nilai.push(`%${kata}%`); }
   const di = syarat.length ? `WHERE ${syarat.join(' AND ')}` : '';
   const baris = [];
   for (const m of await db.prepare(`SELECT m.id, m.tanggal, m.akun_id, a.nama AS akun, m.jumlah, m.kategori, m.keterangan, m.sumber, m.oleh

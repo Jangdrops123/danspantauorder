@@ -44,7 +44,7 @@ async function daftar(db, { dari = '', sampai = '', status = '', perusahaan: idP
 async function buat(db, { tanggal, cakupan = 'semua', lokasi_id, barang_ids, catatan = '', perusahaan_id }, oleh = '') {
   // Tiap perusahaan menghitung gudangnya sendiri, jadi satu sesi berjalan per perusahaan.
   const milik = await require('./layanan-perusahaan').untukDokumen(db, perusahaan_id);
-  const jalan = await db.prepare("SELECT nomor FROM opname WHERE status IN ('hitung', 'menunggu') AND perusahaan_id IS ? LIMIT 1").get(milik);
+  const jalan = await db.prepare("SELECT nomor FROM opname WHERE status IN ('hitung', 'menunggu') AND perusahaan_id IS NOT DISTINCT FROM ? LIMIT 1").get(milik);
   if (jalan) throw new Error(`Masih ada opname yang belum selesai (${jalan.nomor}). Selesaikan atau batalkan dulu.`);
   const tgl = /^\d{4}-\d{2}-\d{2}$/.test(String(tanggal || '')) ? tanggal : hariIni();
   let barang; let ket;
@@ -52,19 +52,19 @@ async function buat(db, { tanggal, cakupan = 'semua', lokasi_id, barang_ids, cat
     const l = await db.prepare('SELECT id, kode FROM lokasi WHERE id = ?').get(parseInt(lokasi_id, 10) || 0);
     if (!l) throw new Error('Pilih lokasi yang akan dihitung.');
     // Barang yang rak utama ATAU rak lainnya di lokasi ini ikut dihitung.
-    barang = await db.prepare(`SELECT id FROM barang b WHERE aktif = 1 AND jenis <> 'bundle' AND perusahaan_id IS ? AND (lokasi_id = ?
+    barang = await db.prepare(`SELECT id FROM barang b WHERE aktif = 1 AND jenis <> 'bundle' AND perusahaan_id IS NOT DISTINCT FROM ? AND (lokasi_id = ?
       OR EXISTS (SELECT 1 FROM barang_lokasi_lain x WHERE x.barang_id = b.id AND x.lokasi_id = ?))`).all(milik, l.id, l.id);
     ket = `Lokasi ${l.kode}`;
   } else if (cakupan === 'pilih') {
     const ids = [...new Set((Array.isArray(barang_ids) ? barang_ids : []).map((x) => parseInt(x, 10)).filter(Boolean))].slice(0, 5000);
     barang = [];
     for (const id of ids) {
-      const b = await db.prepare("SELECT id FROM barang WHERE id = ? AND jenis <> 'bundle' AND perusahaan_id IS ?").get(id, milik);
+      const b = await db.prepare("SELECT id FROM barang WHERE id = ? AND jenis <> 'bundle' AND perusahaan_id IS NOT DISTINCT FROM ?").get(id, milik);
       if (b) barang.push(b);
     }
     ket = `${barang.length} barang pilihan`;
   } else {
-    barang = await db.prepare("SELECT id FROM barang WHERE aktif = 1 AND jenis <> 'bundle' AND perusahaan_id IS ?").all(milik);
+    barang = await db.prepare("SELECT id FROM barang WHERE aktif = 1 AND jenis <> 'bundle' AND perusahaan_id IS NOT DISTINCT FROM ?").all(milik);
     ket = 'Semua barang';
   }
   if (!barang.length) throw new Error('Tidak ada barang untuk dihitung pada cakupan itu.');

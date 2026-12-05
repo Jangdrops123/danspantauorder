@@ -35,7 +35,7 @@ async function simpanBarang(db, isian, { perusahaan: idP, oleh = '' } = {}) {
   if (teks(isian.jenis).toLowerCase() === 'bundle' && ada(isian.stok)) throw new Error('Bundle tidak punya stok sendiri; kosongkan kolom Stok.');
   const p = idP || await perusahaan.utama(db);
   // Termasuk barang yang sudah dihapus (lunak): SKU-nya didaftarkan lagi dengan menghidupkan baris lama.
-  const lama = await db.prepare('SELECT * FROM barang WHERE kode = ? AND perusahaan_id IS ?').get(kode, p) || null;
+  const lama = await db.prepare('SELECT * FROM barang WHERE kode = ? AND perusahaan_id IS NOT DISTINCT FROM ?').get(kode, p) || null;
   const status = lama && !lama.dihapus_pada ? 'diperbarui' : 'baru';
   const id = lama ? lama.id : await stok.pastikanBarang(db, kode, p);
   const sebelum = lama ? await stok.ambilBarang(db, id) : {};
@@ -132,7 +132,7 @@ async function simpanZipFoto(db, folder, buffer, idP, oleh = '') {
  */
 async function periksaUnik(db, { kode, nama, barcode }, idP, kecualiId = 0) {
   const p = idP || await perusahaan.utama(db);
-  const cari = async (kolom, nilai) => await db.prepare(`SELECT kode FROM barang WHERE ${kolom} = ? COLLATE NOCASE AND perusahaan_id IS ? AND id <> ? AND dihapus_pada IS NULL`).get(nilai, p, kecualiId);
+  const cari = async (kolom, nilai) => await db.prepare(`SELECT kode FROM barang WHERE lower(${kolom}::text) = lower(?::text) AND perusahaan_id IS NOT DISTINCT FROM ? AND id <> ? AND dihapus_pada IS NULL`).get(nilai, p, kecualiId);
   const k = rapikanSku(kode);
   const n = teks(nama);
   const bc = teks(barcode);
@@ -204,7 +204,7 @@ async function ambilDariDesty(db, skus, idP, oleh = '') {
   const hasil = { dibuat: [], ditolak: [], foto: [] };
   for (const mentah of (Array.isArray(skus) ? skus : []).slice(0, 500)) {
     const sku = rapikanSku(mentah);
-    const r = await db.prepare('SELECT data FROM sku_tunggu WHERE sku = ? AND perusahaan_id IS ?').get(sku, p);
+    const r = await db.prepare('SELECT data FROM sku_tunggu WHERE sku = ? AND perusahaan_id IS NOT DISTINCT FROM ?').get(sku, p);
     if (!r) { hasil.ditolak.push({ sku, alasan: 'Tidak ada data Desty, daftarkan manual.' }); continue; }
     const d = JSON.parse(r.data);
     try {
@@ -220,7 +220,7 @@ async function ambilDariDesty(db, skus, idP, oleh = '') {
         }
         const h = await tambah({ kode: sku, nama: d.nama, harga_jual: d.harga || '', satuan: d.satuan, foto: d.foto });
         if (d.bundle) await produk.simpanRincian(db, h.id, { jenis: 'bundle', isi: d.isi.map((c) => ({ kode: c.kode, jumlah: c.jumlah })) });
-        await db.prepare('DELETE FROM sku_tunggu WHERE sku = ? AND perusahaan_id IS ?').run(sku, p);
+        await db.prepare('DELETE FROM sku_tunggu WHERE sku = ? AND perusahaan_id IS NOT DISTINCT FROM ?').run(sku, p);
       });
       hasil.dibuat.push(sku);
     } catch (e) {

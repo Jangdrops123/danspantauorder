@@ -48,7 +48,7 @@ async function belumDibaca(db, idPengguna) {
 
 /** Tandai semua info terbit sudah dibaca akun ini (dipanggil saat halaman Info dibuka). */
 async function tandaiDibaca(db, idPengguna) {
-  return Number((await db.prepare(`INSERT OR IGNORE INTO info_baca (info_id, pengguna_id, pada) SELECT i.id, ?, ? FROM info i WHERE i.terbit = 1`).run(idPengguna, sekarang())).changes);
+  return Number((await db.prepare(`INSERT INTO info_baca (info_id, pengguna_id, pada) SELECT i.id, ?, ? FROM info i WHERE i.terbit = 1 ON CONFLICT DO NOTHING`).run(idPengguna, sekarang())).changes);
 }
 
 function hapusFile(folder, file) {
@@ -105,7 +105,7 @@ async function simpan(db, folder, id, isian, lampiran, oleh = {}) {
   }
   if (lama && ya(isian.ulang)) await db.prepare('DELETE FROM info_baca WHERE info_id = ?').run(idBaru);
   // Penulisnya sendiri tidak perlu diberi tahu tentang info yang ia tulis.
-  if (oleh.id) await db.prepare('INSERT OR IGNORE INTO info_baca (info_id, pengguna_id, pada) VALUES (?, ?, ?)').run(idBaru, oleh.id, kini);
+  if (oleh.id) await db.prepare('INSERT INTO info_baca (info_id, pengguna_id, pada) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').run(idBaru, oleh.id, kini);
   return idBaru;
 }
 

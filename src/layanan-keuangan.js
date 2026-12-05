@@ -110,7 +110,7 @@ async function laporanKeuangan(db, { bulan, toko = '', perusahaan = 0 } = {}) {
 
   // 1. Pesanan selesai: uangnya cair di bulan ini.
   let tanpaModal = 0;
-  const selesai = await db.prepare(`SELECT ${kolom} FROM orders o WHERE o.status = 'selesai' AND o.cair_pada LIKE ? ${saring} ORDER BY o.cair_pada DESC, o.id DESC`)
+  const selesai = await db.prepare(`SELECT ${kolom} FROM orders o WHERE o.status = 'selesai' AND o.cair_pada ILIKE ? ${saring} ORDER BY o.cair_pada DESC, o.id DESC`)
     .all(`${bln}%`, ...nilaiToko);
   for (const o of selesai) {
     const h = await hpp(o.id);
@@ -138,7 +138,7 @@ async function laporanKeuangan(db, { bulan, toko = '', perusahaan = 0 } = {}) {
   }
 
   // 2. Retur yang barangnya diterima di bulan ini.
-  for (const o of await db.prepare(`SELECT ${kolom}, o.retur_kondisi FROM orders o WHERE o.retur_diterima_pada LIKE ? ${saring}`).all(`${bln}%`, ...nilaiToko)) {
+  for (const o of await db.prepare(`SELECT ${kolom}, o.retur_kondisi FROM orders o WHERE o.retur_diterima_pada ILIKE ? ${saring}`).all(`${bln}%`, ...nilaiToko)) {
     // Pesanan tanpa catatan rijek (misalnya SKU-nya kosong) tetap dihitung rugi sebesar modalnya.
     const rugi = o.retur_kondisi === 'rijek' ? (await rijek.rugiRetur(db, o.id) ?? (await hpp(o.id)).total) : 0;
     // Dus pesanan retur tidak kembali ke stok: nilainya menjadi beban, apa pun kondisi barangnya.
@@ -152,7 +152,7 @@ async function laporanKeuangan(db, { bulan, toko = '', perusahaan = 0 } = {}) {
   // 2b. Uang kembali tanpa barang kembali (dari Desty) yang selesai di bulan ini: barangnya tidak kembali dan uangnya
   // tidak cair, jadi modalnya menjadi rugi. Pesanan yang tetap cair (uang kembali sebagian) sudah dihitung di bagian 1.
   const returUang = { pesanan: 0, rugi: 0 };
-  for (const o of await db.prepare(`SELECT ${kolom} FROM orders o WHERE ${syaratRugiUang()} AND o.retur_tb_pada LIKE ? ${saring}`).all(`${bln}%`, ...nilaiToko)) {
+  for (const o of await db.prepare(`SELECT ${kolom} FROM orders o WHERE ${syaratRugiUang()} AND o.retur_tb_pada ILIKE ? ${saring}`).all(`${bln}%`, ...nilaiToko)) {
     const rugi = (await hpp(o.id)).total;
     for (const w of [total, wadahToko(o)]) { w.rijek++; w.rugiRijek += rugi; }
     returUang.pesanan++; returUang.rugi += rugi;

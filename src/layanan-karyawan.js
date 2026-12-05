@@ -68,7 +68,7 @@ async function daftar(db, { cari = '', denganGaji = true, perusahaan = 0 } = {})
   const ikut = bagi.sqlIkut('karyawan', 'k', perusahaan);
   const hasil = [];
   for (const k of await db.prepare(`SELECT k.*, (SELECT p.username FROM pengguna p WHERE p.id = k.pengguna_id) AS akun
-    FROM karyawan k WHERE (? = '' OR k.nama LIKE ? OR k.nip LIKE ? OR k.jabatan LIKE ?) ${ikut ? `AND ${ikut}` : ''} ORDER BY k.aktif DESC, k.nama`)
+    FROM karyawan k WHERE (? = '' OR k.nama ILIKE ? OR k.nip ILIKE ? OR k.jabatan ILIKE ?) ${ikut ? `AND ${ikut}` : ''} ORDER BY k.aktif DESC, k.nama`)
     .all(kata, `%${kata}%`, `%${kata}%`, `%${kata}%`)) {
     const b = await bagi.ambil(db, 'karyawan', k.id);
     hasil.push({ ...k, bagi: b, untuk: bagi.tulis(b) });
@@ -83,7 +83,7 @@ async function pilihan(db, perusahaan = 0) {
 }
 
 async function nipBerikut(db) {
-  const terakhir = await db.prepare("SELECT nip FROM karyawan WHERE nip GLOB 'K[0-9]*' ORDER BY CAST(substr(nip, 2) AS INTEGER) DESC LIMIT 1").get();
+  const terakhir = await db.prepare("SELECT nip FROM karyawan WHERE nip ~ '^K[0-9]' ORDER BY CAST(substr(nip, 2) AS bigint) DESC LIMIT 1").get();
   return `K${String((terakhir ? parseInt(terakhir.nip.slice(1), 10) || 0 : 0) + 1).padStart(3, '0')}`;
 }
 
@@ -150,7 +150,7 @@ async function kinerja(db, { dari, sampai } = {}) {
   const wadah = (nama) => { if (!orang.has(nama)) orang.set(nama, { nama, ambil: 0, packing: 0, siap: 0, retur: 0, hari: new Set() }); return orang.get(nama); };
   const hitung = async (kolomPada, kolomOleh, kunci) => {
     for (const r of await db.prepare(`SELECT ${kolomOleh} AS oleh, substr(${kolomPada}, 1, 10) AS hari, COUNT(*) AS n FROM orders
-        WHERE ${kolomPada} IS NOT NULL AND ${kolomOleh} IS NOT NULL AND ${kolomOleh} <> '' AND substr(${kolomPada}, 1, 10) BETWEEN ? AND ? GROUP BY oleh, hari`).all(awal, akhir)) {
+        WHERE ${kolomPada} IS NOT NULL AND ${kolomOleh} IS NOT NULL AND ${kolomOleh} <> '' AND substr(${kolomPada}, 1, 10) BETWEEN ? AND ? GROUP BY oleh, hari ORDER BY oleh, hari`).all(awal, akhir)) {
       const w = wadah(r.oleh);
       w[kunci] += r.n;
       w.hari.add(r.hari);

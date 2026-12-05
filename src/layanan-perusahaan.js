@@ -26,7 +26,7 @@ async function ambil(db, id) {
 async function rapikanNama(db, nama, idSendiri = 0) {
   const n = teks(nama, 60);
   if (n.length < 2) throw new Error('Nama perusahaan minimal 2 karakter.');
-  if (await db.prepare('SELECT 1 AS x FROM perusahaan WHERE nama = ? COLLATE NOCASE AND id <> ?').get(n, idSendiri)) throw new Error(`Perusahaan "${n}" sudah ada.`);
+  if (await db.prepare('SELECT 1 AS x FROM perusahaan WHERE nama = ? AND id <> ?').get(n, idSendiri)) throw new Error(`Perusahaan "${n}" sudah ada.`);
   return n;
 }
 

@@ -127,7 +127,7 @@ async function arusKas(db, { dari, sampai }, idPerusahaan = 0) {
     return awal + (await db.prepare(`SELECT COALESCE(SUM(jumlah), 0) AS n FROM kas_mutasi WHERE tanggal ${op} ?`).get(batas)).n;
   };
   const baris = (await db.prepare(`SELECT kategori, SUM(jumlah) AS jumlah FROM kas_mutasi
-    WHERE sumber <> 'transfer' AND tanggal >= ? AND tanggal <= ? GROUP BY kategori`).all(dari, sampai))
+    WHERE sumber <> 'transfer' AND tanggal >= ? AND tanggal <= ? GROUP BY kategori ORDER BY kategori`).all(dari, sampai))
     .map((b) => ({ nama: kas.NAMA_KATEGORI[b.kategori] || b.kategori, jumlah: b.jumlah, pendanaan: PENDANAAN.includes(b.kategori) }))
     .filter((b) => b.jumlah !== 0).sort((a, b) => b.jumlah - a.jumlah);
   const operasi = baris.filter((b) => !b.pendanaan);

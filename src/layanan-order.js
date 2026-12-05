@@ -35,7 +35,7 @@ async function simpanOrder(db, hasil, { oleh = '', namaFile = '', toko = null, c
     WHERE id = ?`);
   // Pesanan Booking: saat nomor pesanan aslinya keluar, catatan yang SAMA diberi nomor baru (bukan dibuat ganda).
   // Dikenali dari nomor lamanya (`ganti_dari`, dari Sambungan Desty) atau dari resi yang sama di toko yang sama.
-  const cariBookingResi = db.prepare("SELECT id FROM orders WHERE marketplace = ? AND booking = 1 AND resi = ? AND resi <> '' AND (? IS NULL OR toko_id = ?) ORDER BY id LIMIT 1");
+  const cariBookingResi = db.prepare("SELECT id FROM orders WHERE marketplace = ? AND booking = 1 AND resi = ? AND resi <> '' AND (?::text IS NULL OR toko_id = ?) ORDER BY id LIMIT 1");
   const gantiNomor = db.prepare('UPDATE orders SET no_pesanan = ?, booking = ? WHERE id = ?');
   const tandaiBooking = db.prepare('UPDATE orders SET booking = ? WHERE id = ?');
   const hapusItem = db.prepare('DELETE FROM order_items WHERE order_id = ?');
@@ -100,7 +100,7 @@ const SYARAT_TARIK = "(o.status = 'batal' AND o.ambil_pada IS NOT NULL AND o.bat
 const KOLOM_RINGKAS = `o.id, o.marketplace, o.no_pesanan, o.resi, o.status, o.status_mp, o.pembeli, o.penerima, o.kurir,
   o.waktu_pesanan, o.total, o.ambil_pada, o.packing_pada, o.siap_pada, o.dikirim_pada, o.batal_gudang_pada, o.cair_pada, o.cair_jumlah, o.retur_sejak, o.retur_diterima_pada,
   o.retur_kondisi, o.klaim_status, o.booking, o.retur_tanpa_barang, o.toko_id, (SELECT t.nama FROM toko t WHERE t.id = o.toko_id) AS toko,
-  (SELECT group_concat(TRIM(COALESCE(i.nama_produk, '') || ' ' || COALESCE(i.variasi, '')) || ' x' || i.jumlah, ' | ')
+  (SELECT string_agg(TRIM(COALESCE(i.nama_produk, '') || ' ' || COALESCE(i.variasi, '')) || ' x' || i.jumlah, ' | ' ORDER BY i.id)
      FROM order_items i WHERE i.order_id = o.id) AS barang`;
 
 async function daftarOrder(db, { status = '', marketplace = '', toko = '', cari = '', khusus = '', halaman = 1, perHalaman = 50, lingkup = 0 } = {}) {
@@ -124,8 +124,8 @@ async function daftarOrder(db, { status = '', marketplace = '', toko = '', cari 
   const kata = String(cari || '').trim();
   if (kata) {
     const pola = `%${kata.replace(/[%_]/g, '')}%`;
-    syarat.push(`(o.no_pesanan LIKE ? OR o.resi LIKE ? OR o.pembeli LIKE ? OR o.penerima LIKE ?
-      OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND (i.nama_produk LIKE ? OR i.variasi LIKE ? OR i.sku LIKE ?)))`);
+    syarat.push(`(o.no_pesanan ILIKE ? OR o.resi ILIKE ? OR o.pembeli ILIKE ? OR o.penerima ILIKE ?
+      OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND (i.nama_produk ILIKE ? OR i.variasi ILIKE ? OR i.sku ILIKE ?)))`);
     nilai.push(pola, pola, pola, pola, pola, pola, pola);
   }
 
@@ -188,7 +188,7 @@ async function ringkasan(db, lingkup = 0) {
       SUM(CASE WHEN status = 'dikirim' THEN 1 ELSE 0 END) AS dikirim,
       SUM(CASE WHEN status = 'selesai' THEN 1 ELSE 0 END) AS selesai,
       SUM(CASE WHEN status = 'retur' THEN 1 ELSE 0 END) AS retur
-    FROM orders o WHERE 1 = 1${S} GROUP BY o.marketplace, o.toko_id ORDER BY o.marketplace, toko`).all();
+    FROM orders o WHERE 1 = 1${S} GROUP BY o.marketplace, o.toko_id ORDER BY o.marketplace, toko NULLS FIRST`).all();
 
   // Semua hitungan pesanan di bawah ini otomatis disaring menurut lingkup.
   const satu = async (sql, ...n) => await db.prepare(/ FROM orders/.test(sql) ? `${sql}${S}` : sql).get(...n);

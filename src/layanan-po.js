@@ -47,7 +47,7 @@ async function luarPo(db, idPo) {
   return db.prepare(`SELECT b.kode, SUM(ti.jumlah) AS diterima, MAX(ti.harga) AS harga
     FROM terima_item ti JOIN terima t ON t.id = ti.terima_id JOIN barang b ON b.id = ti.barang_id
     WHERE t.po_id = ? AND t.status = 'selesai' AND ti.barang_id NOT IN (SELECT barang_id FROM po_item WHERE po_id = ?)
-    GROUP BY ti.barang_id ORDER BY b.kode`).all(idPo, idPo);
+    GROUP BY ti.barang_id, b.kode ORDER BY b.kode`).all(idPo, idPo);
 }
 
 /**
@@ -120,7 +120,7 @@ async function daftar(db, { status = '', cari = '', perusahaan: idP = 0 } = {}) 
   if (STATUS[status]) { syarat.push('p.status = ?'); nilai.push(status); }
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
   if (kata) {
-    syarat.push(`(p.nomor LIKE ? OR s.nama LIKE ? OR EXISTS (SELECT 1 FROM po_item i JOIN barang b ON b.id = i.barang_id WHERE i.po_id = p.id AND b.kode LIKE ?))`);
+    syarat.push(`(p.nomor ILIKE ? OR s.nama ILIKE ? OR EXISTS (SELECT 1 FROM po_item i JOIN barang b ON b.id = i.barang_id WHERE i.po_id = p.id AND b.kode ILIKE ?))`);
     nilai.push(`%${kata}%`, `%${kata}%`, `%${kata}%`);
   }
   const baris = await db.prepare(`SELECT p.id, p.nomor, p.tanggal, p.tanggal_kirim, p.status, p.dibuat_oleh, s.nama AS pemasok,
@@ -311,7 +311,7 @@ async function saranHarga(db, idPerusahaan = 0) {
   const p0 = parseInt(idPerusahaan, 10) || 0;
   for (const b of await db.prepare(`SELECT b.kode, b.modal, b.harga_beli_terakhir,
       (SELECT i.harga FROM po_item i JOIN po p ON p.id = i.po_id WHERE i.barang_id = b.id AND p.status NOT IN ('draf', 'batal') ORDER BY p.id DESC LIMIT 1) AS harga_po
-    FROM barang b WHERE b.aktif = 1 AND (? = 0 OR b.perusahaan_id = ?) ORDER BY b.perusahaan_id DESC`).all(p0, p0)) {
+    FROM barang b WHERE b.aktif = 1 AND (? = 0 OR b.perusahaan_id = ?) ORDER BY b.perusahaan_id DESC NULLS LAST`).all(p0, p0)) {
     const h = b.harga_beli_terakhir || b.harga_po || b.modal;
     if (h > 0) hasil[b.kode.toLowerCase()] = Math.round(h);
   }

@@ -96,12 +96,12 @@ async function aturLokasiLain(db, barangId, lokasiIds) {
   return ids.length;
 }
 
-const SQL_LAIN = `(SELECT group_concat(kode, ', ') FROM (SELECT l2.kode FROM barang_lokasi_lain x JOIN lokasi l2 ON l2.id = x.lokasi_id WHERE x.barang_id = b.id ORDER BY l2.kode))`;
+const SQL_LAIN = `(SELECT string_agg((l2.kode)::text, ', ' ORDER BY l2.kode) FROM barang_lokasi_lain x JOIN lokasi l2 ON l2.id = x.lokasi_id WHERE x.barang_id = b.id)`;
 
 /** Barang beserta lokasinya (untuk halaman Lokasi & Rak). */
 async function barangDenganLokasi(db, { cari = '', lokasi = '', perusahaan: idP = 0 } = {}) {
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
-  const syarat = ['b.aktif = 1', "(? = '' OR b.kode LIKE ? OR b.nama LIKE ?)"];
+  const syarat = ['b.aktif = 1', "(? = '' OR b.kode ILIKE ? OR b.nama ILIKE ?)"];
   const nilai = [kata, `%${kata}%`, `%${kata}%`];
   if (parseInt(idP, 10) > 0) { syarat.push('b.perusahaan_id = ?'); nilai.push(parseInt(idP, 10)); }
   if (lokasi === 'kosong') syarat.push('b.lokasi_id IS NULL');
@@ -142,7 +142,7 @@ async function aturDariBaris(db, b, idPerusahaan) {
 /** Lokasi untuk satu SKU pesanan (SKU gabungan "A + B" bisa punya dua lokasi): "A-01 + B-02". */
 async function lokasiUntukSku(db, sku, idPerusahaan) {
   const p = idPerusahaan || await require('./layanan-perusahaan').utama(db);
-  const cari = db.prepare('SELECT l.kode FROM barang b JOIN lokasi l ON l.id = b.lokasi_id WHERE b.kode = ? AND b.perusahaan_id IS ?');
+  const cari = db.prepare('SELECT l.kode FROM barang b JOIN lokasi l ON l.id = b.lokasi_id WHERE b.kode = ? AND b.perusahaan_id IS NOT DISTINCT FROM ?');
   const hasil = [];
   for (const k of pecahSku(sku)) hasil.push((await cari.get(k, p) || {}).kode || '');
   return hasil.some(Boolean) ? hasil.map((k) => k || '?').join(' + ') : '';
@@ -152,7 +152,7 @@ async function lokasiUntukSku(db, sku, idPerusahaan) {
 async function lokasiLainUntukSku(db, sku, idPerusahaan) {
   const p = idPerusahaan || await require('./layanan-perusahaan').utama(db);
   const cari = db.prepare(`SELECT l.kode FROM barang b JOIN barang_lokasi_lain x ON x.barang_id = b.id JOIN lokasi l ON l.id = x.lokasi_id
-    WHERE b.kode = ? AND b.perusahaan_id IS ? ORDER BY l.kode`);
+    WHERE b.kode = ? AND b.perusahaan_id IS NOT DISTINCT FROM ? ORDER BY l.kode`);
   const kode = [];
   for (const k of pecahSku(sku)) for (const r of await cari.all(k, p)) kode.push(r.kode);
   return [...new Set(kode)].join(', ');
