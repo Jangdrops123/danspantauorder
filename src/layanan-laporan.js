@@ -224,7 +224,7 @@ function laporanKasir(db, { dari, sampai, perusahaan, denganHpp, batas, ...o }) 
     FROM pos_jaga g WHERE ${tj.sql}${Lg ? ` AND ${Lg}` : ''}${saringToko(o, 'g.')} ORDER BY g.buka_pada DESC`).all(...tj.nilai);
   const rekap = { judul: 'Per kasir & giliran jaga', kolom: [{ judul: 'Kasir', format: 'teks' }, { judul: 'Toko', format: 'teks' }, { judul: 'Buka', format: 'teks' }, { judul: 'Tutup', format: 'teks' },
     { judul: 'Transaksi', format: 'angka' }, { judul: 'Total', format: 'rupiah' }, { judul: 'Selisih laci', format: 'rupiah' }],
-  baris: shift.map((g) => [g.kasir || '-', g.toko, g.buka, g.tutup || 'masih jaga', g.transaksi, g.total, g.selisih ?? 0]) };
+  baris: shift.filter((g) => !o.pelanggan || g.transaksi > 0).map((g) => [g.kasir || '-', g.toko, g.buka, g.tutup || 'masih jaga', g.transaksi, g.total, g.selisih ?? 0]) };
   return { ringkasan, rekap, kolom, baris, total_baris: r.semua };
 }
 
@@ -344,13 +344,14 @@ const PEMBUAT = { 'pos-barang': laporanKasirPer('COALESCE(i.kode, b.kode)', 'bar
 /** Filter yang berlaku untuk kelompok laporan (yang lain diabaikan) dan teksnya untuk judul / Excel. */
 const FILTER = { marketplace: ['toko'], offline: ['toko', 'pelanggan'], pembelian: ['pemasok'] };
 const NAMA_FILTER = { toko: 'Toko', pelanggan: 'Pelanggan', pemasok: 'Pemasok' }; // label = nama tabel
-function bacaFilter(db, kelompok, isian) {
+function bacaFilter(db, kelompok, isian, perusahaan) {
   const f = {}; const teks = [];
   for (const kunci of FILTER[kelompok] || []) {
     const id = parseInt(isian[kunci], 10) || 0;
     if (id <= 0) continue;
     f[kunci] = id;
-    teks.push(`${NAMA_FILTER[kunci]}: ${(db.prepare(`SELECT nama FROM ${kunci} WHERE id = ?`).get(id) || { nama: '(tidak ditemukan)' }).nama}`);
+    const p0 = kunci === 'toko' ? parseInt(perusahaan, 10) || 0 : 0; // toko perusahaan lain tidak boleh terbaca namanya
+    teks.push(`${NAMA_FILTER[kunci]}: ${(db.prepare(`SELECT nama FROM ${kunci} WHERE id = ?${p0 ? ` AND perusahaan_id = ${p0}` : ''}`).get(id) || { nama: '(tidak ditemukan)' }).nama}`);
   }
   return { f, saring: teks.join(' · ') };
 }
@@ -360,7 +361,7 @@ function laporan(db, jenisDiminta, { dari, sampai, perusahaan = 0, denganHpp = f
   if (!Object.hasOwn(JENIS, jenis)) throw new Error('Jenis laporan tidak dikenal.');
   if (JENIS[jenis].snapshot) { dari = hariIni(); sampai = dari; } // keadaan saat ini, periode tidak berlaku
   if (!TANGGAL.test(String(dari || '')) || !TANGGAL.test(String(sampai || '')) || dari > sampai) throw new Error('Pilih periode laporan.');
-  const { f, saring } = bacaFilter(db, JENIS[jenis].kelompok, filter);
+  const { f, saring } = bacaFilter(db, JENIS[jenis].kelompok, filter, perusahaan);
   const isi = PEMBUAT[jenis](db, { dari, sampai, perusahaan, denganHpp, batas, ...f });
   return { jenis, judul: JENIS[jenis].judul, kelompok: JENIS[jenis].kelompok, snapshot: !!JENIS[jenis].snapshot, periode: { dari, sampai }, saring, dicetak: sekarang(), ...isi, terpotong: isi.total_baris > isi.baris.length };
 }

@@ -89,3 +89,15 @@ test('pilihan filter mengikuti izin dan perusahaan', () => {
   assert.deepStrictEqual(minta(null, 'offline').isi.toko.map((t) => t.nama), ['Kios A']);
   assert.strictEqual(minta(['laporan', 'stok'], 'marketplace').kode, 403);
 });
+
+test('perbaikan review filter', () => {
+  const { db, idP } = dbUji();
+  const lain = Number(db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Dua', '2026-12-01')").run().lastInsertRowid);
+  const t2 = toko(db, 'shopee', 'Toko Rahasia', lain);
+  assert.strictEqual(lap.laporan(db, 'marketplace', { ...HARI, perusahaan: idP, toko: t2 }).saring, 'Toko: (tidak ditemukan)');
+  const a = toko(db, 'offline', 'Kios A', idP);
+  const budi = pel.simpan(db, 0, { nama: 'Budi 2', hp: '0899' }); pel.simpan(db, 0, { nama: 'Siti', hp: '0822' });
+  assert.deepStrictEqual(pel.daftar(db, { cari: 'Budi 2' }).map((p) => p.nama), ['Budi 2']); // nama berangka tidak melebar ke HP
+  jual(db, jaga(db, a), a, 100, 'Budi 2', budi); jaga(db, a); // shift kedua tanpa transaksi Budi
+  assert.strictEqual(lap.laporan(db, 'kasir', { ...HARI, pelanggan: budi }).rekap.baris.length, 1);
+});

@@ -22,9 +22,12 @@ function formPelanggan(p, sesudah) {
   };
 }
 
-/** Pelanggan dalam bentuk yang dipahami pasangCariBarang: nama (+ HP bila namanya kembar), HP sebagai "barcode". */
+/**
+ * Pelanggan dalam bentuk yang dipahami pasangCariBarang: nama, HP sebagai "barcode".
+ * Nama kembar diberi HP (atau #id) supaya tiap pelanggan tetap bisa dipilih.
+ */
 const pelangganUntukCari = (daftar) => daftar.map((p) => ({
-  id: p.id, kode: daftar.filter((x) => x.nama.toLowerCase() === p.nama.toLowerCase()).length > 1 && p.hp ? `${p.nama} (${p.hp})` : p.nama, nama: '', barcode: p.hp,
+  id: p.id, kode: daftar.filter((x) => x.nama.toLowerCase() === p.nama.toLowerCase()).length > 1 ? `${p.nama} (${p.hp || `#${p.id}`})` : p.nama, nama: '', barcode: p.hp,
 }));
 
 HAL.pelanggan = {
