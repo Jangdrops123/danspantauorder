@@ -140,7 +140,8 @@ test('kerja tertunda dari transaksi yang sudah selesai tidak memakai client-nya'
   await assert.rejects(tertunda, /transaksi sudah selesai/);
 });
 
-test('detektor lupa-await mencatat', { skip: lewati }, async () => {
+test('detektor lupa-await mencatat', { skip: lewati }, async (t) => {
+  const asli = console.error; console.error = () => {}; t.after(() => { console.error = asli; }); // catatan konsol yang disengaja dibungkam
   db.prepare('SELECT 1').get(); // sengaja tidak ditunggu
   await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r));
   assert.strictEqual(db.lupaAwait.length, 1);

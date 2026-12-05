@@ -52,16 +52,21 @@ test('baris yang belum di-COMMIT tidak terlihat dari luar transaksi', async () =
   assert.strictEqual((await db.prepare('SELECT COUNT(*) AS n FROM unggahan').get()).n, 1);
 });
 
-test('query tanpa await terdeteksi', async () => {
+// Lupa-await di dua tes ini disengaja: catatan konsolnya dibungkam supaya keluaran npm test bersih.
+const bungkam = (t) => { const asli = console.error; console.error = () => {}; t.after(() => { console.error = asli; }); };
+
+test('query tanpa await terdeteksi', async (t) => {
   const { db } = await dbUji();
+  bungkam(t);
   db.prepare('SELECT 1').get();
   await new Promise((r) => setImmediate(r));
   assert.strictEqual(db.lupaAwait.length, 1);
   db.lupaAwait.length = 0; // dikosongkan agar pemeriksaan saat exit tidak menggagalkan file ini
 });
 
-test('detektor dibatasi 100 catatan', async () => {
+test('detektor dibatasi 100 catatan', async (t) => {
   const { db } = await dbUji();
+  bungkam(t);
   for (let i = 0; i < 150; i++) db.prepare('SELECT 1').get();
   await new Promise((r) => setImmediate(r));
   assert.strictEqual(db.lupaAwait.length, 100);
