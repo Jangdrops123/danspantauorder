@@ -82,6 +82,7 @@ test('tarikDiLatar tidak bisa berjalan dua kali bersamaan', async () => {
   const { db } = await dbUji();
   await simpanPengaturan(db, 'desty_kunci', 'kunci-uji');
   let lepas; const gerbang = new Promise((_, tolak) => { lepas = tolak; });
+  gerbang.catch(() => {}); // ditolak bisa sebelum fetch tiruan dipanggil (tarik masih membaca database): jangan jadi penolakan tanpa penangan
   const opsi = { ambil: () => gerbang, jedaMs: 0 }; // fetch tiruan yang menunggu sampai dilepas
   const [a, b] = await Promise.all([desty.tarikDiLatar(db, opsi), desty.tarikDiLatar(db, opsi)]); // tanpa-await: dua panggilan sengaja serentak, Promise.all menunggunya
   assert.deepStrictEqual([a.mulai, b.mulai], [true, false]);
@@ -92,4 +93,21 @@ test('tarikDiLatar tidak bisa berjalan dua kali bersamaan', async () => {
   await simpanPengaturan(db, 'desty_kunci', '');
   await assert.rejects(async () => await desty.tarikDiLatar(db, opsi), /kunci/);
   assert.strictEqual((await desty.ambilSambungan(db)).berjalan, false);
+});
+
+test('tarik: gagal menulis terakhir_coba tetap melepas tanda berjalan', async () => {
+  const desty = require('../src/layanan-desty');
+  const { simpanPengaturan } = require('../src/db');
+  const { db } = await dbUji();
+  await simpanPengaturan(db, 'desty_kunci', 'kunci-uji');
+  // Tulisan desty_terakhir_coba gagal (mis. lock_timeout / koneksi putus); query lain berjalan biasa.
+  const dbGagal = { ...db, prepare: (sql) => {
+    const q = db.prepare(sql);
+    return { ...q, run: (...p) => (p[0] === 'desty_terakhir_coba' ? Promise.reject(new Error('tulis gagal')) : q.run(...p)) };
+  } };
+  const hasil = await desty.tarik(dbGagal, { ambil: () => { throw new Error('tidak boleh sampai ke Desty'); }, jedaMs: 0 });
+  assert.strictEqual(hasil.selesai, false);
+  assert.match(hasil.pesan, /tulis gagal/);
+  assert.strictEqual((await desty.ambilSambungan(db)).berjalan, false);
+  assert.notStrictEqual((await desty.tarik(dbGagal, { ambil: () => { throw new Error('x'); }, jedaMs: 0 })).sibuk, true);
 });

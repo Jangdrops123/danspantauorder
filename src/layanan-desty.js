@@ -276,8 +276,8 @@ async function tarik(db, opsi = {}) {
 async function jalankanTarik(db, { ambil = fetch, jedaMs = 1000, batasRincian = 400, kini = Date.now() } = {}) {
   kemajuan = { tahap: 'daftar', selesai: 0, dari: 0, baru: 0, diperbarui: 0 };
   const hasil = { mulai: sekarang(), dilihat: 0, baru: 0, diperbarui: 0, sama: 0, dilewatiMarketplace: 0, menungguToko: 0, tertunda: 0, gagal: 0, tokoBaru: 0, selesai: true, pesan: '' };
-  await s(db, 'terakhir_coba', hasil.mulai);
   try {
+    await s(db, 'terakhir_coba', hasil.mulai); // di dalam try: bila gagal, tanda sedangJalan tetap dilepas di finally
     let kunci = await p(db, 'kunci');
     const habis = Number(await p(db, 'kunci_habis')) || 0;
     if (!kunci) throw new Error('Belum ada kunci akses Desty.');
@@ -338,9 +338,9 @@ async function jalankanTarik(db, { ambil = fetch, jedaMs = 1000, batasRincian = 
     await s(db, 'galat', hasil.pesan);
   } finally {
     hasil.akhir = sekarang();
-    await s(db, 'hasil', JSON.stringify(hasil));
-    sedangJalan = false;
+    sedangJalan = false; // dilepas sebelum menulis: penulisan yang gagal tidak boleh menahan tarik berikutnya
     kemajuan = null;
+    await s(db, 'hasil', JSON.stringify(hasil));
   }
   return hasil;
 }
