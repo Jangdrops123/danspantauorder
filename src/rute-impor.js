@@ -45,13 +45,13 @@ function pasangRuteImpor(r, db, folderFotoBarang, ambilFoto = fetch) {
     res.setHeader('Content-Disposition', 'attachment; filename="contoh-foto.xlsx"');
     res.send(XLSX.write(buku, { type: 'buffer', bookType: 'xlsx' }));
   });
-  r.post('/impor/foto/periksa', admin, unggahZip.single('file'), (req, res) => {
+  r.post('/impor/foto/periksa', admin, unggahZip.single('file'), async (req, res) => {
     if (!req.file) return res.status(400).json({ pesan: 'Pilih file ZIP-nya dulu.' });
-    res.json(master.periksaZipFoto(db, req.file.buffer, impor.perusahaanKerja(db, req.lingkup)));
+    res.json(await master.periksaZipFoto(db, req.file.buffer, await impor.perusahaanKerja(db, req.lingkup)));
   });
-  r.post('/impor/foto/simpan', admin, unggahZip.single('file'), (req, res) => {
+  r.post('/impor/foto/simpan', admin, unggahZip.single('file'), async (req, res) => {
     if (!req.file) return res.status(400).json({ pesan: 'Pilih file ZIP-nya dulu.' });
-    res.json(master.simpanZipFoto(db, folderFotoBarang, req.file.buffer, impor.perusahaanKerja(db, req.lingkup), req.pengguna.nama));
+    res.json(await master.simpanZipFoto(db, folderFotoBarang, req.file.buffer, await impor.perusahaanKerja(db, req.lingkup), req.pengguna.nama));
   });
 
   r.get('/impor/:jenis/contoh', (req, res) => {
@@ -63,7 +63,7 @@ function pasangRuteImpor(r, db, folderFotoBarang, ambilFoto = fetch) {
   const jalankan = (simulasi) => async (req, res) => {
     if (!jenisSah(req, res, true)) return;
     if (!req.file) return res.status(400).json({ pesan: 'Pilih filenya dulu.' });
-    const hasil = impor.proses(db, req.params.jenis, req.file.buffer, { simulasi, lingkup: req.lingkup }, req.pengguna.nama);
+    const hasil = await impor.proses(db, req.params.jenis, req.file.buffer, { simulasi, lingkup: req.lingkup }, req.pengguna.nama);
     // Link Foto diunduh setelah datanya tersimpan (di luar transaksi); yang gagal dilaporkan, datanya tetap.
     hasil.fotoGagal = simulasi ? [] : await master.unduhFotoSusulan(db, folderFotoBarang, hasil.rincian, ambilFoto);
     for (const r of hasil.rincian) { delete r.susulan; delete r.id; }

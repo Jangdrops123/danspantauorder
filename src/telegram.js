@@ -117,7 +117,7 @@ async function kirimHarianBilaWaktunya(db, buatTeks, ambil = fetch, opsi = {}) {
   if (!s.harian || !s.adaToken || !s.chat) return false;
   const kini = sekarang(); // "YYYY-MM-DD HH:mm:ss" WIB
   if (s.terakhir === kini.slice(0, 10) || parseInt(kini.slice(11, 13), 10) < s.jam) return false;
-  await kirimTelegram(db, buatTeks(), ambil, opsi);
+  await kirimTelegram(db, await buatTeks(), ambil, opsi);
   simpanPengaturan(db, 'telegram_terakhir', kini.slice(0, 10));
   return true;
 }

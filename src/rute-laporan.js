@@ -9,7 +9,7 @@ function pasangRuteLaporan(r, db) {
     const jenis = Object.hasOwn(lap.ALIAS, diminta) ? lap.ALIAS[diminta] : diminta;
     return peran.boleh(req.izin, 'laporan') && Object.hasOwn(lap.JENIS, jenis) && peran.boleh(req.izin, lap.JENIS[jenis].izin);
   };
-  const ambil = (req, batas) => lap.laporan(db, req.params.jenis, { dari: String(req.query.dari || ''), sampai: String(req.query.sampai || ''), perusahaan: req.lingkup, denganHpp: bolehModal(req), batas,
+  const ambil = async (req, batas) => await lap.laporan(db, req.params.jenis, { dari: String(req.query.dari || ''), sampai: String(req.query.sampai || ''), perusahaan: req.lingkup, denganHpp: bolehModal(req), batas,
     toko: req.query.toko, pemasok: req.query.pemasok, pelanggan: req.query.pelanggan });
   const jaga = (req, res, next) => (bolehJenis(req, req.params.jenis) ? next() : res.status(403).json({ pesan: 'Akun ini tidak punya akses ke laporan itu.' }));
 
@@ -28,9 +28,9 @@ function pasangRuteLaporan(r, db) {
     if (kelompok === 'pembelian') return res.json({ pemasok: db.prepare('SELECT id, nama FROM pemasok ORDER BY nama').all() });
     return res.json({});
   });
-  r.get('/laporan/:jenis', jaga, (req, res) => res.json(ambil(req, 500)));
-  r.get('/laporan/:jenis/excel', jaga, (req, res) => {
-    const l = ambil(req, 20000);
+  r.get('/laporan/:jenis', jaga, async (req, res) => res.json(await ambil(req, 500)));
+  r.get('/laporan/:jenis/excel', jaga, async (req, res) => {
+    const l = await ambil(req, 20000);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="Laporan-${l.jenis}-${l.periode.dari}_${l.periode.sampai}.xlsx"`);
     const p = req.lingkup > 0 ? db.prepare('SELECT nama FROM perusahaan WHERE id = ?').get(req.lingkup) : null;

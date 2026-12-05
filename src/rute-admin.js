@@ -8,8 +8,8 @@ const unggahLogo = multer({ storage: multer.memoryStorage(), limits: { fileSize:
 
 /** Bagian yang boleh dibuka tanpa masuk: logo perusahaan (tampil di layar masuk). */
 function pasangRuteUmum(r, db, folderLogo) {
-  r.get('/logo', (req, res) => {
-    const lokasi = profil.lokasiLogo(db, folderLogo);
+  r.get('/logo', async (req, res) => {
+    const lokasi = await profil.lokasiLogo(db, folderLogo);
     if (!lokasi) return res.status(404).end();
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.sendFile(lokasi);
@@ -23,11 +23,11 @@ function pasangRuteAdmin(r, db, khususAdmin, folderLogo) {
 
   // Setiap pengguna boleh mengganti kata sandinya sendiri.
   // Sandi lama yang salah dibatasi 8 kali per 15 menit per akun, sama seperti layar masuk.
-  r.post('/sandi-saya', (req, res) => {
+  r.post('/sandi-saya', async (req, res) => {
     const kunci = `akun-${req.pengguna.id}`;
     if (pembatasSandi.diblokir(kunci)) return res.status(429).json({ pesan: 'Terlalu banyak percobaan. Coba lagi 15 menit lagi.' });
     try {
-      auth.gantiSandiSendiri(db, req.pengguna.id, req.body.lama, req.body.baru, auth.bacaKuki(req));
+      await auth.gantiSandiSendiri(db, req.pengguna.id, req.body.lama, req.body.baru, auth.bacaKuki(req));
     } catch (e) {
       if (/lama salah/.test(e.message)) pembatasSandi.gagal(kunci);
       throw e;
@@ -37,34 +37,34 @@ function pasangRuteAdmin(r, db, khususAdmin, folderLogo) {
   });
 
   // ---------- Hak akses ----------
-  r.get('/peran', khususAdmin, (req, res) => res.json(peran.daftarPeran(db)));
-  r.post('/peran', khususAdmin, (req, res) => {
-    peran.buatPeran(db, { nama: req.body.nama, izin: req.body.izin || [] });
-    res.json(peran.daftarPeran(db));
+  r.get('/peran', khususAdmin, async (req, res) => res.json(await peran.daftarPeran(db)));
+  r.post('/peran', khususAdmin, async (req, res) => {
+    await peran.buatPeran(db, { nama: req.body.nama, izin: req.body.izin || [] });
+    res.json(await peran.daftarPeran(db));
   });
-  r.post('/peran/:id', khususAdmin, (req, res) => {
-    peran.ubahPeran(db, id(req), { nama: req.body.nama, izin: req.body.izin });
-    res.json(peran.daftarPeran(db));
+  r.post('/peran/:id', khususAdmin, async (req, res) => {
+    await peran.ubahPeran(db, id(req), { nama: req.body.nama, izin: req.body.izin });
+    res.json(await peran.daftarPeran(db));
   });
-  r.post('/peran/:id/hapus', khususAdmin, (req, res) => {
-    peran.hapusPeran(db, id(req));
-    res.json(peran.daftarPeran(db));
+  r.post('/peran/:id/hapus', khususAdmin, async (req, res) => {
+    await peran.hapusPeran(db, id(req));
+    res.json(await peran.daftarPeran(db));
   });
 
   // ---------- Profil perusahaan ----------
-  r.get('/profil', khususAdmin, (req, res) => res.json(profil.ambilProfil(db)));
-  r.post('/profil', khususAdmin, (req, res) => res.json(profil.simpanProfil(db, req.body)));
-  r.post('/profil/logo', khususAdmin, unggahLogo.single('file'), (req, res) => {
-    profil.simpanLogo(db, folderLogo, req.file && req.file.buffer);
-    res.json(profil.ambilProfil(db));
+  r.get('/profil', khususAdmin, async (req, res) => res.json(await profil.ambilProfil(db)));
+  r.post('/profil', khususAdmin, async (req, res) => res.json(await profil.simpanProfil(db, req.body)));
+  r.post('/profil/logo', khususAdmin, unggahLogo.single('file'), async (req, res) => {
+    await profil.simpanLogo(db, folderLogo, req.file && req.file.buffer);
+    res.json(await profil.ambilProfil(db));
   });
-  r.post('/profil/logo/hapus', khususAdmin, (req, res) => {
-    profil.hapusLogo(db, folderLogo);
-    res.json(profil.ambilProfil(db));
+  r.post('/profil/logo/hapus', khususAdmin, async (req, res) => {
+    await profil.hapusLogo(db, folderLogo);
+    res.json(await profil.ambilProfil(db));
   });
 
   // ---------- Riwayat perubahan ----------
-  r.get('/riwayat', khususAdmin, (req, res) => res.json(daftarRiwayat(db, { cari: String(req.query.cari || ''), halaman: req.query.halaman, lihatNama: require('./layanan-info').pengembang(db, req.pengguna.id) })));
+  r.get('/riwayat', khususAdmin, async (req, res) => res.json(await daftarRiwayat(db, { cari: String(req.query.cari || ''), halaman: req.query.halaman, lihatNama: await require('./layanan-info').pengembang(db, req.pengguna.id) })));
 }
 
 module.exports = { pasangRuteUmum, pasangRuteAdmin };

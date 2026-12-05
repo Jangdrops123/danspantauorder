@@ -1127,14 +1127,15 @@ function tambahKolom(db, tabel, kolom, jenis) {
 /** Jalankan beberapa perubahan sekaligus: kalau satu gagal, semuanya dibatalkan. */
 function transaksi(db, kerja) {
   db.exec('BEGIN');
-  try {
-    const hasil = kerja();
-    db.exec('COMMIT');
+  const komit = (hasil) => {
+    try { db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
     return hasil;
-  } catch (e) {
-    db.exec('ROLLBACK');
-    throw e;
-  }
+  };
+  const batal = (e) => { db.exec('ROLLBACK'); throw e; };
+  let hasil;
+  try { hasil = kerja(); } catch (e) { return batal(e); }
+  // Sementara (sampai layanan async di Task 3): kerja boleh async; COMMIT menunggu hasilnya.
+  return typeof hasil?.then === 'function' ? hasil.then(komit, batal) : komit(hasil);
 }
 
 function ambilPengaturan(db) {

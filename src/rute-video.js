@@ -24,14 +24,14 @@ function pasangRuteVideo(r, db, folder, butuh) {
     res.json(v);
   });
 
-  r.get('/order/:id/video', bolehLihat, (req, res) => res.json(video.videoOrder(db, id(req))));
-  r.get('/video-ringkasan', butuh('video'), (req, res) => res.json(video.ringkasanVideo(db)));
-  r.get('/video-daftar', butuh('video'), (req, res) => res.json(video.daftarVideo(db, {
+  r.get('/order/:id/video', bolehLihat, async (req, res) => res.json(await video.videoOrder(db, id(req))));
+  r.get('/video-ringkasan', butuh('video'), async (req, res) => res.json(await video.ringkasanVideo(db)));
+  r.get('/video-daftar', butuh('video'), async (req, res) => res.json(await video.daftarVideo(db, {
     cari: String(req.query.cari || ''), jenis: String(req.query.jenis || ''), halaman: req.query.halaman, lingkup: req.lingkup,
   })));
 
-  r.get('/video/:id/file', bolehLihat, (req, res) => {
-    const v = video.lokasiVideo(db, folder, id(req));
+  r.get('/video/:id/file', bolehLihat, async (req, res) => {
+    const v = await video.lokasiVideo(db, folder, id(req));
     if (!v) return res.status(404).json({ pesan: 'Video tidak ditemukan.' });
     const unduh = req.query.unduh === '1' ? 'attachment' : 'inline';
     res.setHeader('Content-Disposition', `${unduh}; filename="${v.nama_file}"`);

@@ -118,3 +118,38 @@ test('semua pemanggilan fungsi async memakai await/return', () => {
   const temuan = [...berkas].flatMap(([f, teks]) => periksa(teks, f, berkas, peta));
   assert.deepStrictEqual(temuan, []);
 });
+
+// Tugas 2: setiap panggilan yang argumen pertamanya `db` di rute, server, alat-info, dan tes harus di-await.
+// shortcut: per baris dengan regex; panggilan yang awalnya di baris lain tidak terlihat.
+function periksaDb(teks, namaFile) {
+  const temuan = [];
+  teks.split('\n').forEach((baris, i) => {
+    if (/\/\/\s*tanpa-await:/.test(baris) || /^\s*(\/\/|\*|\/\*)/.test(baris)) return;
+    for (const m of baris.matchAll(/(?<![\w$.])((?:require\('[^']*'\)\.)?[\w$]+(?:\.[\w$]+)*)\(\s*db\s*[,)]/g)) {
+      const sebelum = baris.slice(0, m.index);
+      if (/(\bawait|\breturn)\s*$/.test(sebelum)) continue;
+      if (/\basync\s*(\([^)]*\)|[\w$]+)\s*=>\s*$/.test(sebelum)) continue;
+      if (/\bfunction\s*\*?\s*$/.test(sebelum)) continue; // definisi
+      temuan.push(`${namaFile}:${i + 1} ${m[1]}`);
+    }
+  });
+  return temuan;
+}
+
+test('pemeriksa db: kasus internal', () => {
+  assert.deepStrictEqual(periksaDb('function f(){ stok.daftar(db, 1); }', 'x.js'), ['x.js:1 stok.daftar']);
+  assert.deepStrictEqual(periksaDb('async function f(){ await transaksi(db, () => 1); return a(db); }', 'x.js'), []);
+  assert.deepStrictEqual(periksaDb('function f(db){ }', 'x.js'), []);
+  assert.deepStrictEqual(periksaDb("async function f(){ await require('./a').g(db); require('./a').g(db); }", 'x.js'), ["x.js:1 require('./a').g"]);
+  assert.deepStrictEqual(periksaDb('r.get("/", async (q) => a(db, q));', 'x.js'), []);
+});
+
+test('pemanggilan dengan argumen pertama db di-await di rute, server, alat, dan tes', () => {
+  const sumber = [
+    ...daftarJs(path.join(akar, 'src')).filter((f) => /[\\/](rute[\w-]*|alat-info)\.js$/.test(f)),
+    path.join(akar, 'server.js'),
+    ...daftarJs(path.join(akar, 'test')),
+  ].filter((f) => f !== __filename);
+  const temuan = sumber.flatMap((f) => periksaDb(fs.readFileSync(f, 'utf8'), path.relative(akar, f).replaceAll('\\', '/')));
+  assert.deepStrictEqual(temuan, []);
+});

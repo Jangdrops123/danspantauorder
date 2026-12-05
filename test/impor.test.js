@@ -5,9 +5,9 @@ const impor = require('../src/layanan-impor');
 
 const filePemasok = () => fileExcel([['Nama Pemasok', 'Telepon'], ['CV Satu', '0811'], ['', '0812'], ['CV Tiga', '0813']]);
 
-test('lewati baris salah', () => {
+test('lewati baris salah', async () => {
   const { db, idP } = dbUji();
-  const h = impor.proses(db, 'pemasok', filePemasok(), { simulasi: false, lingkup: idP }, 'uji');
+  const h = await impor.proses(db, 'pemasok', filePemasok(), { simulasi: false, lingkup: idP }, 'uji');
   assert.strictEqual(h.tersimpan, true);
   assert.strictEqual(h.baru, 2);
   assert.strictEqual(h.dilewati, 1);
@@ -16,9 +16,9 @@ test('lewati baris salah', () => {
   assert.deepStrictEqual(h.rincian.map((r) => r.status), ['baru', 'baru']);
 });
 
-test('simulasi tidak menyimpan', () => {
+test('simulasi tidak menyimpan', async () => {
   const { db, idP } = dbUji();
-  const h = impor.proses(db, 'pemasok', filePemasok(), { simulasi: true, lingkup: idP }, 'uji');
+  const h = await impor.proses(db, 'pemasok', filePemasok(), { simulasi: true, lingkup: idP }, 'uji');
   assert.strictEqual(h.tersimpan, false);
   assert.strictEqual(h.baru, 2);
   assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM pemasok').get().n, 0);

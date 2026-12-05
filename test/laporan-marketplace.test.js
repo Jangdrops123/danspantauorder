@@ -16,42 +16,42 @@ function pesanan(db, idToko, total, lain = {}, items = [['A', 1, total]]) {
   return id;
 }
 
-test('mp barang sku gabungan', () => {
+test('mp barang sku gabungan', async () => {
   const { db, idP } = dbUji();
-  const t = toko(db, 'T', idP);
-  pesanan(db, t, 200, {}, [['A+B', 2, 100]]); pesanan(db, t, 50, {}, [['A', 1, 50]]); pesanan(db, t, 99, { mp_batal: 1 }, [['A', 1, 99]]);
-  const l = lap.laporan(db, 'mp-barang', HARI);
+  const t = await toko(db, 'T', idP);
+  await pesanan(db, t, 200, {}, [['A+B', 2, 100]]); await pesanan(db, t, 50, {}, [['A', 1, 50]]); await pesanan(db, t, 99, { mp_batal: 1 }, [['A', 1, 99]]);
+  const l = await lap.laporan(db, 'mp-barang', HARI);
   assert.deepStrictEqual(l.baris.map((b) => [b.barang, b.pcs, b.omzet]), [['A+B', 2, 200], ['A', 1, 50]]);
   assert.strictEqual(angka(l, 'Omzet'), 250);
 });
 
-test('mp per perusahaan', () => {
+test('mp per perusahaan', async () => {
   const { db, idP } = dbUji();
   const lain = Number(db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Dua', '2026-12-01')").run().lastInsertRowid);
-  pesanan(db, toko(db, 'T1', idP), 100); pesanan(db, toko(db, 'T2', lain), 300);
-  assert.deepStrictEqual(lap.laporan(db, 'mp-perusahaan', HARI).baris.map((b) => [b.perusahaan, b.pesanan, b.omzet]), [['PT Dua', 1, 300], ['Perusahaan Utama', 1, 100]]);
+  await pesanan(db, await toko(db, 'T1', idP), 100); await pesanan(db, await toko(db, 'T2', lain), 300);
+  assert.deepStrictEqual((await lap.laporan(db, 'mp-perusahaan', HARI)).baris.map((b) => [b.perusahaan, b.pesanan, b.omzet]), [['PT Dua', 1, 300], ['Perusahaan Utama', 1, 100]]);
 });
 
-test('mp batal jenis', () => {
+test('mp batal jenis', async () => {
   const { db, idP } = dbUji();
-  const t = toko(db, 'T', idP);
-  pesanan(db, t, 10, { status: 'batal', batal_gudang_pada: '2026-12-04 15:00' });
-  pesanan(db, t, 20, { status: 'batal', mp_batal: 1 });
-  pesanan(db, t, 30, { status: 'retur', mp_batal: 1, dikirim_pada: '2026-12-04 12:00' });
-  const l = lap.laporan(db, 'mp-batal', HARI);
+  const t = await toko(db, 'T', idP);
+  await pesanan(db, t, 10, { status: 'batal', batal_gudang_pada: '2026-12-04 15:00' });
+  await pesanan(db, t, 20, { status: 'batal', mp_batal: 1 });
+  await pesanan(db, t, 30, { status: 'retur', mp_batal: 1, dikirim_pada: '2026-12-04 12:00' });
+  const l = await lap.laporan(db, 'mp-batal', HARI);
   assert.deepStrictEqual(l.baris.map((b) => b.jenis).sort(), ['Dibatalkan marketplace', 'Paket sisa (gagal kirim)']);
   assert.strictEqual(angka(l, 'Paket sisa (gagal kirim)'), 1);
   assert.strictEqual(angka(l, 'Nilai'), 30);
 });
 
-test('mp retur', () => {
+test('mp retur', async () => {
   const { db, idP } = dbUji();
-  const t = toko(db, 'T', idP);
+  const t = await toko(db, 'T', idP);
   const r = { status: 'retur', waktu_pesanan: '2026-11-20 10:00:00', retur_sejak: '2026-12-04 08:00:00' };
-  pesanan(db, t, 10, { ...r, retur_diterima_pada: '2026-12-04 09:00', retur_kondisi: 'baik' });
-  pesanan(db, t, 20, { ...r, retur_tanpa_barang: 1 });
-  pesanan(db, t, 30, r);
-  pesanan(db, t, 40, { ...r, retur_sejak: '2026-11-25 08:00:00' });
-  const l = lap.laporan(db, 'mp-retur', HARI);
+  await pesanan(db, t, 10, { ...r, retur_diterima_pada: '2026-12-04 09:00', retur_kondisi: 'baik' });
+  await pesanan(db, t, 20, { ...r, retur_tanpa_barang: 1 });
+  await pesanan(db, t, 30, r);
+  await pesanan(db, t, 40, { ...r, retur_sejak: '2026-11-25 08:00:00' });
+  const l = await lap.laporan(db, 'mp-retur', HARI);
   assert.deepStrictEqual([angka(l, 'Retur'), angka(l, 'Sudah kembali'), angka(l, 'Refund tanpa barang'), angka(l, 'Belum kembali')], [3, 1, 1, 1]);
 });

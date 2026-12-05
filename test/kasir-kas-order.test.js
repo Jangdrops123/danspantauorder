@@ -8,37 +8,37 @@ const { catatKeKas } = require('../src/layanan-pencairan-kas');
 const { bacaOrder } = require('../src/parser-order');
 
 const stok = require('../src/layanan-stok');
-const stokDari = (db, id) => stok.ambilBarang(db, id).stok;
+const stokDari = async (db, id) => (await stok.ambilBarang(db, id)).stok;
 const kasPos = (db, id) => db.prepare("SELECT COALESCE(SUM(jumlah), 0) AS n FROM kas_mutasi WHERE sumber = 'pos' AND ref_id = ?").get(id).n;
 
-test('kasir: jual mengurangi stok + mencatat kas, batal mengembalikan keduanya', () => {
+test('kasir: jual mengurangi stok + mencatat kas, batal mengembalikan keduanya', async () => {
   const { db, idP } = dbUji();
-  const laci = kas.simpanAkun(db, 0, { nama: 'Laci Kios', jenis: 'kas' }, { lingkup: idP });
+  const laci = await kas.simpanAkun(db, 0, { nama: 'Laci Kios', jenis: 'kas' }, { lingkup: idP });
   const toko = Number(db.prepare("INSERT INTO toko (marketplace, nama, dibuat, perusahaan_id, akun_kas_id) VALUES ('offline', 'Kios', '2026-12-01', ?, ?)").run(idP, laci).lastInsertRowid);
   const brg = Number(db.prepare("INSERT INTO barang (kode, nama, dibuat, perusahaan_id, harga_jual, modal) VALUES ('A1', 'Aulet', '2026-12-01', ?, 5000, 3000)").run(idP).lastInsertRowid);
-  stok.catatMutasi(db, brg, 10, 'masuk', 'stok awal', 'uji');
+  await stok.catatMutasi(db, brg, 10, 'masuk', 'stok awal', 'uji');
   const kasir = { id: 1, nama: 'Kasir', lingkup: idP };
-  const jaga = pos.mulaiJaga(db, { toko_id: toko, uang_awal: 0 }, kasir);
+  const jaga = await pos.mulaiJaga(db, { toko_id: toko, uang_awal: 0 }, kasir);
 
-  const f = pos.jual(db, jaga, { items: [{ barang_id: brg, jumlah: 1 }, { barang_id: brg, jumlah: 1 }], cara_bayar: 'tunai', dibayar: 20000 }, kasir);
+  const f = await pos.jual(db, jaga, { items: [{ barang_id: brg, jumlah: 1 }, { barang_id: brg, jumlah: 1 }], cara_bayar: 'tunai', dibayar: 20000 }, kasir);
   assert.deepStrictEqual([f.total, f.total_qty, f.kembali, f.items.length], [10000, 2, 10000, 1]); // baris kembar digabung
-  assert.strictEqual(stokDari(db, brg), 8);
-  assert.strictEqual(kasPos(db, f.id), 10000);
-  assert.strictEqual(pos.detailJual(db, f.id, { denganHpp: true }).hpp, 6000);
-  assert.throws(() => pos.jual(db, jaga, { items: [{ barang_id: brg, jumlah: 1 }], cara_bayar: 'tunai', dibayar: 4000 }, kasir), /kurang/);
+  assert.strictEqual(await stokDari(db, brg), 8);
+  assert.strictEqual(await kasPos(db, f.id), 10000);
+  assert.strictEqual((await pos.detailJual(db, f.id, { denganHpp: true })).hpp, 6000);
+  await assert.rejects(async () => await pos.jual(db, jaga, { items: [{ barang_id: brg, jumlah: 1 }], cara_bayar: 'tunai', dibayar: 4000 }, kasir), /kurang/);
 
-  assert.throws(() => pos.batalJual(db, f.id, { alasan: 'x' }, 'Admin'), /alasan/);
-  const b = pos.batalJual(db, f.id, { alasan: 'salah input' }, 'Admin');
+  await assert.rejects(async () => await pos.batalJual(db, f.id, { alasan: 'x' }, 'Admin'), /alasan/);
+  const b = await pos.batalJual(db, f.id, { alasan: 'salah input' }, 'Admin');
   assert.ok(b.batal_pada);
-  assert.strictEqual(stokDari(db, brg), 10);
-  assert.strictEqual(kasPos(db, f.id), 0);
-  assert.throws(() => pos.batalJual(db, f.id, { alasan: 'salah input' }, 'Admin'), /sudah dibatalkan/);
-  assert.strictEqual(stokDari(db, brg), 10); // batal dua kali tidak menambah stok dua kali
+  assert.strictEqual(await stokDari(db, brg), 10);
+  assert.strictEqual(await kasPos(db, f.id), 0);
+  await assert.rejects(async () => await pos.batalJual(db, f.id, { alasan: 'salah input' }, 'Admin'), /sudah dibatalkan/);
+  assert.strictEqual(await stokDari(db, brg), 10); // batal dua kali tidak menambah stok dua kali
 });
 
-test('pencairan ke kas: diulang tidak dobel, koreksi dicatat selisihnya saja', () => {
+test('pencairan ke kas: diulang tidak dobel, koreksi dicatat selisihnya saja', async () => {
   const { db, idP } = dbUji();
-  const bank = kas.simpanAkun(db, 0, { nama: 'BCA', jenis: 'bank' }, { lingkup: idP });
+  const bank = await kas.simpanAkun(db, 0, { nama: 'BCA', jenis: 'bank' }, { lingkup: idP });
   const toko = Number(db.prepare("INSERT INTO toko (marketplace, nama, dibuat, perusahaan_id, akun_kas_id, kas_mulai) VALUES ('shopee', 'Toko S', '2026-12-01', ?, ?, '2026-12-02')").run(idP, bank).lastInsertRowid);
   const order = (no, cair, jumlah) => Number(db.prepare(`INSERT INTO orders (marketplace, no_pesanan, status, toko_id, cair_pada, cair_jumlah, dibuat, diubah)
     VALUES ('shopee', ?, 'selesai', ?, ?, ?, '2026-12-01', '2026-12-01')`).run(no, toko, cair, jumlah).lastInsertRowid);
@@ -46,10 +46,10 @@ test('pencairan ke kas: diulang tidak dobel, koreksi dicatat selisihnya saja', (
   order('S2', '2026-12-01 10:00:00', 50000); // sebelum tanggal mulai: sudah termasuk saldo awal
   const saldo = () => db.prepare("SELECT COALESCE(SUM(jumlah), 0) AS n FROM kas_mutasi WHERE sumber = 'pencairan'").get().n;
 
-  assert.deepStrictEqual([catatKeKas(db).total, saldo()], [90000, 90000]);
-  assert.deepStrictEqual([catatKeKas(db).mutasi, saldo()], [0, 90000]); // upload ulang file yang sama
+  assert.deepStrictEqual([(await catatKeKas(db)).total, saldo()], [90000, 90000]);
+  assert.deepStrictEqual([(await catatKeKas(db)).mutasi, saldo()], [0, 90000]); // upload ulang file yang sama
   db.prepare('UPDATE orders SET cair_jumlah = 85000 WHERE id = ?').run(a);
-  assert.deepStrictEqual([catatKeKas(db).total, saldo()], [-5000, 85000]);
+  assert.deepStrictEqual([(await catatKeKas(db)).total, saldo()], [-5000, 85000]);
 });
 
 test('parser order: Shopee per pesanan, baris penjelasan TikTok dilewati, file lain ditolak', () => {

@@ -52,24 +52,24 @@ function pasangRuteGudang(r, db, khususAdmin, butuh, folderFoto) {
   const oleh = (req) => req.pengguna.nama;
 
   // ---------- Lokasi & Rak ----------
-  r.get('/lokasi', butuh('lokasi', 'stok', 'opname', 'barang-masuk'), (req, res) => res.json(lokasi.daftarLokasi(db)));
-  r.get('/lokasi/barang', butuh('lokasi'), (req, res) => res.json(lokasi.barangDenganLokasi(db, { cari: String(req.query.cari || ''), lokasi: String(req.query.lokasi || ''), perusahaan: req.lingkup })));
-  r.post('/lokasi', butuh('lokasi'), (req, res) => res.json({ id: lokasi.buatLokasi(db, req.body) }));
-  r.post('/lokasi/berurutan', butuh('lokasi'), (req, res) => res.json(transaksi(db, () => lokasi.buatBerurutan(db, req.body))));
-  r.post('/lokasi/barang/:id', butuh('lokasi'), (req, res) => { transaksi(db, () => lokasi.aturLokasiBarang(db, id(req), req.body.lokasi_id)); res.json({ ok: true }); });
-  r.post('/lokasi/barang/:id/lain', butuh('lokasi'), (req, res) => res.json({ jumlah: transaksi(db, () => lokasi.aturLokasiLain(db, id(req), req.body.lokasi_ids)) }));
-  r.post('/lokasi/:id', butuh('lokasi'), (req, res) => { lokasi.ubahLokasi(db, id(req), req.body); res.json({ ok: true }); });
-  r.post('/lokasi/:id/hapus', khususAdmin, (req, res) => { lokasi.hapusLokasi(db, id(req)); res.json({ ok: true }); });
+  r.get('/lokasi', butuh('lokasi', 'stok', 'opname', 'barang-masuk'), async (req, res) => res.json(await lokasi.daftarLokasi(db)));
+  r.get('/lokasi/barang', butuh('lokasi'), async (req, res) => res.json(await lokasi.barangDenganLokasi(db, { cari: String(req.query.cari || ''), lokasi: String(req.query.lokasi || ''), perusahaan: req.lingkup })));
+  r.post('/lokasi', butuh('lokasi'), async (req, res) => res.json({ id: await lokasi.buatLokasi(db, req.body) }));
+  r.post('/lokasi/berurutan', butuh('lokasi'), async (req, res) => res.json(await transaksi(db, async () => await lokasi.buatBerurutan(db, req.body))));
+  r.post('/lokasi/barang/:id', butuh('lokasi'), async (req, res) => { await transaksi(db, async () => await lokasi.aturLokasiBarang(db, id(req), req.body.lokasi_id)); res.json({ ok: true }); });
+  r.post('/lokasi/barang/:id/lain', butuh('lokasi'), async (req, res) => res.json({ jumlah: await transaksi(db, async () => await lokasi.aturLokasiLain(db, id(req), req.body.lokasi_ids)) }));
+  r.post('/lokasi/:id', butuh('lokasi'), async (req, res) => { await lokasi.ubahLokasi(db, id(req), req.body); res.json({ ok: true }); });
+  r.post('/lokasi/:id/hapus', khususAdmin, async (req, res) => { await lokasi.hapusLokasi(db, id(req)); res.json({ ok: true }); });
 
   // ---------- Barang Masuk ----------
-  r.get('/terima', butuh('barang-masuk'), (req, res) => res.json({
+  r.get('/terima', butuh('barang-masuk'), async (req, res) => res.json({
     sumber: terima.SUMBER,
-    baris: terima.daftar(db, { status: String(req.query.status || ''), cari: String(req.query.cari || ''), dari: req.query.dari, sampai: req.query.sampai, denganHarga: bolehModal(req), perusahaan: req.lingkup }),
+    baris: await terima.daftar(db, { status: String(req.query.status || ''), cari: String(req.query.cari || ''), dari: req.query.dari, sampai: req.query.sampai, denganHarga: bolehModal(req), perusahaan: req.lingkup }),
     bolehHarga: bolehModal(req),
   }));
-  r.get('/terima/po-terbuka', butuh('barang-masuk'), (req, res) => res.json(require('./layanan-po').terbuka(db, { denganHarga: bolehModal(req), perusahaan: req.lingkup })));
-  r.get('/terima/barang', butuh('barang-masuk'), (req, res) => res.json(stok.daftarStok(db, { perusahaan: req.lingkup }).baris.filter((b) => b.aktif && b.jenis !== 'bundle').map((b) => ({ kode: b.kode, nama: b.nama, barcode: b.barcode || '' }))));
-  r.get('/terima/:id', butuh('barang-masuk'), (req, res) => res.json(terima.detail(db, id(req), { denganHarga: bolehModal(req) })));
+  r.get('/terima/po-terbuka', butuh('barang-masuk'), async (req, res) => res.json(await require('./layanan-po').terbuka(db, { denganHarga: bolehModal(req), perusahaan: req.lingkup })));
+  r.get('/terima/barang', butuh('barang-masuk'), async (req, res) => res.json((await stok.daftarStok(db, { perusahaan: req.lingkup })).baris.filter((b) => b.aktif && b.jenis !== 'bundle').map((b) => ({ kode: b.kode, nama: b.nama, barcode: b.barcode || '' }))));
+  r.get('/terima/:id', butuh('barang-masuk'), async (req, res) => res.json(await terima.detail(db, id(req), { denganHarga: bolehModal(req) })));
   // File hanya dibaca dan dikembalikan sebagai baris formulir; belum ada yang disimpan.
   r.post('/terima/baca-file', butuh('barang-masuk'), unggah.single('file'), (req, res) => {
     if (!req.file) return res.status(400).json({ pesan: 'Pilih file dulu.' });
@@ -81,23 +81,23 @@ function pasangRuteGudang(r, db, khususAdmin, butuh, folderFoto) {
       harga: bolehModal(req) && teks(b.ambil('harga')) ? Math.round(angka(b.ambil('harga'))) : '',
     })));
   });
-  r.post('/terima', butuh('barang-masuk'), (req, res) => res.json({ id: terima.simpanDraf(db, 0, denganPerusahaan(req), oleh(req), { bolehHarga: bolehModal(req) }) }));
-  r.post('/terima/:id', butuh('barang-masuk'), (req, res) => res.json({ id: terima.simpanDraf(db, id(req), denganPerusahaan(req), oleh(req), { bolehHarga: bolehModal(req) }) }));
-  r.post('/terima/:id/posting', butuh('barang-masuk'), (req, res) => {
+  r.post('/terima', butuh('barang-masuk'), async (req, res) => res.json({ id: await terima.simpanDraf(db, 0, denganPerusahaan(req), oleh(req), { bolehHarga: bolehModal(req) }) }));
+  r.post('/terima/:id', butuh('barang-masuk'), async (req, res) => res.json({ id: await terima.simpanDraf(db, id(req), denganPerusahaan(req), oleh(req), { bolehHarga: bolehModal(req) }) }));
+  r.post('/terima/:id/posting', butuh('barang-masuk'), async (req, res) => {
     // Harga beli yang berbeda dari PO / pembelian terakhir harus disetujui dulu (setujuHarga) sebelum stok dan HPP berubah.
-    const d = terima.posting(db, id(req), oleh(req), { setujuHarga: req.body.setujuHarga === true, bolehHarga: bolehModal(req) });
+    const d = await terima.posting(db, id(req), oleh(req), { setujuHarga: req.body.setujuHarga === true, bolehHarga: bolehModal(req) });
     if (d.perluSetuju) return res.json(d);
     return res.json({ id: d.id, nomor: d.nomor, total_pcs: d.total_pcs });
   });
-  r.post('/terima/:id/batal', butuh('barang-masuk'), (req, res) => {
+  r.post('/terima/:id/batal', butuh('barang-masuk'), async (req, res) => {
     // Membuang draf boleh oleh pembuatnya; membatalkan dokumen yang sudah menambah stok hanya admin.
-    if (terima.detail(db, id(req)).status === 'selesai' && !admin(req)) return res.status(403).json({ pesan: 'Hanya admin yang boleh membatalkan dokumen yang sudah diposting.' });
-    const hasil = terima.batalkan(db, id(req), req.body.alasan, oleh(req));
+    if ((await terima.detail(db, id(req))).status === 'selesai' && !admin(req)) return res.status(403).json({ pesan: 'Hanya admin yang boleh membatalkan dokumen yang sudah diposting.' });
+    const hasil = await terima.batalkan(db, id(req), req.body.alasan, oleh(req));
     res.json({ ok: true, ...hasil });
   });
 
   // ---------- Stok Opname ----------
-  r.get('/opname', butuh('opname'), (req, res) => res.json(opname.daftar(db, { dari: req.query.dari, sampai: req.query.sampai, status: String(req.query.status || ''), perusahaan: req.lingkup })));
+  r.get('/opname', butuh('opname'), async (req, res) => res.json(await opname.daftar(db, { dari: req.query.dari, sampai: req.query.sampai, status: String(req.query.status || ''), perusahaan: req.lingkup })));
   // Excel: contoh file, ekspor satu sesi (lembar hitung atau hasil), dan impor hasil hitung.
   const kirimExcel = (res, nama, isi) => {
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -105,53 +105,53 @@ function pasangRuteGudang(r, db, khususAdmin, butuh, folderFoto) {
     res.send(isi);
   };
   r.get('/opname/contoh', butuh('opname'), (req, res) => kirimExcel(res, 'contoh-impor-opname.xlsx', opname.contohExcel()));
-  r.get('/opname/:id/unduh', butuh('opname'), (req, res) => {
-    const f = opname.eksporExcel(db, id(req), { lihatSistem: admin(req), denganNilai: false });
+  r.get('/opname/:id/unduh', butuh('opname'), async (req, res) => {
+    const f = await opname.eksporExcel(db, id(req), { lihatSistem: admin(req), denganNilai: false });
     kirimExcel(res, f.nama, f.isi);
   });
-  r.post('/opname/:id/unggah', butuh('opname'), unggah.single('file'), (req, res) => {
+  r.post('/opname/:id/unggah', butuh('opname'), unggah.single('file'), async (req, res) => {
     if (!req.file) return res.status(400).json({ pesan: 'Pilih file dulu.' });
     const baris = bacaTabel(req.file.buffer, ALIAS_OPNAME, ['kode', 'hitung']);
     if (!baris) return res.status(400).json({ pesan: 'Kolom "Kode" dan "Hasil Hitung" tidak ditemukan di file. Pakai file dari tombol "Export Excel" sesi ini.' });
-    return res.json(opname.imporHitung(db, id(req), baris.map((b) => {
+    return res.json(await opname.imporHitung(db, id(req), baris.map((b) => {
       const mentah = teks(b.ambil('hitung'));
       return { kode: b.kode, hitung: mentah === '' ? '' : angka(b.ambil('hitung')) };
     }), oleh(req)));
   });
-  r.get('/opname/:id', butuh('opname'), (req, res) => res.json(opname.detail(db, id(req), { lihatSistem: admin(req), denganNilai: bolehModal(req) })));
-  r.post('/opname', khususAdmin, (req, res) => res.json({ id: opname.buat(db, denganPerusahaan(req), oleh(req)) }));
-  r.post('/opname/:id/hitung', butuh('opname'), (req, res) => res.json({ tersimpan: opname.isiHitung(db, id(req), req.body.baris, oleh(req)) }));
-  r.post('/opname/:id/ajukan', butuh('opname'), (req, res) => { opname.ajukan(db, id(req), oleh(req)); res.json({ ok: true }); });
-  r.post('/opname/:id/kembalikan', khususAdmin, (req, res) => { opname.kembalikan(db, id(req)); res.json({ ok: true }); });
-  r.post('/opname/:id/setujui', khususAdmin, (req, res) => res.json(opname.setujui(db, id(req), oleh(req))));
-  r.post('/opname/:id/batal', khususAdmin, (req, res) => { opname.batalkan(db, id(req)); res.json({ ok: true }); });
+  r.get('/opname/:id', butuh('opname'), async (req, res) => res.json(await opname.detail(db, id(req), { lihatSistem: admin(req), denganNilai: bolehModal(req) })));
+  r.post('/opname', khususAdmin, async (req, res) => res.json({ id: await opname.buat(db, denganPerusahaan(req), oleh(req)) }));
+  r.post('/opname/:id/hitung', butuh('opname'), async (req, res) => res.json({ tersimpan: await opname.isiHitung(db, id(req), req.body.baris, oleh(req)) }));
+  r.post('/opname/:id/ajukan', butuh('opname'), async (req, res) => { await opname.ajukan(db, id(req), oleh(req)); res.json({ ok: true }); });
+  r.post('/opname/:id/kembalikan', khususAdmin, async (req, res) => { await opname.kembalikan(db, id(req)); res.json({ ok: true }); });
+  r.post('/opname/:id/setujui', khususAdmin, async (req, res) => res.json(await opname.setujui(db, id(req), oleh(req))));
+  r.post('/opname/:id/batal', khususAdmin, async (req, res) => { await opname.batalkan(db, id(req)); res.json({ ok: true }); });
 
   // ---------- Barang Rijek ----------
-  r.get('/rijek', butuh('rijek'), (req, res) => res.json({
+  r.get('/rijek', butuh('rijek'), async (req, res) => res.json({
     sumber: rijek.SUMBER, tindak: rijek.TINDAK, bolehNilai: bolehModal(req),
-    ...rijek.daftar(db, { status: String(req.query.status || ''), sumber: String(req.query.sumber || ''), cari: String(req.query.cari || ''), dari: req.query.dari, sampai: req.query.sampai, denganNilai: bolehModal(req), perusahaan: req.lingkup }),
+    ...await rijek.daftar(db, { status: String(req.query.status || ''), sumber: String(req.query.sumber || ''), cari: String(req.query.cari || ''), dari: req.query.dari, sampai: req.query.sampai, denganNilai: bolehModal(req), perusahaan: req.lingkup }),
   }));
-  r.get('/rijek/barang', butuh('rijek'), (req, res) => res.json(stok.daftarStok(db, { perusahaan: req.lingkup }).baris.filter((b) => b.aktif).map((b) => ({ kode: b.kode, nama: b.nama, barcode: b.barcode || '', stok: b.stok }))));
-  r.post('/rijek', butuh('rijek'), (req, res) => res.json({ id: rijek.catat(db, denganPerusahaan(req), oleh(req)) }));
-  r.post('/rijek/:id/tindak', butuh('rijek'), (req, res) => { rijek.tindak(db, id(req), req.body, oleh(req)); res.json({ ok: true }); });
-  r.post('/rijek/:id/batal-tindak', khususAdmin, (req, res) => { rijek.batalTindak(db, id(req), oleh(req)); res.json({ ok: true }); });
-  r.post('/rijek/:id/hapus', khususAdmin, (req, res) => {
-    rijek.hapus(db, id(req), oleh(req));
-    foto.bersihkanFotoYatim(db, folderFoto);
+  r.get('/rijek/barang', butuh('rijek'), async (req, res) => res.json((await stok.daftarStok(db, { perusahaan: req.lingkup })).baris.filter((b) => b.aktif).map((b) => ({ kode: b.kode, nama: b.nama, barcode: b.barcode || '', stok: b.stok }))));
+  r.post('/rijek', butuh('rijek'), async (req, res) => res.json({ id: await rijek.catat(db, denganPerusahaan(req), oleh(req)) }));
+  r.post('/rijek/:id/tindak', butuh('rijek'), async (req, res) => { await rijek.tindak(db, id(req), req.body, oleh(req)); res.json({ ok: true }); });
+  r.post('/rijek/:id/batal-tindak', khususAdmin, async (req, res) => { await rijek.batalTindak(db, id(req), oleh(req)); res.json({ ok: true }); });
+  r.post('/rijek/:id/hapus', khususAdmin, async (req, res) => {
+    await rijek.hapus(db, id(req), oleh(req));
+    await foto.bersihkanFotoYatim(db, folderFoto);
     res.json({ ok: true });
   });
 
   // Foto bukti barang rijek.
-  r.get('/rijek/:id/foto', butuh('rijek'), (req, res) => res.json({ maks: foto.FOTO_MAKS, foto: foto.daftarFoto(db, id(req)) }));
-  r.post('/rijek/:id/foto', butuh('rijek'), unggahFoto.single('file'), (req, res) => res.json({ id: foto.simpanFoto(db, folderFoto, id(req), req.file && req.file.buffer, oleh(req)) }));
-  r.get('/rijek/foto/:id/file', butuh('rijek'), (req, res) => {
-    const f = foto.lokasiFoto(db, folderFoto, id(req));
+  r.get('/rijek/:id/foto', butuh('rijek'), async (req, res) => res.json({ maks: foto.FOTO_MAKS, foto: await foto.daftarFoto(db, id(req)) }));
+  r.post('/rijek/:id/foto', butuh('rijek'), unggahFoto.single('file'), async (req, res) => res.json({ id: await foto.simpanFoto(db, folderFoto, id(req), req.file && req.file.buffer, oleh(req)) }));
+  r.get('/rijek/foto/:id/file', butuh('rijek'), async (req, res) => {
+    const f = await foto.lokasiFoto(db, folderFoto, id(req));
     if (!f) return res.status(404).json({ pesan: 'Foto tidak ditemukan.' });
     res.setHeader('Content-Type', { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' }[f.jenis]);
     res.setHeader('Cache-Control', 'private, max-age=86400');
     res.sendFile(f.lokasi);
   });
-  r.post('/rijek/foto/:id/hapus', butuh('rijek'), (req, res) => { foto.hapusFoto(db, folderFoto, id(req)); res.json({ ok: true }); });
+  r.post('/rijek/foto/:id/hapus', butuh('rijek'), async (req, res) => { await foto.hapusFoto(db, folderFoto, id(req)); res.json({ ok: true }); });
 }
 
 module.exports = { pasangRuteGudang };

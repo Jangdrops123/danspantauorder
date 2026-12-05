@@ -25,13 +25,13 @@ test('maks 50', () => {
   assert.strictEqual(ctx.saringBarang(daftar, 'a').saran.length, 50);
 });
 
-test('stok pengirim transfer membawa barcode', () => {
+test('stok pengirim transfer membawa barcode', async () => {
   const { dbUji } = require('./bantu');
   const master = require('../src/layanan-master-barang');
   const transfer = require('../src/layanan-transfer');
   const { db, idP } = dbUji();
-  master.simpanBarang(db, { kode: 'A1', barcode: '899001', stok: 3 }, { perusahaan: idP });
-  assert.strictEqual(transfer.stokPerusahaan(db, idP)[0].barcode, '899001');
+  await master.simpanBarang(db, { kode: 'A1', barcode: '899001', stok: 3 }, { perusahaan: idP });
+  assert.strictEqual((await transfer.stokPerusahaan(db, idP))[0].barcode, '899001');
 });
 
 test('tampilan pilihan seperti kasir: nama tebal, kode · barcode di bawah', () => {
