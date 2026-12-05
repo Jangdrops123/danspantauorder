@@ -158,3 +158,14 @@ test('excel menyebut perusahaan dan rincian terpotong', () => {
   assert.match(teks, /PT Uji/);
   assert.match(teks, /Rincian terpotong: 2 dari 3 baris/);
 });
+
+test('tab per kelompok mengikuti izin', () => {
+  const { pasangRuteLaporan } = require('../src/rute-laporan');
+  const { db } = dbUji();
+  const rute = {};
+  pasangRuteLaporan({ get: (alamat, ...h) => { rute[alamat] = h; } }, db);
+  const tab = (izin, kelompok) => { let hasil; rute['/laporan'][0]({ izin, query: { kelompok } }, { json: (d) => { hasil = d; } }); return hasil.map((t) => t.kunci); };
+  assert.deepStrictEqual(tab(['laporan', 'retur'], 'marketplace'), ['mp-retur']);
+  assert.deepStrictEqual(tab(['laporan', 'stok'], 'inventaris'), ['posisi-stok', 'stok-menipis']);
+  assert.deepStrictEqual(tab(null, 'offline'), ['pos-barang', 'pos-pelanggan', 'kasir', 'pos-kategori']);
+});

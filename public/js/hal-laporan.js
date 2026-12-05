@@ -28,7 +28,7 @@ function htmlLaporan(l, cetak = false) {
   const ringkas = cetak
     ? `<table>${l.ringkasan.map((r) => `<tr><th>${esc(r.label)}</th><td class="kanan">${isiSel(r.nilai, r.format)}</td></tr>`).join('')}</table>`
     : `<div class="kisi">${l.ringkasan.map((r) => `<div class="angka"><b>${isiSel(r.nilai, r.format)}</b><span>${esc(r.label)}</span></div>`).join('')}</div>`;
-  return `${cetak ? `<p>Periode <b>${esc(l.periode.dari)}</b> s/d <b>${esc(l.periode.sampai)}</b> · dibuat ${esc(l.dicetak)}</p>` : ''}
+  return `${cetak ? `<p>${l.snapshot ? `Keadaan per <b>${esc(l.periode.dari)}</b>` : `Periode <b>${esc(l.periode.dari)}</b> s/d <b>${esc(l.periode.sampai)}</b>`} · dibuat ${esc(l.dicetak)}</p>` : ''}
     ${ringkas}
     ${l.rekap && l.rekap.baris.length ? `<h3>${esc(l.rekap.judul)}</h3>${tabel(l.rekap.kolom, l.rekap.baris)}` : ''}
     <h3>Rincian (${l.total_baris})</h3>
@@ -36,19 +36,24 @@ function htmlLaporan(l, cetak = false) {
     ${l.terpotong ? `<p class="redup kecil-teks">Menampilkan ${l.baris.length} dari ${l.total_baris} baris. Excel memuat ${l.total_baris > 20000 ? 'hingga 20.000' : 'semua'} baris.</p>` : ''}`;
 }
 
+const NAMA_KELOMPOK_LAPORAN = { inventaris: 'Inventaris', pembelian: 'Pembelian', marketplace: 'Penjualan Marketplace', offline: 'Penjualan Offline' };
+
 HAL.laporan = {
-  async muat(isi) {
-    const tab = await api('/laporan');
-    if (!tab.length) { isi.innerHTML = `${kepala('Laporan', '')}<p class="redup">Akun ini belum punya akses ke laporan mana pun.</p>`; return; }
+  async muat(isi, param) {
+    const kelompok = Object.hasOwn(NAMA_KELOMPOK_LAPORAN, param && param.get('kelompok')) ? param.get('kelompok') : 'inventaris';
+    const judulHalaman = `Laporan ${NAMA_KELOMPOK_LAPORAN[kelompok]}`;
+    const tab = await api(`/laporan?kelompok=${kelompok}`);
+    if (!tab.length) { isi.innerHTML = `${kepala(judulHalaman, '')}<p class="redup">Akun ini belum punya akses ke laporan di kelompok ini.</p>`; return; }
     const st = { jenis: tab[0].kunci, cepat: 'hari', ...periodeCepat('hari') };
     let data = null;
     isi.innerHTML = `
-      ${kepala('Laporan', 'Ringkasan untuk pemilik, rincian untuk admin. Ekspor ke Excel, atau simpan sebagai PDF / gambar.')}
+      ${kepala(judulHalaman, 'Ringkasan untuk pemilik, rincian untuk admin. Ekspor ke Excel, atau simpan sebagai PDF / gambar.')}
       <div class="saring" id="tab-laporan">${tab.map((t) => `<button type="button" data-jenis="${t.kunci}">${esc(t.judul)}</button>`).join('')}</div>
       <div class="baris" style="margin:12px 0;align-items:flex-end">
+        <span id="ket-snapshot" class="redup" hidden>Keadaan saat ini (tanpa periode)</span>
         <div class="saring" id="periode-laporan">${[['hari', 'Hari ini'], ['minggu', 'Minggu ini'], ['bulan', 'Bulan ini']].map(([k, n]) => `<button type="button" data-cepat="${k}">${n}</button>`).join('')}</div>
-        <label style="flex:0 0 160px">Dari<input type="date" id="dari-laporan"></label>
-        <label style="flex:0 0 160px">Sampai<input type="date" id="sampai-laporan"></label>
+        <label style="flex:0 0 160px" data-periode>Dari<input type="date" id="dari-laporan"></label>
+        <label style="flex:0 0 160px" data-periode>Sampai<input type="date" id="sampai-laporan"></label>
         <a class="tombol" id="excel-laporan">Excel</a>
         <button type="button" class="tombol" id="pdf-laporan">PDF</button>
         <button type="button" class="tombol" id="gambar-laporan">Gambar</button>
@@ -66,6 +71,11 @@ HAL.laporan = {
       for (const b of document.querySelectorAll('#tab-laporan button')) b.classList.toggle('aktif', b.dataset.jenis === st.jenis);
       for (const b of document.querySelectorAll('#periode-laporan button')) b.classList.toggle('aktif', b.dataset.cepat === st.cepat);
       dari.value = st.dari; sampai.value = st.sampai;
+      // Laporan "keadaan saat ini" (Posisi Stok, Stok Menipis) tidak memakai periode.
+      const snapshot = (tab.find((t) => t.kunci === st.jenis) || {}).snapshot;
+      document.getElementById('periode-laporan').hidden = !!snapshot;
+      for (const el of document.querySelectorAll('[data-periode]')) el.hidden = !!snapshot;
+      document.getElementById('ket-snapshot').hidden = !snapshot;
       document.getElementById('excel-laporan').href = `/api/laporan/${st.jenis}/excel?${kueri()}`;
       galat.hidden = true;
       try {

@@ -6,6 +6,10 @@ CHANGELOG asli dipegang Muezzacorp; isinya digabung ke sini setelah diterima.
 ## [3.2.0] — Belum dipasang di server
 
 ### Ditambah — 5 Des 2026
+- **Modul Laporan** (menu Laporan dengan 4 sub-menu, 17 laporan): *Inventaris* — Posisi Stok, Stok Menipis, Kartu Stok
+  & Mutasi, Riwayat & Selisih Opname; *Pembelian* — per Barang, per Pemasok, per Perusahaan, Status PO & Penerimaan;
+  *Penjualan Marketplace* — per Barang, per Toko, per Perusahaan, Batal & Gagal Kirim, Retur; *Penjualan Offline* —
+  per Barang, per Pelanggan, per Kasir & Shift, per Kategori. Ditunda: Retur Offline, Perputaran & Umur Stok.
 - **Halaman Laporan** (menu baru): Pembelian PO, Penjualan Kasir, Stok Masuk & Keluar, Penjualan Marketplace dalam satu
   halaman; periode Hari ini / Minggu ini / Bulan ini / rentang; ringkasan + rincian; ekspor **Excel** (lembar Ringkasan
   dan Rincian), **PDF**, dan **gambar**. Marketplace menurut tanggal pesanan; batal dan belum dibayar dipisah dari

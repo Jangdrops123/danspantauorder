@@ -12,7 +12,10 @@ function pasangRuteLaporan(r, db) {
   const ambil = (req, batas) => lap.laporan(db, req.params.jenis, { dari: String(req.query.dari || ''), sampai: String(req.query.sampai || ''), perusahaan: req.lingkup, denganHpp: bolehModal(req), batas });
   const jaga = (req, res, next) => (bolehJenis(req, req.params.jenis) ? next() : res.status(403).json({ pesan: 'Akun ini tidak punya akses ke laporan itu.' }));
 
-  r.get('/laporan', (req, res) => res.json(Object.entries(lap.JENIS).filter(([k]) => bolehJenis(req, k)).map(([kunci, j]) => ({ kunci, judul: j.judul }))));
+  // Tab yang boleh dibuka; dengan ?kelompok= hanya tab kelompok itu (satu sub-menu Laporan).
+  r.get('/laporan', (req, res) => res.json(Object.entries(lap.JENIS)
+    .filter(([k, j]) => bolehJenis(req, k) && (!req.query.kelompok || j.kelompok === req.query.kelompok))
+    .map(([kunci, j]) => ({ kunci, judul: j.judul, kelompok: j.kelompok, snapshot: !!j.snapshot }))));
   r.get('/laporan/:jenis', jaga, (req, res) => res.json(ambil(req, 500)));
   r.get('/laporan/:jenis/excel', jaga, (req, res) => {
     const l = ambil(req, 20000);

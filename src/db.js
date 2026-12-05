@@ -1059,6 +1059,14 @@ function bukaDb(lokasi) {
     }
     db.prepare("INSERT INTO pengaturan (kunci, nilai) VALUES ('migrasi_izin_laporan', '1')").run();
   }
+  // Modul Laporan 4 kelompok: Inventaris (stok, opname) dan Retur Marketplace (retur) juga memakai menu Laporan.
+  if (!db.prepare("SELECT 1 AS x FROM pengaturan WHERE kunci = 'migrasi_izin_laporan_2'").get()) {
+    for (const p of db.prepare('SELECT id, izin FROM peran').all()) {
+      let izin; try { izin = JSON.parse(p.izin); } catch (e) { continue; }
+      if (Array.isArray(izin) && izin.some((k) => ['stok', 'opname', 'retur'].includes(k))) db.prepare('UPDATE peran SET izin = ? WHERE id = ?').run(JSON.stringify([...new Set([...izin, 'laporan'])]), p.id);
+    }
+    db.prepare("INSERT INTO pengaturan (kunci, nilai) VALUES ('migrasi_izin_laporan_2', '1')").run();
+  }
   return db;
 }
 

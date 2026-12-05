@@ -47,7 +47,13 @@ const MENU = [
     ['Laporan Keuangan', '#/laporan-keuangan'], ['Pajak', '#/pajak'],
   ] },
   // Laporan gabungan (PO, kasir, stok, marketplace); tab mengikuti izin menu asal tiap laporan.
-  { judul: 'Laporan', ikon: 'keuangan', href: '#/laporan' },
+  // Anak boleh punya elemen ketiga: izin menu asal yang minimal salah satunya harus dimiliki (selain kunci "laporan").
+  { judul: 'Laporan', ikon: 'keuangan', anak: [
+    ['Inventaris', '#/laporan?kelompok=inventaris', ['stok', 'mutasi', 'opname']],
+    ['Pembelian', '#/laporan?kelompok=pembelian', ['purchase-order']],
+    ['Penjualan Marketplace', '#/laporan?kelompok=marketplace', ['pesanan', 'retur']],
+    ['Penjualan Offline', '#/laporan?kelompok=offline', ['kasir-laporan']],
+  ] },
   { judul: 'Kepegawaian', ikon: 'pegawai', anak: [
     ['Data Karyawan', '#/karyawan'], ['Absensi', '#/absensi'], ['Cuti & Izin', '#/cuti'],
     ['Lembur', '#/lembur'], ['Penggajian', '#/penggajian'], ['Kasbon', '#/kasbon'],
@@ -65,7 +71,7 @@ const MENU = [
 const KUNCI_MENU = 'dpo_menu_buka';
 const svgMenu = (isi, ukuran = 18) => `<svg aria-hidden="true" width="${ukuran}" height="${ukuran}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${isi}</svg>`;
 /** Kunci hak akses sebuah menu = alamatnya tanpa "#/", misalnya "scan" atau "segera/absensi". */
-const kunciIzin = (href) => href.replace(/^#\//, '');
+const kunciIzin = (href) => href.replace(/^#\//, '').split('?')[0];
 
 /**
  * Daftar menu yang bisa dicentang di halaman Hak Akses, per kelompok dropdown.
@@ -76,7 +82,9 @@ function menuUntukCeklis() {
     grup: m.judul,
     butir: m.href
       ? [{ kunci: kunciIzin(m.href), nama: m.judul, segera: false }]
-      : m.anak.map(([nama, href]) => ({ kunci: kunciIzin(href), nama, segera: href.startsWith('#/segera/') })),
+      : m.anak.map(([nama, href]) => ({ kunci: kunciIzin(href), nama, segera: href.startsWith('#/segera/') }))
+        .filter((b, i, semua) => semua.findIndex((x) => x.kunci === b.kunci) === i) // sub-menu Laporan = satu centang "laporan"
+        .map((b) => (b.kunci === 'laporan' ? { ...b, nama: 'Laporan' } : b)),
   }));
 }
 
@@ -87,7 +95,7 @@ function menuYangBoleh() {
     if (m.admin) return admin ? m : null;
     if (m.bebas) return m;
     if (m.href) return boleh(kunciIzin(m.href)) ? m : null;
-    const anak = m.anak.filter(([, href]) => boleh(kunciIzin(href)));
+    const anak = m.anak.filter(([, href, syarat]) => boleh(kunciIzin(href)) && (!syarat || SAYA.peran === 'admin' || syarat.some(boleh)));
     return anak.length ? { ...m, anak } : null;
   }).filter(Boolean);
 }
