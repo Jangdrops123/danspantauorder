@@ -70,8 +70,8 @@ function pasangRuteImpor(r, db, folderFotoBarang, ambilFoto = fetch) {
     res.json(hasil);
   };
   // Dua langkah: periksa dulu (tidak menyimpan), baru simpan.
-  r.post('/impor/:jenis/periksa', unggahFile.single('file'), jalankan(true));
-  r.post('/impor/:jenis/simpan', unggahFile.single('file'), jalankan(false));
+  r.post('/impor/:jenis/periksa', unggahFile.single('file'), jalankan(true)); // tanpa-await: jalankan lokal = pembuat handler sinkron
+  r.post('/impor/:jenis/simpan', unggahFile.single('file'), jalankan(false)); // tanpa-await: jalankan lokal = pembuat handler sinkron
 }
 
 module.exports = { pasangRuteImpor };

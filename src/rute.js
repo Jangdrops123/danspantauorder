@@ -289,7 +289,7 @@ function buatRute(db, { folderVideo, folderLogo, folderFoto, folderLampiran, fol
     res.json(d);
   });
   // Keterangan retur dari Desty (jenis, alasan, resi retur, batas waktu) untuk pesanan dalam lingkup ini.
-  r.get('/retur/desty', butuh('retur'), (req, res) => res.json({ baris: returDesty.daftarRetur(db, { lingkup: req.lingkup }).map((x) => (peran.boleh(req.izin, 'beranda') ? x : { ...x, nilai_refund: null, barang: x.barang.map((b) => ({ ...b, refund: null })) })) }));
+  r.get('/retur/desty', butuh('retur'), (req, res) => res.json({ baris: returDesty.daftarRetur(db, { lingkup: req.lingkup }).map((x) => (peran.boleh(req.izin, 'beranda') ? x : { ...x, nilai_refund: null, barang: x.barang.map((b) => ({ ...b, refund: null })) })) })); // tanpa-await: returDesty.daftarRetur sinkron (bukan desty-klien)
   r.post('/retur/:id', butuh('retur'), milikSaya, (req, res) => {
     const o = scan.catatRetur(db, id(req), { kondisi: teks(req.body.kondisi), catatan: teks(req.body.catatan) }, req.pengguna.nama);
     if (!o) return res.status(404).json({ pesan: 'Pesanan tidak ditemukan.' });

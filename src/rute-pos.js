@@ -19,7 +19,7 @@ function pasangRutePos(r, db, khususAdmin, butuh) {
   r.get('/pos/produk', butuh('kasir'), (req, res) => {
     const j = pos.jagaAktif(db, req.pengguna.id);
     const t = j ? db.prepare('SELECT perusahaan_id FROM toko WHERE id = ?').get(j.toko_id) : null;
-    res.json(pos.daftarProduk(db, t ? t.perusahaan_id : req.lingkup));
+    res.json(pos.daftarProduk(db, t ? t.perusahaan_id : req.lingkup)); // tanpa-await: pos.daftarProduk sinkron (bukan desty-klien)
   });
   r.post('/pos/jaga/mulai', butuh('kasir'), (req, res) => {
     pos.mulaiJaga(db, req.body, { ...req.pengguna, lingkup: req.lingkup });

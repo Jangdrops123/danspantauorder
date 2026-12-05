@@ -34,7 +34,7 @@ test('opname hanya selesai', () => {
   const a = buat(db, idP, 'A', { stok: 10 }); const b = buat(db, idP, 'B', { stok: 10 });
   const id1 = opname.buat(db, { tanggal: '2026-12-04', perusahaan_id: idP }, 'uji');
   opname.isiHitung(db, id1, [{ barang_id: a, hitung: 12 }, { barang_id: b, hitung: 9 }], 'uji');
-  opname.ajukan(db, id1, 'uji'); opname.setujui(db, id1, 'uji');
+  opname.ajukan(db, id1, 'uji'); opname.setujui(db, id1, 'uji'); // tanpa-await: opname.ajukan sinkron (bukan layanan-desty.ajukan)
   const id2 = opname.buat(db, { tanggal: '2026-12-04', perusahaan_id: idP }, 'uji');
   opname.isiHitung(db, id2, [{ barang_id: a, hitung: 0 }], 'uji');
   const l = lap.laporan(db, 'opname', { dari: '2026-12-04', sampai: '2026-12-04' });
