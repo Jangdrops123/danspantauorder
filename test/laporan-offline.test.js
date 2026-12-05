@@ -35,7 +35,7 @@ test('pelanggan dikelompokkan', () => {
   const u = siap(); const j = u.jaga('Sari');
   u.jual(j, ' Budi ', [['A', 1, 100, 0]]); u.jual(j, 'budi', [['A', 1, 100, 0]]); u.jual(j, '', [['B', 1, 50, 0]]); u.jual(j, null, [['B', 1, 50, 0]]);
   const l = lap.laporan(u.db, 'pos-pelanggan', HARI);
-  assert.deepStrictEqual(l.baris.map((b) => [b.pelanggan, b.transaksi, b.omzet]), [['Budi', 2, 200], ['Tanpa nama', 2, 100]]);
+  assert.deepStrictEqual(l.baris.map((b) => [b.pelanggan, b.transaksi, b.omzet]), [['Budi (belum terdaftar)', 2, 200], ['Tanpa nama', 2, 100]]);
 });
 
 test('pos per kategori', () => {

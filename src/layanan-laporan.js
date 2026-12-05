@@ -45,6 +45,11 @@ const k = (kunci, judul, format = 'teks') => ({ kunci, judul, format });
 /** Syarat WHERE tanggal (inklusif) untuk kolom tanggal "YYYY-MM-DD" hasil `ekspresi`. */
 function saringTanggal(ekspresi, dari, sampai) { const s = []; const n = []; syaratTanggal(ekspresi, dari, sampai, s, n); return { sql: s.join(' AND '), nilai: n }; }
 
+// Filter laporan (id bilangan bulat hasil parseInt, aman disisipkan): toko & pelanggan (penjualan), pemasok (pembelian).
+const saringToko = (o, a) => (o.toko ? ` AND ${a}toko_id = ${o.toko}` : '');
+const saringJual = (o, a = 'j.') => saringToko(o, a) + (o.pelanggan ? ` AND ${a}pelanggan_id = ${o.pelanggan}` : '');
+const saringPemasok = (o) => (o.pemasok ? ` AND p.pemasok_id = ${o.pemasok}` : '');
+
 /** "2× · 2026-12-04" = jumlah kiriman terposting dan tanggal terakhirnya; '-' bila belum ada. */
 function teksPenerimaan(p) {
   const ada = p.penerimaan.filter((t) => t.status === 'selesai');
@@ -55,14 +60,14 @@ function teksPenerimaan(p) {
  * Baris PO (terbit, tidak batal, tanggal PO di periode) per barang: dipesan, datang (semua penerimaan terposting,
  * kapan pun), nilai = harga × jumlah di PO (sebelum PPN tambahan), nilai datang dibatasi jumlah pesanan.
  */
-function barisBeli(db, { dari, sampai, perusahaan }) {
+function barisBeli(db, { dari, sampai, perusahaan, ...o }) {
   const t = saringTanggal('p.tanggal', dari, sampai);
   const p0 = parseInt(perusahaan, 10) || 0;
   return db.prepare(`SELECT p.id AS po_id, b.kode AS barang, s.nama AS pemasok, (SELECT x.nama FROM perusahaan x WHERE x.id = p.perusahaan_id) AS perusahaan,
       i.jumlah, COALESCE(i.harga, 0) AS harga,
       COALESCE((SELECT SUM(ti.jumlah) FROM terima_item ti JOIN terima r ON r.id = ti.terima_id WHERE r.po_id = p.id AND r.status = 'selesai' AND ti.barang_id = i.barang_id), 0) AS datang
     FROM po_item i JOIN po p ON p.id = i.po_id JOIN barang b ON b.id = i.barang_id JOIN pemasok s ON s.id = p.pemasok_id
-    WHERE p.status NOT IN ('draf', 'batal') AND ${t.sql} AND (? = 0 OR p.perusahaan_id = ?)`).all(...t.nilai, p0, p0);
+    WHERE p.status NOT IN ('draf', 'batal') AND ${t.sql} AND (? = 0 OR p.perusahaan_id = ?)${saringPemasok(o)}`).all(...t.nilai, p0, p0);
 }
 
 /** Rekap pembelian dikelompokkan menurut `kunci` (barang / pemasok / perusahaan), nilai terbesar dulu. */
@@ -85,10 +90,10 @@ function laporanBeli(kunci, judulKunci) {
   };
 }
 
-function laporanPo(db, { dari, sampai, perusahaan, batas }) {
+function laporanPo(db, { dari, sampai, perusahaan, batas, ...o }) {
   const t = saringTanggal('p.tanggal', dari, sampai);
   const p0 = parseInt(perusahaan, 10) || 0;
-  const ids = db.prepare(`SELECT p.id FROM po p WHERE p.status <> 'draf' AND ${t.sql} AND (? = 0 OR p.perusahaan_id = ?) ORDER BY p.tanggal DESC, p.id DESC`)
+  const ids = db.prepare(`SELECT p.id FROM po p WHERE p.status <> 'draf' AND ${t.sql} AND (? = 0 OR p.perusahaan_id = ?)${saringPemasok(o)} ORDER BY p.tanggal DESC, p.id DESC`)
     .all(...t.nilai, p0, p0).map((r) => r.id);
   const semua = ids.map((id) => po.detail(db, id)); // status dan barang datang = keadaan saat laporan dibuat
   const sah = semua.filter((p) => p.status !== 'batal');
@@ -149,10 +154,10 @@ function laporanOpname(db, { dari, sampai, perusahaan, batas }) {
 }
 
 /** FROM item penjualan kasir yang sah (tidak batal) di periode dan lingkup. */
-function dariItemKasir({ dari, sampai, perusahaan }) {
+function dariItemKasir({ dari, sampai, perusahaan, ...o }) {
   const t = saringTanggal('substr(j.waktu, 1, 10)', dari, sampai);
   const L = syaratLingkup(perusahaan, 'j.');
-  return { sql: `FROM pos_jual_item i JOIN pos_jual j ON j.id = i.jual_id LEFT JOIN barang b ON b.id = i.barang_id WHERE j.batal_pada IS NULL AND ${t.sql}${L ? ` AND ${L}` : ''}`, nilai: t.nilai };
+  return { sql: `FROM pos_jual_item i JOIN pos_jual j ON j.id = i.jual_id LEFT JOIN barang b ON b.id = i.barang_id WHERE j.batal_pada IS NULL AND ${t.sql}${L ? ` AND ${L}` : ''}${saringJual(o)}`, nilai: t.nilai };
 }
 
 /** Rekap penjualan kasir per `kelompokSql` (ekspresi SQL); HPP item = per baris (lihat layanan-pos). */
@@ -171,14 +176,17 @@ function laporanKasirPer(kelompokSql, kunci, judulKunci) {
 }
 
 function laporanPelanggan(db, opsi) {
-  // Nama diketik bebas di kasir: dikelompokkan tanpa beda huruf besar/kecil dan spasi; kosong = "Tanpa nama".
+  // Pelanggan terdaftar per id. Nama lama (diketik bebas di kasir) dikelompokkan tanpa beda huruf besar/kecil dan spasi,
+  // ditandai "(belum terdaftar)"; kosong = "Tanpa nama".
   const t = saringTanggal('substr(j.waktu, 1, 10)', opsi.dari, opsi.sampai);
   const L = syaratLingkup(opsi.perusahaan, 'j.');
   const peta = new Map();
-  for (const r of db.prepare(`SELECT j.pelanggan, j.total, j.total_qty, j.waktu FROM pos_jual j WHERE j.batal_pada IS NULL AND ${t.sql}${L ? ` AND ${L}` : ''} ORDER BY j.waktu`).all(...t.nilai)) {
+  for (const r of db.prepare(`SELECT j.pelanggan, j.pelanggan_id, (SELECT p.nama FROM pelanggan p WHERE p.id = j.pelanggan_id) AS terdaftar, j.total, j.total_qty, j.waktu
+      FROM pos_jual j WHERE j.batal_pada IS NULL AND ${t.sql}${L ? ` AND ${L}` : ''}${saringJual(opsi)} ORDER BY j.waktu`).all(...t.nilai)) {
     const nama = String(r.pelanggan || '').replace(/\s+/g, ' ').trim();
-    const kunci = nama.toLowerCase();
-    const g = peta.get(kunci) || { pelanggan: nama || 'Tanpa nama', transaksi: 0, pcs: 0, omzet: 0, terakhir: '' };
+    const kunci = r.pelanggan_id ? `#${r.pelanggan_id}` : nama.toLowerCase();
+    const tampil = r.pelanggan_id ? r.terdaftar || nama : nama ? `${nama} (belum terdaftar)` : 'Tanpa nama';
+    const g = peta.get(kunci) || { pelanggan: tampil, transaksi: 0, pcs: 0, omzet: 0, terakhir: '' };
     g.transaksi++; g.pcs += r.total_qty; g.omzet += r.total; g.terakhir = r.waktu.slice(0, 16);
     peta.set(kunci, g);
   }
@@ -190,10 +198,10 @@ function laporanPelanggan(db, opsi) {
   };
 }
 
-function laporanKasir(db, { dari, sampai, perusahaan, denganHpp, batas }) {
+function laporanKasir(db, { dari, sampai, perusahaan, denganHpp, batas, ...o }) {
   const t = saringTanggal('substr(j.waktu, 1, 10)', dari, sampai);
   const L = syaratLingkup(perusahaan, 'j.');
-  const dari_ = `FROM pos_jual j WHERE ${t.sql}${L ? ` AND ${L}` : ''}`;
+  const dari_ = `FROM pos_jual j WHERE ${t.sql}${L ? ` AND ${L}` : ''}${saringJual(o)}`;
   const r = db.prepare(`SELECT SUM(j.batal_pada IS NULL) AS transaksi, SUM(j.batal_pada IS NOT NULL) AS batal,
       COALESCE(SUM(CASE WHEN j.batal_pada IS NULL THEN j.total END), 0) AS nilai, COALESCE(SUM(CASE WHEN j.batal_pada IS NULL THEN j.total_qty END), 0) AS qty,
       COALESCE(SUM(CASE WHEN j.batal_pada IS NULL AND j.cara_bayar = 'tunai' THEN j.total END), 0) AS tunai,
@@ -211,9 +219,9 @@ function laporanKasir(db, { dari, sampai, perusahaan, denganHpp, batas }) {
   const tj = saringTanggal('substr(g.buka_pada, 1, 10)', dari, sampai);
   const Lg = syaratLingkup(perusahaan, 'g.');
   const shift = db.prepare(`SELECT g.kasir, (SELECT t.nama FROM toko t WHERE t.id = g.toko_id) AS toko, substr(g.buka_pada, 1, 16) AS buka, substr(g.tutup_pada, 1, 16) AS tutup,
-      (SELECT COUNT(*) FROM pos_jual x WHERE x.jaga_id = g.id AND x.batal_pada IS NULL) AS transaksi,
-      (SELECT COALESCE(SUM(x.total), 0) FROM pos_jual x WHERE x.jaga_id = g.id AND x.batal_pada IS NULL) AS total, g.selisih
-    FROM pos_jaga g WHERE ${tj.sql}${Lg ? ` AND ${Lg}` : ''} ORDER BY g.buka_pada DESC`).all(...tj.nilai);
+      (SELECT COUNT(*) FROM pos_jual x WHERE x.jaga_id = g.id AND x.batal_pada IS NULL${saringJual(o, 'x.')}) AS transaksi,
+      (SELECT COALESCE(SUM(x.total), 0) FROM pos_jual x WHERE x.jaga_id = g.id AND x.batal_pada IS NULL${saringJual(o, 'x.')}) AS total, g.selisih
+    FROM pos_jaga g WHERE ${tj.sql}${Lg ? ` AND ${Lg}` : ''}${saringToko(o, 'g.')} ORDER BY g.buka_pada DESC`).all(...tj.nilai);
   const rekap = { judul: 'Per kasir & giliran jaga', kolom: [{ judul: 'Kasir', format: 'teks' }, { judul: 'Toko', format: 'teks' }, { judul: 'Buka', format: 'teks' }, { judul: 'Tutup', format: 'teks' },
     { judul: 'Transaksi', format: 'angka' }, { judul: 'Total', format: 'rupiah' }, { judul: 'Selisih laci', format: 'rupiah' }],
   baris: shift.map((g) => [g.kasir || '-', g.toko, g.buka, g.tutup || 'masih jaga', g.transaksi, g.total, g.selisih ?? 0]) };
@@ -243,10 +251,10 @@ const TGL_PESANAN = "substr(COALESCE(NULLIF(o.waktu_pesanan, ''), o.dibuat), 1, 
 const SQL_BATAL = "(o.mp_batal = 1 OR o.status = 'batal')";
 const SQL_BERSIH = `NOT ${SQL_BATAL} AND NOT (o.mp_belum_bayar = 1)`;
 /** FROM + WHERE pesanan menurut kolom tanggal `tgl`, periode, dan lingkup perusahaan. */
-function dariPesanan(tgl, { dari, sampai, perusahaan }) {
+function dariPesanan(tgl, { dari, sampai, perusahaan, ...o }) {
   const t = saringTanggal(tgl, dari, sampai);
   const L = syaratLingkup(perusahaan, 'o.');
-  return { sql: `FROM orders o WHERE ${t.sql}${L ? ` AND ${L}` : ''}`, nilai: t.nilai };
+  return { sql: `FROM orders o WHERE ${t.sql}${L ? ` AND ${L}` : ''}${saringToko(o, 'o.')}`, nilai: t.nilai };
 }
 
 function laporanMpBarang(db, opsi) {
@@ -303,11 +311,11 @@ function laporanMpRetur(db, opsi) {
   };
 }
 
-function laporanMarketplace(db, { dari, sampai, perusahaan, batas }) {
+function laporanMarketplace(db, { dari, sampai, perusahaan, batas, ...o }) {
   // Tanggal pesanan masuk; pesanan tanpa waktu dari marketplace memakai waktu dicatat di aplikasi.
   const t = saringTanggal("substr(COALESCE(NULLIF(o.waktu_pesanan, ''), o.dibuat), 1, 10)", dari, sampai);
   const L = syaratLingkup(perusahaan, 'o.');
-  const dari_ = `FROM orders o WHERE ${t.sql}${L ? ` AND ${L}` : ''}`;
+  const dari_ = `FROM orders o WHERE ${t.sql}${L ? ` AND ${L}` : ''}${saringToko(o, 'o.')}`;
   const BATAL = "(o.mp_batal = 1 OR o.status = 'batal')";
   const BELUM = `(o.mp_belum_bayar = 1 AND NOT ${BATAL})`;
   const BERSIH = `NOT ${BATAL} AND NOT (o.mp_belum_bayar = 1)`;
@@ -333,18 +341,33 @@ const PEMBUAT = { 'pos-barang': laporanKasirPer('COALESCE(i.kode, b.kode)', 'bar
   'beli-barang': laporanBeli('barang', 'Barang'), 'beli-pemasok': laporanBeli('pemasok', 'Pemasok'), 'beli-perusahaan': laporanBeli('perusahaan', 'Perusahaan'), po: laporanPo, kasir: laporanKasir, marketplace: laporanMarketplace };
 
 /** Satu laporan dalam bentuk seragam (lihat rancangan §5.1). */
-function laporan(db, jenisDiminta, { dari, sampai, perusahaan = 0, denganHpp = false, batas = 500 } = {}) {
+/** Filter yang berlaku untuk kelompok laporan (yang lain diabaikan) dan teksnya untuk judul / Excel. */
+const FILTER = { marketplace: ['toko'], offline: ['toko', 'pelanggan'], pembelian: ['pemasok'] };
+const NAMA_FILTER = { toko: 'Toko', pelanggan: 'Pelanggan', pemasok: 'Pemasok' }; // label = nama tabel
+function bacaFilter(db, kelompok, isian) {
+  const f = {}; const teks = [];
+  for (const kunci of FILTER[kelompok] || []) {
+    const id = parseInt(isian[kunci], 10) || 0;
+    if (id <= 0) continue;
+    f[kunci] = id;
+    teks.push(`${NAMA_FILTER[kunci]}: ${(db.prepare(`SELECT nama FROM ${kunci} WHERE id = ?`).get(id) || { nama: '(tidak ditemukan)' }).nama}`);
+  }
+  return { f, saring: teks.join(' · ') };
+}
+
+function laporan(db, jenisDiminta, { dari, sampai, perusahaan = 0, denganHpp = false, batas = 500, ...filter } = {}) {
   const jenis = Object.hasOwn(ALIAS, jenisDiminta) ? ALIAS[jenisDiminta] : jenisDiminta;
   if (!Object.hasOwn(JENIS, jenis)) throw new Error('Jenis laporan tidak dikenal.');
   if (JENIS[jenis].snapshot) { dari = hariIni(); sampai = dari; } // keadaan saat ini, periode tidak berlaku
   if (!TANGGAL.test(String(dari || '')) || !TANGGAL.test(String(sampai || '')) || dari > sampai) throw new Error('Pilih periode laporan.');
-  const isi = PEMBUAT[jenis](db, { dari, sampai, perusahaan, denganHpp, batas });
-  return { jenis, judul: JENIS[jenis].judul, kelompok: JENIS[jenis].kelompok, snapshot: !!JENIS[jenis].snapshot, periode: { dari, sampai }, dicetak: sekarang(), ...isi, terpotong: isi.total_baris > isi.baris.length };
+  const { f, saring } = bacaFilter(db, JENIS[jenis].kelompok, filter);
+  const isi = PEMBUAT[jenis](db, { dari, sampai, perusahaan, denganHpp, batas, ...f });
+  return { jenis, judul: JENIS[jenis].judul, kelompok: JENIS[jenis].kelompok, snapshot: !!JENIS[jenis].snapshot, periode: { dari, sampai }, saring, dicetak: sekarang(), ...isi, terpotong: isi.total_baris > isi.baris.length };
 }
 
 /** Excel dua lembar: "Ringkasan" (judul, perusahaan, periode, ringkasan, rekap) dan "Rincian" (semua baris laporan). */
 function bukuExcel(lap, { perusahaan = 'Semua perusahaan' } = {}) {
-  const ringkas = [[lap.judul], [perusahaan], [`Periode ${lap.periode.dari} s/d ${lap.periode.sampai}`], [`Dibuat ${lap.dicetak}`], [], ...lap.ringkasan.map((r) => [r.label, r.nilai])];
+  const ringkas = [[lap.judul], [perusahaan], [`Periode ${lap.periode.dari} s/d ${lap.periode.sampai}`], ...(lap.saring ? [[lap.saring]] : []), [`Dibuat ${lap.dicetak}`], [], ...lap.ringkasan.map((r) => [r.label, r.nilai])];
   if (lap.catatan) ringkas.push([`Catatan: ${lap.catatan}`]);
   if (lap.terpotong) ringkas.push([`Rincian terpotong: ${lap.baris.length} dari ${lap.total_baris} baris (perkecil periodenya untuk rincian lengkap)`]);
   if (lap.rekap) ringkas.push([], [lap.rekap.judul], lap.rekap.kolom.map((x) => x.judul), ...lap.rekap.baris);

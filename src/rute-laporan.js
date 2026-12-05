@@ -9,13 +9,25 @@ function pasangRuteLaporan(r, db) {
     const jenis = Object.hasOwn(lap.ALIAS, diminta) ? lap.ALIAS[diminta] : diminta;
     return peran.boleh(req.izin, 'laporan') && Object.hasOwn(lap.JENIS, jenis) && peran.boleh(req.izin, lap.JENIS[jenis].izin);
   };
-  const ambil = (req, batas) => lap.laporan(db, req.params.jenis, { dari: String(req.query.dari || ''), sampai: String(req.query.sampai || ''), perusahaan: req.lingkup, denganHpp: bolehModal(req), batas });
+  const ambil = (req, batas) => lap.laporan(db, req.params.jenis, { dari: String(req.query.dari || ''), sampai: String(req.query.sampai || ''), perusahaan: req.lingkup, denganHpp: bolehModal(req), batas,
+    toko: req.query.toko, pemasok: req.query.pemasok, pelanggan: req.query.pelanggan });
   const jaga = (req, res, next) => (bolehJenis(req, req.params.jenis) ? next() : res.status(403).json({ pesan: 'Akun ini tidak punya akses ke laporan itu.' }));
 
   // Tab yang boleh dibuka; dengan ?kelompok= hanya tab kelompok itu (satu sub-menu Laporan).
   r.get('/laporan', (req, res) => res.json(Object.entries(lap.JENIS)
     .filter(([k, j]) => bolehJenis(req, k) && (!req.query.kelompok || j.kelompok === req.query.kelompok))
     .map(([kunci, j]) => ({ kunci, judul: j.judul, kelompok: j.kelompok, snapshot: !!j.snapshot }))));
+  // Isi pilihan filter satu kelompok: toko (menurut perusahaan yang dibuka), pemasok, pelanggan.
+  r.get('/laporan/pilihan', (req, res) => {
+    const kelompok = String(req.query.kelompok || '');
+    if (!Object.keys(lap.JENIS).some((k) => lap.JENIS[k].kelompok === kelompok && bolehJenis(req, k))) return res.status(403).json({ pesan: 'Akun ini tidak punya akses ke laporan itu.' });
+    const p = req.lingkup;
+    const toko = (offline) => db.prepare(`SELECT id, nama, marketplace FROM toko WHERE (marketplace = 'offline') = ? AND (? = 0 OR perusahaan_id = ?) ORDER BY marketplace, nama`).all(offline ? 1 : 0, p, p);
+    if (kelompok === 'marketplace') return res.json({ toko: toko(false) });
+    if (kelompok === 'offline') return res.json({ toko: toko(true), pelanggan: db.prepare('SELECT id, nama, hp FROM pelanggan ORDER BY nama').all() });
+    if (kelompok === 'pembelian') return res.json({ pemasok: db.prepare('SELECT id, nama FROM pemasok ORDER BY nama').all() });
+    return res.json({});
+  });
   r.get('/laporan/:jenis', jaga, (req, res) => res.json(ambil(req, 500)));
   r.get('/laporan/:jenis/excel', jaga, (req, res) => {
     const l = ambil(req, 20000);
