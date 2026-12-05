@@ -5,6 +5,12 @@ CHANGELOG asli dipegang Muezzacorp; isinya digabung ke sini setelah diterima.
 
 ## [3.2.0] — Belum dipasang di server
 
+### Diubah — 5 Des 2026
+- **Pencarian barang di PO** (juga Pengajuan, Retur ke Pemasok, Barang Masuk, Transfer, Rijek) mengikuti aturan **Kasir**:
+  barang baru masuk Qty 1, dipilih / di-scan lagi Qty +1, Esc mengosongkan kotak cari, tidak ketemu berbunyi, nama
+  barang tebal di daftar pilihan.
+- **Kasir**: daftar hasil pencarian 5 barang terlihat; lebih dari itu digulir otomatis mengikuti ↑/↓.
+
 ### Ditambah — 5 Des 2026
 - **Filter laporan**: Penjualan Marketplace per **toko**; Penjualan Offline per **toko** dan **pelanggan**; Pembelian per
   **pemasok** (perusahaan tetap dari pilihan di atas layar). Berlaku untuk layar, Excel, PDF, dan gambar; filter yang

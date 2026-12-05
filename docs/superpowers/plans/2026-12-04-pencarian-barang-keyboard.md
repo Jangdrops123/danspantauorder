@@ -81,3 +81,16 @@
 - [ ] **Step 2:** Rijek: `pasangCariBarang(f.kode, { barang: () => barang, pilih: (b) => { f.kode.value = b.kode; f.jumlah.focus(); } })`; hapus datalist.
 - [ ] **Step 3: Browser:** Transfer (butuh 2 perusahaan di data uji) — pilih pengirim, cari, Enter, Tab ke Jumlah; ganti pengirim → hasil pencarian ikut berganti. Rijek — cari, Enter → kode terisi, kursor di Jumlah.
 - [ ] **Step 4:** `npm test` → PASS. **Commit** `git commit -m "Pencarian keyboard di Transfer dan Rijek"`
+
+---
+
+## Revisi 5 Desember 2026: aturan Kasir (branch `revisi/cari-barang`)
+
+**Files:** `public/js/cari-barang.js`, `public/gaya.css`, `test/cari-barang.test.js`
+
+- [x] **Uji gagal → lulus:** `tampilan pilihan seperti kasir` (`labelSaran({kode:'DG001', nama:'Sepatu Aulet', barcode:'899'})` → `{ judul: 'Sepatu Aulet', bawah: 'DG001 · 899' }`; pelanggan tanpa nama → judul = kode); `barang yang sama lagi = jumlah +1` (`tambahSatu`: '4' → '5' + event `input`; '' → '1').
+- [x] `pasangCariKeTabel.pilih`: baris baru dengan Qty kosong → `tambahSatu` (jadi 1); baris yang sudah ada → `tambahSatu` (+1); kursor tetap di pencarian. Qty = input angka pertama yang tidak readonly (Jumlah di PO / Pengajuan / Retur, Barang Masuk, Transfer).
+- [x] `pasangCariBarang`: Esc tanpa pop-up mengosongkan input (event `input` dikirim supaya pemakai seperti pemilih pelanggan ikut reset); tidak ketemu → `bunyi('tolak')`; baris pilihan memakai `labelSaran`.
+- [x] CSS: `.kasir-saran` `max-height: 280px` (5 × 56 px) untuk Kasir dan semua form; aturan `.saran-barang` terpisah dihapus.
+- [x] Browser: PO — scan barcode 1×/2× + pilih dari daftar → Qty 1/2/3; Esc mengosongkan; "zzz" → pesan. Kasir — 8 hasil, 5 terlihat, ↓ 6× → baris ke-7 tetap terlihat.
+- [x] `npm test` PASS → commit → CHANGELOG.

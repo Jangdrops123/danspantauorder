@@ -33,3 +33,19 @@ test('stok pengirim transfer membawa barcode', () => {
   master.simpanBarang(db, { kode: 'A1', barcode: '899001', stok: 3 }, { perusahaan: idP });
   assert.strictEqual(transfer.stokPerusahaan(db, idP)[0].barcode, '899001');
 });
+
+test('tampilan pilihan seperti kasir: nama tebal, kode · barcode di bawah', () => {
+  assert.deepStrictEqual({ ...ctx.labelSaran({ kode: 'DG001', nama: 'Sepatu Aulet', barcode: '899' }) }, { judul: 'Sepatu Aulet', bawah: 'DG001 · 899' });
+  assert.deepStrictEqual({ ...ctx.labelSaran({ kode: 'Budi', nama: '', barcode: '0812' }) }, { judul: 'Budi', bawah: '0812' }); // pelanggan
+  assert.deepStrictEqual({ ...ctx.labelSaran({ kode: 'A1', nama: 'A1' }) }, { judul: 'A1', bawah: '' });
+});
+
+test('barang yang sama lagi = jumlah +1', () => {
+  const kejadian = [];
+  const isian = { value: '4', dispatchEvent: (e) => kejadian.push(e.type) };
+  vm.runInNewContext('tambahSatu(isian)', Object.assign(ctx, { isian, Event: class { constructor(t) { this.type = t; } } }));
+  assert.deepStrictEqual([isian.value, kejadian], ['5', ['input']]);
+  isian.value = '';
+  vm.runInNewContext('tambahSatu(isian)', ctx);
+  assert.strictEqual(isian.value, '1');
+});

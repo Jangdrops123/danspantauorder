@@ -222,7 +222,7 @@ tr.bisa-klik:hover td { background: rgba(255, 255, 255, .04); }
 .kasir-cari { position: relative; }
 .kasir-cari > input { font-size: 19px; padding: 14px 16px; width: 100%; }
 .kasir-saran { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 20; background: var(--panel); border: 1px solid var(--garis); border-radius: 12px;
-  max-height: 560px; overflow-y: auto; box-shadow: 0 18px 50px rgba(0, 0, 0, .45); }
+  max-height: 280px; overflow-y: auto; box-shadow: 0 18px 50px rgba(0, 0, 0, .45); }
 .baris-saran { display: flex; justify-content: space-between; gap: 12px; padding: 9px 14px; height: 56px; cursor: pointer; border-bottom: 1px solid var(--garis); }
 .baris-saran:last-child { border-bottom: 0; }
 .baris-saran.aktif, .baris-saran:hover { background: rgba(124, 92, 255, .22); }
@@ -371,7 +371,6 @@ dialog::backdrop { background: rgba(3, 6, 14, .7); }
 .detail-barang dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; flex: 1; min-width: 240px; }
 .detail-barang dt { color: var(--redup); }
 .detail-barang dd { margin: 0; overflow-wrap: anywhere; }
-.saran-barang { max-height: 280px; overflow-y: auto; } /* 5 baris x 56px; sisanya digulir */
 
 /* Menu aksi per kelompok (detail PO) */
 .menu-aksi { position: relative; }

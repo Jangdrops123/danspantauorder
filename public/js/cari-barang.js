@@ -1,6 +1,7 @@
 // Pencarian barang dengan keyboard untuk form isian barang (Pengajuan, PO, Retur, Barang Masuk, Transfer, Rijek).
-// Cara kerjanya meniru pencarian di Kasir: Enter menampilkan pilihan, ↑/↓ pindah, Enter memilih, Esc menutup.
-// Kode / barcode yang persis sama (hasil scan) langsung dipilih tanpa pop-up.
+// Aturannya sama dengan pencarian di Kasir: Enter menampilkan pilihan (5 terlihat, sisanya digulir), ↑/↓ pindah,
+// Enter memilih, Esc menutup pilihan / mengosongkan kotak cari, tidak ketemu = bunyi tolak. Kode / barcode yang persis
+// sama (hasil scan) langsung dipilih; barang yang sudah ada di daftar jumlahnya +1.
 
 const rapiCari = (v) => String(v ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
 
@@ -12,6 +13,18 @@ function saringBarang(daftar, teks) {
   const kata = k.split(' ');
   const saran = daftar.filter((b) => { const h = `${rapiCari(b.kode)} ${rapiCari(b.nama)} ${rapiCari(b.barcode)}`; return kata.every((x) => h.includes(x)); }).slice(0, 50);
   return { persis, saran };
+}
+
+/** Teks baris pilihan seperti di Kasir: nama tebal, di bawahnya kode · barcode. */
+function labelSaran(b) {
+  const judul = b.nama && b.nama !== b.kode ? b.nama : b.kode;
+  return { judul, bawah: [judul !== b.kode ? b.kode : '', b.barcode].filter(Boolean).join(' · ') };
+}
+
+/** Jumlah di isian +1 (barang yang sama di-scan / dipilih lagi); event input supaya total ikut dihitung. */
+function tambahSatu(isian) {
+  isian.value = String((Number(isian.value) || 0) + 1);
+  isian.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
 /**
@@ -35,9 +48,9 @@ function pasangCariBarang(input, { barang, pilih, kosong = 'Barang tidak ditemuk
   const tutup = () => { saran = []; kotak.hidden = true; kotak.innerHTML = ''; };
   const gambar = () => {
     kotak.hidden = !saran.length;
-    kotak.innerHTML = saran.map((b, n) => `<div class="baris-saran ${n === ke ? 'aktif' : ''}" data-saran="${n}" role="option" aria-selected="${n === ke}">
-      <span><b>${esc(b.kode)}</b><br><span class="redup kecil-teks mono">${[b.nama && b.nama !== b.kode ? b.nama : '', b.barcode].filter(Boolean).map(esc).join(' · ')}</span></span>
-      ${b.stok !== undefined ? `<span class="kanan redup kecil-teks">stok ${esc(b.stok)}</span>` : ''}</div>`).join('');
+    kotak.innerHTML = saran.map((b, n) => { const l = labelSaran(b); return `<div class="baris-saran ${n === ke ? 'aktif' : ''}" data-saran="${n}" role="option" aria-selected="${n === ke}">
+      <span><b>${esc(l.judul)}</b><br><span class="redup kecil-teks mono">${esc(l.bawah)}</span></span>
+      ${b.stok !== undefined ? `<span class="kanan redup kecil-teks">stok ${esc(b.stok)}</span>` : ''}</div>`; }).join('');
     const aktif = kotak.querySelector('.aktif');
     if (aktif) aktif.scrollIntoView({ block: 'nearest' });
   };
@@ -48,6 +61,7 @@ function pasangCariBarang(input, { barang, pilih, kosong = 'Barang tidak ditemuk
     saran = h.saran; ke = 0;
     pesan.textContent = kosong;
     pesan.hidden = saran.length > 0;
+    if (!saran.length && typeof bunyi === 'function') bunyi('tolak');
     gambar();
   };
 
@@ -63,6 +77,10 @@ function pasangCariBarang(input, { barang, pilih, kosong = 'Barang tidak ditemuk
     } else if (e.key === 'Escape' && buka) {
       e.preventDefault(); e.stopPropagation(); // tutup pop-up saja, bukan dialognya
       tutup();
+    } else if (e.key === 'Escape' && input.value) {
+      e.preventDefault(); e.stopPropagation(); // seperti Kasir: Esc mengosongkan kotak cari
+      input.value = '';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
     }
   });
   input.addEventListener('input', () => { tutup(); pesan.hidden = true; });
@@ -74,7 +92,7 @@ function pasangCariBarang(input, { barang, pilih, kosong = 'Barang tidak ditemuk
 
 /**
  * Pencarian untuk tabel isian barang. Barang baru ditambah lewat `tambahBaris(b)` (mengembalikan elemen barisnya),
- * kursor kembali ke pencarian; barang yang sudah ada (menurut `kodeBaris(baris)`) tidak ditambah lagi, kursor ke Qty-nya.
+ * Qty-nya 1 (bila kosong), kursor kembali ke pencarian; barang yang sudah ada (menurut `kodeBaris(baris)`) tidak ditambah lagi, Qty-nya +1.
  * Tab dari pencarian -> Qty barang terakhir dipilih; Enter di isian tabel -> kembali ke pencarian.
  * Angka di isian tabel tidak berubah karena ↑/↓ atau roda mouse.
  */
@@ -87,8 +105,9 @@ function pasangCariKeTabel(input, badan, { barang, tambahBaris, kodeBaris }) {
     pilih: (b) => {
       const ada = [...badan.children].find((baris) => rapiCari(kodeBaris(baris)) === rapiCari(b.kode));
       input.value = '';
-      if (ada) { terakhir = ada; fokusAngka(ada); return; }
-      terakhir = tambahBaris(b);
+      terakhir = ada || tambahBaris(b);
+      const a = terakhir && angkaPertama(terakhir);
+      if (a && (ada || !a.value)) tambahSatu(a); // seperti Kasir: baru = 1, dipilih / di-scan lagi = +1
       input.focus();
     },
   });

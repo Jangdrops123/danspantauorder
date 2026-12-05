@@ -40,3 +40,20 @@ Bentuk fungsi komponen, gaya pop-up (ikut `.baris-saran` yang ada), dan pemeriks
 
 ## Revisi pemilik (4 Desember 2026, setelah uji ulang)
 - Pop-up hasil pencarian menampilkan **5 baris** (bukan 10); sisanya digulir. Berlaku di semua form.
+
+## Revisi pemilik (5 Desember 2026): semua aturan mengikuti Kasir
+Pencarian barang di Purchase Order (dan semua form yang memakai komponen yang sama: Pengajuan, Retur ke Pemasok,
+Barang Masuk, Transfer, Rijek) memakai **logika Kasir**. Menggantikan keputusan "barang yang sudah ada → kursor ke
+Qty-nya" di atas.
+
+| Aturan | Sesudah revisi (sama dengan Kasir) |
+|---|---|
+| Barang baru dipilih / di-scan | masuk dengan **Qty 1** (bila Qty-nya kosong), kursor tetap di pencarian |
+| Barang yang sudah ada dipilih / di-scan lagi | **Qty +1**, tidak ada baris baru |
+| Esc tanpa pop-up terbuka | **mengosongkan** kotak cari |
+| Tidak ditemukan | **bunyi tolak** + pesan |
+| Tampilan baris pilihan | **nama (Kode Item) tebal**, di bawahnya SKU · barcode, stok di kanan |
+
+**Kasir** ikut berubah: pop-up hasil pencarian **5 baris terlihat** (sebelumnya ±10); lebih dari 5 → baris pertama
+langsung tersorot dan daftar **menggulir otomatis** mengikuti ↑/↓. Tab ke Qty / Harga dan Enter kembali ke pencarian
+tetap seperti sebelumnya.
