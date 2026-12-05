@@ -9,7 +9,7 @@ const angka = (l, label) => (l.ringkasan.find((r) => r.label === label) || {}).n
 const buat = async (db, idP, kode, isian = {}) => (await master.simpanBarang(db, { kode, ...isian }, { perusahaan: idP })).id;
 
 test('posisi stok', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   await buat(db, idP, 'A', { stok: 5, modal: 1000 }); await buat(db, idP, 'B');
   const c = await buat(db, idP, 'C'); await master.aksiMassal(db, [c], 'hapus', idP, 'uji');
   const l = await lap.laporan(db, 'posisi-stok', {});
@@ -22,7 +22,7 @@ test('posisi stok', async () => {
 });
 
 test('stok menipis', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   await buat(db, idP, 'A', { stok: 2, min: 5 }); await buat(db, idP, 'B', { stok: 0 }); await buat(db, idP, 'C', { stok: 9, min: 5 });
   const l = await lap.laporan(db, 'stok-menipis', {});
   assert.deepStrictEqual(l.baris.map((b) => [b.barang, b.kurang]), [['A', 3]]);
@@ -30,7 +30,7 @@ test('stok menipis', async () => {
 });
 
 test('opname hanya selesai', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const a = await buat(db, idP, 'A', { stok: 10 }); const b = await buat(db, idP, 'B', { stok: 10 });
   const id1 = await opname.buat(db, { tanggal: '2026-12-04', perusahaan_id: idP }, 'uji');
   await opname.isiHitung(db, id1, [{ barang_id: a, hitung: 12 }, { barang_id: b, hitung: 9 }], 'uji');
@@ -45,7 +45,7 @@ test('opname hanya selesai', async () => {
 });
 
 test('alias stok', async () => {
-  const { db } = dbUji();
+  const { db } = await dbUji();
   const l = await lap.laporan(db, 'stok', { dari: '2026-12-04', sampai: '2026-12-04' });
   assert.strictEqual(l.jenis, 'mutasi');
   assert.strictEqual(l.judul, 'Kartu Stok & Mutasi');

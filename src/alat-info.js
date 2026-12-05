@@ -3,7 +3,7 @@
 //   node src/alat-info.js cabut <username>                 -> cabut tanda pengembang
 //   node src/alat-info.js terbit <judul> <file-isi.txt> [file-lampiran]   -> terbitkan satu info
 //   node src/alat-info.js daftar                           -> lihat akun pengembang dan info yang ada
-// Memakai folder data yang sama dengan aplikasinya (DATA_DIR).
+// Memakai folder data (DATA_DIR) dan database (PGDATABASE_APLIKASI) yang sama dengan aplikasinya.
 const fs = require('node:fs');
 const path = require('node:path');
 const { bukaDb, transaksi } = require('./db');
@@ -11,8 +11,12 @@ const info = require('./layanan-info');
 
 const folderData = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 (async () => {
-  const db = bukaDb(path.join(folderData, 'pantau-order.db'));
-  await db.siap; // migrasi async potretPesananLama selesai dulu
+  // Nama database aplikasi wajib disebut sendiri: PGDATABASE di .env menunjuk database cadangan.
+  if (!process.env.PGDATABASE_APLIKASI) {
+    console.error('PGDATABASE_APLIKASI belum diisi: isi dengan nama database aplikasi (bukan database cadangan).');
+    process.exit(1);
+  }
+  const db = await bukaDb({ database: process.env.PGDATABASE_APLIKASI });
   const folderLampiran = path.join(folderData, 'lampiran');
   const [, , perintah, a, b, c] = process.argv;
 
@@ -33,4 +37,5 @@ const folderData = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
   } else {
     console.log('Perintah: pengembang <username> | cabut <username> | terbit <judul> <file-isi.txt> [file-lampiran] | daftar');
   }
+  await db.tutup(); // pool yang masih terbuka menahan proses
 })();

@@ -4,7 +4,7 @@ const { dbUji } = require('./bantu');
 const pel = require('../src/layanan-pelanggan');
 
 test('simpan dan daftar', async () => {
-  const { db } = dbUji();
+  const { db } = await dbUji();
   const id = await pel.simpan(db, 0, { nama: '  Budi   Santoso ', hp: '0812-3456', catatan: 'langganan' });
   await db.prepare("INSERT INTO toko (marketplace, nama, dibuat) VALUES ('offline', 'T', '2026-12-01')").run();
   await db.prepare("INSERT INTO pos_jaga (toko_id, kasir_id, buka_pada) VALUES (1, 1, '2026-12-01 08:00:00')").run();
@@ -19,7 +19,7 @@ test('simpan dan daftar', async () => {
 });
 
 test('hp kembar', async () => {
-  const { db } = dbUji();
+  const { db } = await dbUji();
   const a = await pel.simpan(db, 0, { nama: 'Budi', hp: '0812-3456' });
   await assert.rejects(async () => await pel.simpan(db, 0, { nama: 'Siti', hp: '08123456' }), /sudah dipakai/);
   await pel.simpan(db, 0, { nama: 'Tanpa HP' }); await pel.simpan(db, 0, { nama: 'Tanpa HP 2', hp: '' }); // HP kosong boleh banyak
@@ -27,7 +27,7 @@ test('hp kembar', async () => {
 });
 
 test('jual dengan pelanggan', async () => {
-  const { db } = dbUji();
+  const { db } = await dbUji();
   const a = await pel.simpan(db, 0, { nama: 'Budi' });
   assert.deepStrictEqual(await pel.untukJual(db, a), { id: a, nama: 'Budi' });
   assert.strictEqual(await pel.untukJual(db, ''), null); // penjualan umum

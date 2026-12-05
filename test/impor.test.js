@@ -6,7 +6,7 @@ const impor = require('../src/layanan-impor');
 const filePemasok = () => fileExcel([['Nama Pemasok', 'Telepon'], ['CV Satu', '0811'], ['', '0812'], ['CV Tiga', '0813']]);
 
 test('lewati baris salah', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const h = await impor.proses(db, 'pemasok', filePemasok(), { simulasi: false, lingkup: idP }, 'uji');
   assert.strictEqual(h.tersimpan, true);
   assert.strictEqual(h.baru, 2);
@@ -17,7 +17,7 @@ test('lewati baris salah', async () => {
 });
 
 test('simulasi tidak menyimpan', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const h = await impor.proses(db, 'pemasok', filePemasok(), { simulasi: true, lingkup: idP }, 'uji');
   assert.strictEqual(h.tersimpan, false);
   assert.strictEqual(h.baru, 2);

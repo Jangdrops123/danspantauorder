@@ -17,7 +17,7 @@ async function pesanan(db, idToko, total, lain = {}, items = [['A', 1, total]]) 
 }
 
 test('mp barang sku gabungan', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const t = await toko(db, 'T', idP);
   await pesanan(db, t, 200, {}, [['A+B', 2, 100]]); await pesanan(db, t, 50, {}, [['A', 1, 50]]); await pesanan(db, t, 99, { mp_batal: 1 }, [['A', 1, 99]]);
   const l = await lap.laporan(db, 'mp-barang', HARI);
@@ -26,14 +26,14 @@ test('mp barang sku gabungan', async () => {
 });
 
 test('mp per perusahaan', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const lain = Number((await db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Dua', '2026-12-01')").run()).lastInsertRowid);
   await pesanan(db, await toko(db, 'T1', idP), 100); await pesanan(db, await toko(db, 'T2', lain), 300);
   assert.deepStrictEqual((await lap.laporan(db, 'mp-perusahaan', HARI)).baris.map((b) => [b.perusahaan, b.pesanan, b.omzet]), [['PT Dua', 1, 300], ['Perusahaan Utama', 1, 100]]);
 });
 
 test('mp batal jenis', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const t = await toko(db, 'T', idP);
   await pesanan(db, t, 10, { status: 'batal', batal_gudang_pada: '2026-12-04 15:00' });
   await pesanan(db, t, 20, { status: 'batal', mp_batal: 1 });
@@ -45,7 +45,7 @@ test('mp batal jenis', async () => {
 });
 
 test('mp retur', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const t = await toko(db, 'T', idP);
   const r = { status: 'retur', waktu_pesanan: '2026-11-20 10:00:00', retur_sejak: '2026-12-04 08:00:00' };
   await pesanan(db, t, 10, { ...r, retur_diterima_pada: '2026-12-04 09:00', retur_kondisi: 'baik' });

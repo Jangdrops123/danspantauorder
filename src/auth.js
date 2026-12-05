@@ -46,7 +46,7 @@ async function buatPengguna(db, isian) {
   // Selama hanya ada SATU perusahaan aktif, akun baru otomatis masuk perusahaan itu (tidak perlu dipilih).
   // Kalau perusahaannya lebih dari satu, admin memilihnya di formulir Akun Pengguna.
   const aktif = await db.prepare('SELECT id FROM perusahaan WHERE aktif = 1').all();
-  if (aktif.length === 1) await db.prepare('INSERT OR IGNORE INTO pengguna_perusahaan (pengguna_id, perusahaan_id) VALUES (?, ?)').run(idBaru, aktif[0].id);
+  if (aktif.length === 1) await db.prepare('INSERT INTO pengguna_perusahaan (pengguna_id, perusahaan_id) VALUES (?, ?) ON CONFLICT DO NOTHING').run(idBaru, aktif[0].id);
   return idBaru;
 }
 

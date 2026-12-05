@@ -12,7 +12,7 @@ const stokDari = async (db, id) => (await stok.ambilBarang(db, id)).stok;
 const kasPos = async (db, id) => (await db.prepare("SELECT COALESCE(SUM(jumlah), 0) AS n FROM kas_mutasi WHERE sumber = 'pos' AND ref_id = ?").get(id)).n;
 
 test('kasir: jual mengurangi stok + mencatat kas, batal mengembalikan keduanya', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const laci = await kas.simpanAkun(db, 0, { nama: 'Laci Kios', jenis: 'kas' }, { lingkup: idP });
   const toko = Number((await db.prepare("INSERT INTO toko (marketplace, nama, dibuat, perusahaan_id, akun_kas_id) VALUES ('offline', 'Kios', '2026-12-01', ?, ?)").run(idP, laci)).lastInsertRowid);
   const brg = Number((await db.prepare("INSERT INTO barang (kode, nama, dibuat, perusahaan_id, harga_jual, modal) VALUES ('A1', 'Aulet', '2026-12-01', ?, 5000, 3000)").run(idP)).lastInsertRowid);
@@ -37,7 +37,7 @@ test('kasir: jual mengurangi stok + mencatat kas, batal mengembalikan keduanya',
 });
 
 test('pencairan ke kas: diulang tidak dobel, koreksi dicatat selisihnya saja', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const bank = await kas.simpanAkun(db, 0, { nama: 'BCA', jenis: 'bank' }, { lingkup: idP });
   const toko = Number((await db.prepare("INSERT INTO toko (marketplace, nama, dibuat, perusahaan_id, akun_kas_id, kas_mulai) VALUES ('shopee', 'Toko S', '2026-12-01', ?, ?, '2026-12-02')").run(idP, bank)).lastInsertRowid);
   const order = async (no, cair, jumlah) => Number((await db.prepare(`INSERT INTO orders (marketplace, no_pesanan, status, toko_id, cair_pada, cair_jumlah, dibuat, diubah)

@@ -29,7 +29,7 @@ test('stok pengirim transfer membawa barcode', async () => {
   const { dbUji } = require('./bantu');
   const master = require('../src/layanan-master-barang');
   const transfer = require('../src/layanan-transfer');
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   await master.simpanBarang(db, { kode: 'A1', barcode: '899001', stok: 3 }, { perusahaan: idP });
   assert.strictEqual((await transfer.stokPerusahaan(db, idP))[0].barcode, '899001');
 });

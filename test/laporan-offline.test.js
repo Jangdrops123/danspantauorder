@@ -8,7 +8,7 @@ const HARI = { dari: '2026-12-04', sampai: '2026-12-04' };
 const angka = (l, label) => (l.ringkasan.find((r) => r.label === label) || {}).nilai;
 let n = 0;
 async function siap() {
-  const u = dbUji();
+  const u = await dbUji();
   u.toko = Number((await u.db.prepare("INSERT INTO toko (marketplace, nama, dibuat, perusahaan_id) VALUES ('offline', 'Toko', '2026-12-01', ?)").run(u.idP)).lastInsertRowid);
   u.a = (await master.simpanBarang(u.db, { kode: 'A', kategori: 'Heels' }, { perusahaan: u.idP })).id;
   u.b = (await master.simpanBarang(u.db, { kode: 'B' }, { perusahaan: u.idP })).id;

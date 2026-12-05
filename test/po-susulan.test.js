@@ -5,7 +5,7 @@ const po = require('../src/layanan-po');
 const { buatPo, terimaBarang, idPemasok } = require('./bantu-po');
 
 test('susulan ikut pemasok dan ppn induk', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const induk = await buatPo(db, idP, [{ kode: 'A', jumlah: 10 }], { ppn_persen: 11 });
   const lain = await idPemasok(db, 'CV Lain');
   const s = await buatPo(db, idP, [{ kode: 'B', jumlah: 5 }], { induk_id: induk, pemasok_id: lain, ppn_persen: 0 });
@@ -16,7 +16,7 @@ test('susulan ikut pemasok dan ppn induk', async () => {
 });
 
 test('susulan tidak sah ditolak', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const induk = await buatPo(db, idP, [{ kode: 'A', jumlah: 10 }]);
   const s = await buatPo(db, idP, [{ kode: 'B', jumlah: 5 }], { induk_id: induk });
   await assert.rejects(async () => await buatPo(db, idP, [{ kode: 'C', jumlah: 1 }], { induk_id: s }), /susulan tidak bisa/);
@@ -25,7 +25,7 @@ test('susulan tidak sah ditolak', async () => {
 });
 
 test('simpan ulang draf susulan', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const induk = await buatPo(db, idP, [{ kode: 'A', jumlah: 10 }]);
   const s = await buatPo(db, idP, [{ kode: 'B', jumlah: 5 }], { induk_id: induk, draf: true });
   await po.simpanDraf(db, s, { pemasok_id: await idPemasok(db, 'CV Lain'), tanggal: '2026-12-05', items: [{ kode: 'B', jumlah: 6, harga: 1000 }] }, 'uji');
@@ -35,13 +35,13 @@ test('simpan ulang draf susulan', async () => {
 });
 
 test('catatan per barang', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const id = await buatPo(db, idP, [{ kode: 'A', jumlah: 10, catatan: 'warna sesuai contoh' }]);
   assert.strictEqual((await po.detail(db, id)).items[0].catatan, 'warna sesuai contoh');
 });
 
 test('detail menampilkan susulan', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const induk = await buatPo(db, idP, [{ kode: 'A', jumlah: 10 }]);
   const s = await buatPo(db, idP, [{ kode: 'B', jumlah: 5 }], { induk_id: induk });
   assert.strictEqual((await po.detail(db, induk)).susulan.length, 1);
@@ -50,7 +50,7 @@ test('detail menampilkan susulan', async () => {
 });
 
 test('gabungan menjumlah', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const induk = await buatPo(db, idP, [{ kode: 'A', jumlah: 10, harga: 1000 }]);
   const s = await buatPo(db, idP, [{ kode: 'B', jumlah: 5, harga: 2000 }], { induk_id: induk });
   for (const id of [induk, s]) {
@@ -62,7 +62,7 @@ test('gabungan menjumlah', async () => {
 });
 
 test('daftar penerimaan', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const id = await buatPo(db, idP, [{ kode: 'A', jumlah: 10 }]);
   await terimaBarang(db, id, [{ kode: 'A', jumlah: 3 }]);
   await terimaBarang(db, id, [{ kode: 'A', jumlah: 3 }]);
@@ -72,7 +72,7 @@ test('daftar penerimaan', async () => {
 });
 
 test('susulan ikut perusahaan induk', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   await db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Dua', '2026-12-04')").run();
   const induk = await buatPo(db, idP, [{ kode: 'A', jumlah: 10 }]);
   const s = await po.simpanDraf(db, 0, { induk_id: induk, tanggal: '2026-12-04', items: [{ kode: 'B', jumlah: 1, harga: 1000 }] }, 'uji');
@@ -82,7 +82,7 @@ test('susulan ikut perusahaan induk', async () => {
 });
 
 test('gabungan satu tabel', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const induk = await buatPo(db, idP, [{ kode: 'A', jumlah: 10, catatan: 'a' }]);
   const s = await buatPo(db, idP, [{ kode: 'A', jumlah: 5, catatan: 'b' }, { kode: 'B', jumlah: 3 }], { induk_id: induk });
   await terimaBarang(db, induk, [{ kode: 'A', jumlah: 12 }]);
@@ -93,7 +93,7 @@ test('gabungan satu tabel', async () => {
 });
 
 test('rincian penerimaan', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const id = await buatPo(db, idP, [{ kode: 'A', jumlah: 10 }, { kode: 'B', jumlah: 4 }]);
   await terimaBarang(db, id, [{ kode: 'A', jumlah: 3 }]);
   await terimaBarang(db, id, [{ kode: 'A', jumlah: 2 }, { kode: 'B', jumlah: 4 }]);
@@ -102,7 +102,7 @@ test('rincian penerimaan', async () => {
 });
 
 test('susulan di bawah induk', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const induk = await buatPo(db, idP, [{ kode: 'A', jumlah: 1 }]);
   const lain = await buatPo(db, idP, [{ kode: 'B', jumlah: 1 }]);
   const s = await buatPo(db, idP, [{ kode: 'C', jumlah: 1 }], { induk_id: induk });
@@ -111,7 +111,7 @@ test('susulan di bawah induk', async () => {
 });
 
 test('susulan tanpa induk di hasil', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const induk = await buatPo(db, idP, [{ kode: 'A', jumlah: 1 }]);
   const s = await buatPo(db, idP, [{ kode: 'C', jumlah: 1 }], { induk_id: induk });
   await terimaBarang(db, s, [{ kode: 'C', jumlah: 1 }]); // susulan selesai, induk masih dipesan

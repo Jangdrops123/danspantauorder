@@ -26,7 +26,7 @@ async function jualKasir(db, idToko, total, { batal = false, hpp = 0, waktu = '2
 }
 
 test('po ringkasan', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const a = await buatPo(db, idP, [{ kode: 'A', jumlah: 10, harga: 1000 }]);
   await buatPo(db, idP, [{ kode: 'B', jumlah: 5, harga: 2000 }]);
   await buatPo(db, idP, [{ kode: 'C', jumlah: 1, harga: 1 }], { draf: true });
@@ -40,7 +40,7 @@ test('po ringkasan', async () => {
 });
 
 test('kasir batal tidak dihitung', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const t = await toko(db, 'Toko Offline', idP, 'offline');
   await jualKasir(db, t, 100000, { hpp: 60000 }); await jualKasir(db, t, 50000, { batal: true });
   const l = await lap.laporan(db, 'kasir', HARI);
@@ -53,7 +53,7 @@ test('kasir batal tidak dihitung', async () => {
 });
 
 test('stok per jenis', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   await master.simpanBarang(db, { kode: 'A' }, { perusahaan: idP });
   await stok.stokMasukBanyak(db, { items: [{ kode: 'A', jumlah: 10 }] }, 'uji', idP);
   await stok.stokKeluarBanyak(db, { alasan: 'contoh foto', biaya: false, items: [{ kode: 'A', jumlah: 3 }] }, 'uji', idP);
@@ -64,7 +64,7 @@ test('stok per jenis', async () => {
 });
 
 test('marketplace batal dan belum bayar', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const t = await toko(db, 'Toko A', idP);
   await pesanan(db, t, 100); await pesanan(db, t, 50, { mp_batal: 1 }); await pesanan(db, t, 30, { status: 'batal' }); await pesanan(db, t, 20, { mp_belum_bayar: 1 });
   const l = await lap.laporan(db, 'marketplace', HARI);
@@ -76,13 +76,13 @@ test('marketplace batal dan belum bayar', async () => {
 });
 
 test('marketplace tanpa waktu pesanan', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   await pesanan(db, await toko(db, 'T', idP), 70, { waktu_pesanan: '' });
   assert.strictEqual(angka(await lap.laporan(db, 'marketplace', HARI), 'Nilai bersih'), 70);
 });
 
 test('lingkup perusahaan', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const lain = Number((await db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Lain', '2026-12-01')").run()).lastInsertRowid);
   await pesanan(db, await toko(db, 'Milik', idP), 100); await pesanan(db, await toko(db, 'Lain', lain), 999);
   assert.strictEqual(angka(await lap.laporan(db, 'marketplace', { ...HARI, perusahaan: idP }), 'Nilai bersih'), 100);
@@ -90,7 +90,7 @@ test('lingkup perusahaan', async () => {
 });
 
 test('batas periode', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const t = await toko(db, 'T', idP);
   await pesanan(db, t, 1, { waktu_pesanan: '2026-12-04 00:00:00' }); await pesanan(db, t, 2, { waktu_pesanan: '2026-12-04 23:59:59' });
   await pesanan(db, t, 4, { waktu_pesanan: '2026-12-03 23:59:59' }); await pesanan(db, t, 8, { waktu_pesanan: '2026-12-05 00:00:00' });
@@ -100,7 +100,7 @@ test('batas periode', async () => {
 });
 
 test('ringkasan semua baris', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const t = await toko(db, 'T', idP);
   await pesanan(db, t, 1); await pesanan(db, t, 2); await pesanan(db, t, 3);
   const l = await lap.laporan(db, 'marketplace', { ...HARI, batas: 2 });
@@ -109,7 +109,7 @@ test('ringkasan semua baris', async () => {
 
 test('excel dua lembar', async () => {
   const XLSX = require('xlsx');
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const t = await toko(db, 'T', idP); await pesanan(db, t, 10); await pesanan(db, t, 20);
   const buku = XLSX.read(lap.bukuExcel(await lap.laporan(db, 'marketplace', { ...HARI, batas: 20000 })));
   assert.deepStrictEqual(buku.SheetNames, ['Ringkasan', 'Rincian']);
@@ -118,7 +118,7 @@ test('excel dua lembar', async () => {
 
 test('excel tanpa hpp', async () => {
   const XLSX = require('xlsx');
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   await jualKasir(db, await toko(db, 'Offline', idP, 'offline'), 1000, { hpp: 600 });
   const buku = XLSX.read(lap.bukuExcel(await lap.laporan(db, 'kasir', HARI)));
   const teks = buku.SheetNames.map((n) => XLSX.utils.sheet_to_csv(buku.Sheets[n])).join('\n');
@@ -128,7 +128,7 @@ test('excel tanpa hpp', async () => {
 
 test('akses laporan mengikuti izin menu asal', async () => {
   const { pasangRuteLaporan } = require('../src/rute-laporan');
-  const { db } = dbUji();
+  const { db } = await dbUji();
   const rute = {};
   const r = { get: (alamat, ...h) => { rute[alamat] = h; } };
   pasangRuteLaporan(r, db);
@@ -151,7 +151,7 @@ test('akses laporan mengikuti izin menu asal', async () => {
 
 test('excel menyebut perusahaan dan rincian terpotong', async () => {
   const XLSX = require('xlsx');
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const t = await toko(db, 'T', idP); await pesanan(db, t, 1); await pesanan(db, t, 2); await pesanan(db, t, 3);
   const buku = XLSX.read(lap.bukuExcel(await lap.laporan(db, 'marketplace', { ...HARI, batas: 2 }), { perusahaan: 'PT Uji' }));
   const teks = XLSX.utils.sheet_to_csv(buku.Sheets.Ringkasan);
@@ -161,7 +161,7 @@ test('excel menyebut perusahaan dan rincian terpotong', async () => {
 
 test('tab per kelompok mengikuti izin', async () => {
   const { pasangRuteLaporan } = require('../src/rute-laporan');
-  const { db } = dbUji();
+  const { db } = await dbUji();
   const rute = {};
   pasangRuteLaporan({ get: (alamat, ...h) => { rute[alamat] = h; } }, db);
   const tab = (izin, kelompok) => { let hasil; rute['/laporan'][0]({ izin, query: { kelompok } }, { json: (d) => { hasil = d; } }); return hasil.map((t) => t.kunci); };
@@ -172,7 +172,7 @@ test('tab per kelompok mengikuti izin', async () => {
 
 test('catatan batasan di laporan dan excel', async () => {
   const XLSX = require('xlsx');
-  const { db } = dbUji();
+  const { db } = await dbUji();
   const l = await lap.laporan(db, 'mp-barang', HARI);
   assert.match(l.catatan, /SKU gabungan/);
   assert.match((await lap.laporan(db, 'mp-batal', HARI)).catatan, /Gagal kirim/);
@@ -181,7 +181,7 @@ test('catatan batasan di laporan dan excel', async () => {
 
 test('lingkup perusahaan di laporan baru', async () => {
   const { buatPo: po2 } = require('./bantu-po');
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const lain = Number((await db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Lain', '2026-12-01')").run()).lastInsertRowid);
   await master.simpanBarang(db, { kode: 'A', stok: 3 }, { perusahaan: idP });
   await master.simpanBarang(db, { kode: 'A', stok: 7 }, { perusahaan: lain });

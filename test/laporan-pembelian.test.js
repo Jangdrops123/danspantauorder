@@ -8,7 +8,7 @@ const HARI = { dari: '2026-12-04', sampai: '2026-12-04' };
 const angka = (l, label) => (l.ringkasan.find((r) => r.label === label) || {}).nilai;
 
 async function siap() {
-  const u = dbUji();
+  const u = await dbUji();
   const p1 = await buatPo(u.db, u.idP, [{ kode: 'A', jumlah: 10, harga: 1000 }, { kode: 'B', jumlah: 2, harga: 500 }]);
   const p2 = await buatPo(u.db, u.idP, [{ kode: 'A', jumlah: 5, harga: 1000 }], { pemasok_id: await idPemasok(u.db, 'CV Dua') });
   await terimaBarang(u.db, p1, [{ kode: 'A', jumlah: 4 }]);

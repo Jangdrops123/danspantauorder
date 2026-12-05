@@ -9,7 +9,7 @@ const simpan = async (db, idP, baris, judul = JUDUL) => await impor.proses(db, '
 const jumlahBarang = async (db) => (await db.prepare('SELECT COUNT(*) AS n FROM barang').get()).n;
 
 test('normalisasi sku', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   await simpan(db, idP, [['Chx Merah 39', '', '', '', '', '']]);
   const h = await simpan(db, idP, [['chx  merah 39', 'DG001', '', '', '', '']]);
   assert.strictEqual(h.diperbarui, 1);
@@ -17,7 +17,7 @@ test('normalisasi sku', async () => {
 });
 
 test('sel kosong tidak menimpa', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   await simpan(db, idP, [['A1', 'Kode A', '', '', 85000, '']]);
   await simpan(db, idP, [['A1', '', '', '', '', '']]);
   const b = await stok.cariBarang(db, 'A1', idP);
@@ -26,7 +26,7 @@ test('sel kosong tidak menimpa', async () => {
 });
 
 test('stok lama baru', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   await simpan(db, idP, [['A1', '', '', 3, '', '']]);
   const h = await impor.proses(db, 'barang', fileExcel([JUDUL, ['A1', '', '', 10, '', '']]), { simulasi: true, lingkup: idP }, 'uji');
   assert.deepStrictEqual(h.rincian[0].ubah.find((u) => u.kolom === 'Stok'), { kolom: 'Stok', lama: 3, baru: 10 });
@@ -34,7 +34,7 @@ test('stok lama baru', async () => {
 });
 
 test('barcode bentrok dilewati', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const h = await simpan(db, idP, [['A1', '', '111', '', '', ''], ['B1', '', '111', '', '', ''], ['C1', '', '', '', '', '']]);
   assert.strictEqual(h.baru, 2);
   assert.strictEqual(h.galat[0].baris, 3);
@@ -42,14 +42,14 @@ test('barcode bentrok dilewati', async () => {
 });
 
 test('sku ganda di file', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const h = await simpan(db, idP, [['A1', '', '', '', '', ''], ['a1', '', '', '', '', '']]);
   assert.strictEqual(h.baru, 1);
   assert.match(h.galat[0].pesan, /SKU ganda di file, baris 2/);
 });
 
 test('alias judul lama', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const h = await simpan(db, idP, [['A1', 'Nama A', 7]], ['Kode', 'Nama', 'Stok']);
   assert.strictEqual(h.baru, 1);
   const b = await stok.cariBarang(db, 'A1', idP);
@@ -58,20 +58,20 @@ test('alias judul lama', async () => {
 });
 
 test('kemasan menunjuk baris berikut', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const h = await simpan(db, idP, [['A1', '', '', '', '', 'Dus A'], ['Dus A', '', '', '', '', '']]);
   assert.strictEqual(h.dilewati, 0);
   assert.strictEqual((await stok.cariBarang(db, 'A1', idP)).kemasan_id, (await stok.cariBarang(db, 'Dus A', idP)).id);
 });
 
 test('kemasan tak dikenal', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const h = await simpan(db, idP, [['A1', '', '', '', '', 'Dus X']]);
   assert.match(h.galat[0].pesan, /^Rincian tidak disimpan: /);
 });
 
 test('hidup lagi', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   await simpan(db, idP, [['A1', '', '', '', '', '']]);
   await db.prepare("UPDATE barang SET aktif = 0, dihapus_pada = '2026-12-01', dihapus_oleh = 'x'").run();
   const h = await simpan(db, idP, [['A1', '', '', '', '', '']]);
@@ -82,7 +82,7 @@ test('hidup lagi', async () => {
 });
 
 test('bundle dari beberapa baris', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   await simpan(db, idP, [['A1', '', '', '', '', ''], ['B1', '', '', '', '', '']]);
   const h = await impor.proses(db, 'bundle', fileExcel([['SKU Bundle', 'Nama Bundle', 'Harga Jual', 'Kode Isi', 'Jumlah Isi'],
     ['Paket AB', 'Paket', 100000, 'A1', 1], ['Paket AB', '', '', 'B1', 2], ['Paket X', '', '', 'Tidak Ada', 1]]), { simulasi: false, lingkup: idP }, 'uji');

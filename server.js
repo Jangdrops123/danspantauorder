@@ -39,8 +39,12 @@ if (require.main === module) {
   (async () => {
     const folderData = process.env.DATA_DIR || path.join(__dirname, 'data');
     fs.mkdirSync(folderData, { recursive: true });
-    const db = bukaDb(path.join(folderData, 'pantau-order.db'));
-    await db.siap; // migrasi async potretPesananLama selesai dulu
+    // Nama database aplikasi wajib disebut sendiri: PGDATABASE di .env menunjuk database cadangan.
+    if (!process.env.PGDATABASE_APLIKASI) {
+      console.error('PGDATABASE_APLIKASI belum diisi: isi dengan nama database aplikasi (bukan database cadangan).');
+      process.exit(1);
+    }
+    const db = await bukaDb({ database: process.env.PGDATABASE_APLIKASI });
     const port = parseInt(process.env.PORT, 10) || 3400;
     // Video bukti disimpan di data/video/packing dan data/video/retur, nama file = nomor resi.
     const folderVideo = path.join(folderData, 'video');

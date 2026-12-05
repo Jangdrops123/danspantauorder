@@ -11,7 +11,7 @@ const buat = async (db, idP, kode, isian = {}) => (await master.simpanBarang(db,
 const hapus = async (db, idP, id) => await master.aksiMassal(db, [id], 'hapus', idP, 'uji');
 
 test('dus yang dihapus tidak bisa dipasang', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   await hapus(db, idP, await buat(db, idP, 'Dus A'));
   const h = await impor.proses(db, 'barang', fileExcel([['Nama Barang (SKU)', 'Kemasan'], ['Sepatu A', 'Dus A']]), { simulasi: false, lingkup: idP }, 'uji');
   assert.match(h.galat[0].pesan, /Dus \/ kemasan "Dus A" belum ada/);
@@ -19,7 +19,7 @@ test('dus yang dihapus tidak bisa dipasang', async () => {
 });
 
 test('ambil dari desty menghidupkan isi bundle yang dihapus', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const idIsi = await buat(db, idP, 'Isi A');
   await hapus(db, idP, idIsi);
   const h0 = { sku: 0, baru: 0, dilengkapi: 0, sama: 0, bundle: 0, bundleGagal: 0, gabungan: 0, tanpaToko: 0, tanpaKode: 0, gagal: 0, menunggu: 0, catatan: [] };
@@ -29,14 +29,14 @@ test('ambil dari desty menghidupkan isi bundle yang dihapus', async () => {
 });
 
 test('transfer dan rijek tidak memakai barang yang dihapus', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   await hapus(db, idP, await buat(db, idP, 'A1'));
   assert.strictEqual(await stok.cariBarang(db, 'A1', idP), null);
   await assert.rejects(async () => await stok.pastikanBarang(db, 'A1', idP), /sudah dihapus/);
 });
 
 test('hapus ditolak bila ada dokumen draf', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const id = await buat(db, idP, 'A1');
   const t = Number((await db.prepare("INSERT INTO terima (tanggal, sumber, status, dibuat, perusahaan_id) VALUES ('2026-12-04', 'manual', 'draf', '2026-12-04', ?)").run(idP)).lastInsertRowid);
   await db.prepare('INSERT INTO terima_item (terima_id, barang_id, jumlah) VALUES (?, ?, 5)').run(t, id);
@@ -44,7 +44,7 @@ test('hapus ditolak bila ada dokumen draf', async () => {
 });
 
 test('baris baru bundle dengan stok ditolak tanpa sisa', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   await buat(db, idP, 'Sepatu A');
   const h = await impor.proses(db, 'barang', fileExcel([['Nama Barang (SKU)', 'Jenis', 'Isi Bundle', 'Stok'], ['Paket X', 'Bundle', 'Sepatu A x1', 3]]), { simulasi: false, lingkup: idP }, 'uji');
   assert.match(h.galat[0].pesan, /Bundle tidak punya stok sendiri/);

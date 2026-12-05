@@ -16,7 +16,7 @@ function zip(isi) {
   return XLSX.CFB.write(c, { type: 'buffer', fileType: 'zip' });
 }
 async function siap() {
-  const u = dbUji();
+  const u = await dbUji();
   await impor.proses(u.db, 'barang', fileExcel([['Nama Barang (SKU)'], ['Chx Merah 39']]), { simulasi: false, lingkup: u.idP }, 'uji');
   return u;
 }
@@ -47,7 +47,7 @@ test('simpan menimpa foto lama', async () => {
 });
 
 test('link foto: bentuk alamat diperiksa, unduhan jadi susulan', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const h = await impor.proses(db, 'barang', fileExcel([['Nama Barang (SKU)', 'Link Foto'], ['A1', 'https://contoh.com/a.jpg'], ['B1', 'bukan alamat']]), { simulasi: true, lingkup: idP }, 'uji');
   assert.strictEqual(h.baru, 1);
   assert.match(h.galat[0].pesan, /Link Foto/);

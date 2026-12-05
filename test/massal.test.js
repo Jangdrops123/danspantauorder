@@ -8,7 +8,7 @@ const master = require('../src/layanan-master-barang');
 const buat = async (db, idP, kode, isian = {}) => (await master.simpanBarang(db, { kode, ...isian }, { perusahaan: idP })).id;
 
 test('id asing ditolak', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const a = await buat(db, idP, 'A1');
   const idLain = Number((await db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Lain', '2026-12-04')").run()).lastInsertRowid);
   const b = await buat(db, idLain, 'B1');
@@ -18,7 +18,7 @@ test('id asing ditolak', async () => {
 });
 
 test('hapus stok tidak nol ditolak', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const a = await buat(db, idP, 'A1', { stok: 2 });
   const b = await buat(db, idP, 'B1');
   await assert.rejects(async () => await master.aksiMassal(db, [a, b], 'hapus', idP, 'uji'), /A1: stoknya masih 2/);
@@ -26,7 +26,7 @@ test('hapus stok tidak nol ditolak', async () => {
 });
 
 test('hapus isi bundle ditolak', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const a = await buat(db, idP, 'A1');
   const p = await buat(db, idP, 'Paket');
   await produk.simpanRincian(db, p, { jenis: 'bundle', isi: 'A1 x2' });
@@ -34,7 +34,7 @@ test('hapus isi bundle ditolak', async () => {
 });
 
 test('hapus lalu tidak tampil', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const a = await buat(db, idP, 'A1');
   assert.deepStrictEqual(await master.aksiMassal(db, [a], 'hapus', idP, 'uji'), { jumlah: 1 });
   assert.strictEqual((await stok.daftarStok(db, { perusahaan: idP })).baris.length, 0);
@@ -42,7 +42,7 @@ test('hapus lalu tidak tampil', async () => {
 });
 
 test('duplikasi nama kembar ditolak', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   await buat(db, idP, 'A1', { nama: 'DG001', barcode: '111' });
   await assert.rejects(async () => await master.periksaUnik(db, { kode: 'A2', nama: 'dg001' }, idP), /Kode Item "dg001" sudah dipakai A1/);
   await assert.rejects(async () => await master.periksaUnik(db, { kode: 'A2', barcode: '111' }, idP), /Barcode "111" sudah dipakai A1/);
@@ -51,7 +51,7 @@ test('duplikasi nama kembar ditolak', async () => {
 });
 
 test('nonaktifkan massal', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const ids = [await buat(db, idP, 'A1'), await buat(db, idP, 'B1')];
   const sebelum = (await db.prepare('SELECT COUNT(*) AS n FROM riwayat').get()).n;
   await master.aksiMassal(db, ids, 'nonaktifkan', idP, 'uji');

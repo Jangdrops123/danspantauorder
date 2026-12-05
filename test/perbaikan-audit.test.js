@@ -22,7 +22,7 @@ async function ruteTiruan(pasang, db) {
 }
 
 async function duaPerusahaan() {
-  const u = dbUji();
+  const u = await dbUji();
   u.idB = Number((await u.db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Dua', '2026-12-01')").run()).lastInsertRowid);
   return u;
 }
@@ -68,7 +68,7 @@ test('/unggahan/:jenis meneruskan galat ke Express (promise ditolak, bukan dibua
   const asli = order.riwayatUnggahan;
   order.riwayatUnggahan = async () => { throw new Error('gagal uji'); };
   try {
-    const { db } = dbUji();
+    const { db } = await dbUji();
     const router = await require('../src/rute').buatRute(db);
     const handler = router.stack.find((l) => l.route?.path === '/unggahan/:jenis').route.stack[0].handle;
     const res = { status() { return res; }, json() { return res; } };
@@ -79,7 +79,7 @@ test('/unggahan/:jenis meneruskan galat ke Express (promise ditolak, bukan dibua
 test('tarikDiLatar tidak bisa berjalan dua kali bersamaan', async () => {
   const desty = require('../src/layanan-desty');
   const { simpanPengaturan } = require('../src/db');
-  const { db } = dbUji();
+  const { db } = await dbUji();
   await simpanPengaturan(db, 'desty_kunci', 'kunci-uji');
   let lepas; const gerbang = new Promise((_, tolak) => { lepas = tolak; });
   const opsi = { ambil: () => gerbang, jedaMs: 0 }; // fetch tiruan yang menunggu sampai dilepas

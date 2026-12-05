@@ -20,7 +20,7 @@ async function olahDesty(db, idP, s, p = { productName: 'Sepatu' }) {
 }
 
 test('pesanan tidak membuat barang', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   await pesanan(db, 'R1', 'Baru 1');
   const d = await stok.daftarStok(db, { perusahaan: idP });
   assert.strictEqual(await stok.cariBarang(db, 'Baru 1', idP), null);
@@ -29,7 +29,7 @@ test('pesanan tidak membuat barang', async () => {
 });
 
 test('scan ditolak', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   await pesanan(db, 'R1', 'Baru 1');
   const h = await scan.scanTahap(db, 'R1', 'ambil', 'uji');
   assert.strictEqual(h.hasil, 'sku_belum_terdaftar');
@@ -40,14 +40,14 @@ test('scan ditolak', async () => {
 });
 
 test('sku gabungan', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   await master.simpanBarang(db, { kode: 'Lama 1' }, { perusahaan: idP });
   await pesanan(db, 'R1', 'Lama 1+Baru 1');
   assert.deepStrictEqual((await scan.scanTahap(db, 'R1', 'ambil', 'uji')).sku, ['Baru 1']);
 });
 
 test('scan setelah didaftarkan berhasil', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   await pesanan(db, 'R1', 'Baru 1');
   await master.simpanBarang(db, { kode: 'Baru 1', stok: 5 }, { perusahaan: idP });
   assert.strictEqual((await scan.scanTahap(db, 'R1', 'ambil', 'uji')).hasil, 'ok');
@@ -56,7 +56,7 @@ test('scan setelah didaftarkan berhasil', async () => {
 });
 
 test('desty masuk tunggu', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const h = await olahDesty(db, idP, skuDesty('Desty 1'));
   assert.strictEqual(h.menunggu, 1);
   assert.strictEqual(await stok.cariBarang(db, 'Desty 1', idP), null);
@@ -64,7 +64,7 @@ test('desty masuk tunggu', async () => {
 });
 
 test('ambil dari desty satuan dan bundle', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   await olahDesty(db, idP, skuDesty('Desty 1'));
   await olahDesty(db, idP, skuDesty('Paket 1', { isBundleProduct: true, bundleChildSkuList: [{ skuNumber: 'Isi A', productName: 'Isi A', bundleQuantity: 1 }, { skuNumber: 'Isi B', productName: 'Isi B', bundleQuantity: 2 }] }));
   const h = await master.ambilDariDesty(db, ['Desty 1', 'Paket 1'], idP, 'uji');
@@ -77,7 +77,7 @@ test('ambil dari desty satuan dan bundle', async () => {
 });
 
 test('tanpa data desty ditolak', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   await pesanan(db, 'R1', 'Baru 1');
   const h = await master.ambilDariDesty(db, ['Baru 1'], idP, 'uji');
   assert.deepStrictEqual(h.ditolak, [{ sku: 'Baru 1', alasan: 'Tidak ada data Desty, daftarkan manual.' }]);

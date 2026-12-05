@@ -21,11 +21,11 @@ const KATEGORI_BUNGA = 'Bunga & biaya pinjaman';
 const SQL_DIBAYAR = lunas.sqlDibayar('pengeluaran', 'p');
 const bulanSah = (b) => (/^\d{4}-(0[1-9]|1[0-2])$/.test(String(b || '')) ? String(b) : '');
 
-/** Isi kategori bawaan sekali saja, saat tabelnya masih kosong. Tetap sinkron: dipanggil dari bukaDb (pembuatan skema). */
-function siapkanKategori(db) {
-  if (db.prepare('SELECT 1 AS x FROM biaya_kategori LIMIT 1').get()) return;
+/** Isi kategori bawaan sekali saja, saat tabelnya masih kosong. Dipanggil dari bukaDb. */
+async function siapkanKategori(db) {
+  if (await db.prepare('SELECT 1 AS x FROM biaya_kategori LIMIT 1').get()) return;
   const isi = db.prepare('INSERT INTO biaya_kategori (nama) VALUES (?)');
-  for (const n of KATEGORI_AWAL) isi.run(n);
+  for (const n of KATEGORI_AWAL) await isi.run(n);
 }
 
 async function daftarKategori(db) {

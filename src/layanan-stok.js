@@ -92,13 +92,6 @@ async function barangPesanan(db, orderId, sudahKeluar) {
   return kebutuhanOrder(db, orderId);
 }
 
-/** Sekali saja saat pembaruan: pesanan yang barangnya sudah keluar dicatat dengan aturan SKU saat ini. */
-async function potretPesananLama(db) {
-  let n = 0;
-  for (const o of await db.prepare('SELECT id FROM orders WHERE ambil_pada IS NOT NULL AND barang_tanda IS NULL').all()) { await barangPesanan(db, o.id, true); n++; }
-  return n;
-}
-
 /** Dus / kemasan untuk sekumpulan barang menurut pengaturan SEKARANG: Map id dus -> jumlah (satu dus per barang). */
 async function kemasanUntuk(db, butuh) {
   const dus = new Map();
@@ -476,5 +469,5 @@ async function semuaMutasi(db, { cari = '', jenis = '', dari = '', sampai = '', 
 module.exports = {
   semuaMutasi,
   pecahSku, pastikanBarang, cariBarang, skuBelumTerdaftar, daftarTunggu, kebutuhanOrder, sinkronStokOrder, daftarStok, ambilBarang,
-  ubahBarang, stokMasuk, stokKeluar, stokMasukBanyak, stokKeluarBanyak, biayaKeluar, potretPesananLama, stokOpname, riwayatMutasi, catatMutasi, rataRata, uraiBarang, kemasanUntuk,
+  ubahBarang, stokMasuk, stokKeluar, stokMasukBanyak, stokKeluarBanyak, biayaKeluar, stokOpname, riwayatMutasi, catatMutasi, rataRata, uraiBarang, kemasanUntuk,
 };

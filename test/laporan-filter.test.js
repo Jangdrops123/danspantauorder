@@ -19,7 +19,7 @@ const jual = async (db, idJaga, idToko, total, pelanggan = null, pelangganId = n
   VALUES (?, ?, ?, '2026-12-04 10:00:00', ?, ?, ?, 1, 'tunai', ?)`).run(`J${n++}`, idJaga, idToko, pelanggan, pelangganId, total, total);
 
 test('filter toko marketplace', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const a = await toko(db, 'shopee', 'Toko A', idP); const b = await toko(db, 'shopee', 'Toko B', idP);
   await pesanan(db, a, 100); await pesanan(db, b, 30);
   for (const jenis of ['marketplace', 'mp-barang', 'mp-perusahaan']) assert.strictEqual(angka(await lap.laporan(db, jenis, { ...HARI, toko: b }), jenis === 'marketplace' ? 'Nilai bersih' : 'Omzet'), 30, jenis);
@@ -29,7 +29,7 @@ test('filter toko marketplace', async () => {
 });
 
 test('filter pemasok', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   await buatPo(db, idP, [{ kode: 'A', jumlah: 10, harga: 1000 }]);
   const dua = await idPemasok(db, 'CV Dua');
   await buatPo(db, idP, [{ kode: 'A', jumlah: 5, harga: 1000 }], { pemasok_id: dua });
@@ -39,7 +39,7 @@ test('filter pemasok', async () => {
 });
 
 test('filter toko offline', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const a = await toko(db, 'offline', 'Kios A', idP); const b = await toko(db, 'offline', 'Kios B', idP);
   await jual(db, await jaga(db, a), a, 100); await jual(db, await jaga(db, b), b, 30);
   const l = await lap.laporan(db, 'kasir', { ...HARI, toko: b });
@@ -49,7 +49,7 @@ test('filter toko offline', async () => {
 });
 
 test('filter pelanggan', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const a = await toko(db, 'offline', 'Kios A', idP); const j = await jaga(db, a);
   const budi = await pel.simpan(db, 0, { nama: 'Budi' });
   await jual(db, j, a, 100, 'Budi', budi); await jual(db, j, a, 30, 'Siti');
@@ -59,7 +59,7 @@ test('filter pelanggan', async () => {
 });
 
 test('pelanggan terdaftar dan lama', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const a = await toko(db, 'offline', 'Kios A', idP); const j = await jaga(db, a);
   const budi = await pel.simpan(db, 0, { nama: 'Budi' });
   await jual(db, j, a, 100, 'Budi', budi); await jual(db, j, a, 50, 'Budi', budi); await jual(db, j, a, 30, ' budi '); await jual(db, j, a, 10, '');
@@ -70,7 +70,7 @@ test('pelanggan terdaftar dan lama', async () => {
 
 test('saring ditulis di excel', async () => {
   const XLSX = require('xlsx');
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const b = await toko(db, 'shopee', 'Toko B', idP);
   const buku = XLSX.read(lap.bukuExcel(await lap.laporan(db, 'marketplace', { ...HARI, toko: b })));
   assert.ok(XLSX.utils.sheet_to_json(buku.Sheets.Ringkasan, { header: 1 }).some((r) => r[0] === 'Toko: Toko B'));
@@ -79,7 +79,7 @@ test('saring ditulis di excel', async () => {
 
 test('pilihan filter mengikuti izin dan perusahaan', async () => {
   const { pasangRuteLaporan } = require('../src/rute-laporan');
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const lain = Number((await db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Dua', '2026-12-01')").run()).lastInsertRowid);
   await toko(db, 'shopee', 'Toko A', idP); await toko(db, 'shopee', 'Toko Lain', lain); await toko(db, 'offline', 'Kios A', idP);
   const rute = {};
@@ -91,7 +91,7 @@ test('pilihan filter mengikuti izin dan perusahaan', async () => {
 });
 
 test('perbaikan review filter', async () => {
-  const { db, idP } = dbUji();
+  const { db, idP } = await dbUji();
   const lain = Number((await db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Dua', '2026-12-01')").run()).lastInsertRowid);
   const t2 = await toko(db, 'shopee', 'Toko Rahasia', lain);
   assert.strictEqual((await lap.laporan(db, 'marketplace', { ...HARI, perusahaan: idP, toko: t2 })).saring, 'Toko: (tidak ditemukan)');
