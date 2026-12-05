@@ -141,7 +141,7 @@ test('akses laporan mengikuti izin menu asal', () => {
     return hasil;
   };
   const karyawan = ['laporan', 'mutasi', 'pesanan'];
-  assert.deepStrictEqual(panggil('/laporan', karyawan).json.map((t) => t.kunci), ['mutasi', 'marketplace']);
+  assert.deepStrictEqual(panggil('/laporan', karyawan).json.map((t) => t.kunci), ['mutasi', 'mp-barang', 'marketplace', 'mp-perusahaan', 'mp-batal']);
   assert.strictEqual(panggil('/laporan/:jenis', karyawan, { jenis: 'kasir' }).status, 403);
   assert.strictEqual(panggil('/laporan/:jenis', ['kasir-laporan'], { jenis: 'kasir' }).status, 403); // tanpa izin menu Laporan
   assert.ok(panggil('/laporan/:jenis', karyawan, { jenis: 'stok' }).json.ringkasan);

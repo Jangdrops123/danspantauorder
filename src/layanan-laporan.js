@@ -17,7 +17,11 @@ const JENIS = {
   'beli-pemasok': { judul: 'Pembelian per Pemasok', izin: 'purchase-order', kelompok: 'pembelian' },
   'beli-perusahaan': { judul: 'Pembelian per Perusahaan', izin: 'purchase-order', kelompok: 'pembelian' },
   po: { judul: 'Status PO & Penerimaan', izin: 'purchase-order', kelompok: 'pembelian' },
+  'mp-barang': { judul: 'Penjualan per Barang', izin: 'pesanan', kelompok: 'marketplace' },
   marketplace: { judul: 'Penjualan per Toko', izin: 'pesanan', kelompok: 'marketplace' },
+  'mp-perusahaan': { judul: 'Penjualan per Perusahaan', izin: 'pesanan', kelompok: 'marketplace' },
+  'mp-batal': { judul: 'Pesanan Batal & Gagal Kirim', izin: 'pesanan', kelompok: 'marketplace' },
+  'mp-retur': { judul: 'Retur Marketplace', izin: 'retur', kelompok: 'marketplace' },
   kasir: { judul: 'Penjualan per Kasir & Shift', izin: 'kasir-laporan', kelompok: 'offline' },
 };
 const ALIAS = { stok: 'mutasi' }; // kunci lama halaman Laporan pertama
@@ -179,6 +183,69 @@ function laporanStok(db, { dari, sampai, perusahaan, batas }) {
   };
 }
 
+// Aturan pesanan marketplace (sama di semua laporan marketplace).
+const TGL_PESANAN = "substr(COALESCE(NULLIF(o.waktu_pesanan, ''), o.dibuat), 1, 10)";
+const SQL_BATAL = "(o.mp_batal = 1 OR o.status = 'batal')";
+const SQL_BERSIH = `NOT ${SQL_BATAL} AND NOT (o.mp_belum_bayar = 1)`;
+/** FROM + WHERE pesanan menurut kolom tanggal `tgl`, periode, dan lingkup perusahaan. */
+function dariPesanan(tgl, { dari, sampai, perusahaan }) {
+  const t = saringTanggal(tgl, dari, sampai);
+  const L = syaratLingkup(perusahaan, 'o.');
+  return { sql: `FROM orders o WHERE ${t.sql}${L ? ` AND ${L}` : ''}`, nilai: t.nilai };
+}
+
+function laporanMpBarang(db, opsi) {
+  // Per SKU seperti tercatat di pesanan: SKU gabungan "A+B" tetap satu baris (tidak dipecah).
+  const d = dariPesanan(TGL_PESANAN, opsi);
+  const semua = db.prepare(`SELECT i.sku AS barang, SUM(i.jumlah) AS pcs, COALESCE(SUM(i.harga * i.jumlah), 0) AS omzet, COUNT(DISTINCT o.id) AS pesanan
+    FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.id IN (SELECT o.id ${d.sql} AND ${SQL_BERSIH}) GROUP BY lower(i.sku) ORDER BY omzet DESC, pcs DESC`).all(...d.nilai);
+  return {
+    ringkasan: [angka('Pesanan bersih', db.prepare(`SELECT COUNT(*) AS n ${d.sql} AND ${SQL_BERSIH}`).get(...d.nilai).n), angka('Barang terjual (pcs)', semua.reduce((s, b) => s + b.pcs, 0)), rupiah('Omzet', semua.reduce((s, b) => s + b.omzet, 0))],
+    kolom: [k('barang', 'SKU'), k('pesanan', 'Pesanan', 'angka'), k('pcs', 'Terjual (pcs)', 'angka'), k('omzet', 'Omzet', 'rupiah')],
+    baris: semua.slice(0, opsi.batas), total_baris: semua.length,
+  };
+}
+
+function laporanMpPerusahaan(db, opsi) {
+  const d = dariPesanan(TGL_PESANAN, opsi);
+  const semua = db.prepare(`SELECT COALESCE((SELECT p.nama FROM toko t JOIN perusahaan p ON p.id = t.perusahaan_id WHERE t.id = o.toko_id), '-') AS perusahaan,
+      COUNT(*) AS pesanan, SUM(o.total) AS omzet ${d.sql} AND ${SQL_BERSIH} GROUP BY perusahaan ORDER BY omzet DESC`).all(...d.nilai);
+  return {
+    ringkasan: [angka('Pesanan bersih', semua.reduce((s, r) => s + r.pesanan, 0)), rupiah('Omzet', semua.reduce((s, r) => s + r.omzet, 0))],
+    kolom: [k('perusahaan', 'Perusahaan'), k('pesanan', 'Pesanan', 'angka'), k('omzet', 'Omzet', 'rupiah')],
+    baris: semua.slice(0, opsi.batas), total_baris: semua.length,
+  };
+}
+
+function laporanMpBatal(db, opsi) {
+  // Status batal saja: dibatalkan sebelum dibawa kurir, atau paket sisa yang di-scan kembali. Batal setelah dikirim = retur.
+  const d = dariPesanan(TGL_PESANAN, opsi);
+  const JENIS_BATAL = "CASE WHEN o.batal_gudang_pada IS NOT NULL THEN 'Paket sisa (gagal kirim)' ELSE 'Dibatalkan marketplace' END";
+  const semua = db.prepare(`SELECT o.no_pesanan AS no, substr(COALESCE(NULLIF(o.waktu_pesanan, ''), o.dibuat), 1, 16) AS tanggal, (SELECT t.nama FROM toko t WHERE t.id = o.toko_id) AS toko,
+      ${JENIS_BATAL} AS jenis, o.alasan_batal AS alasan, o.total ${d.sql} AND o.status = 'batal' ORDER BY tanggal DESC`).all(...d.nilai);
+  const hitung = (j) => semua.filter((r) => r.jenis === j).length;
+  return {
+    ringkasan: [angka('Dibatalkan marketplace', hitung('Dibatalkan marketplace')), angka('Paket sisa (gagal kirim)', hitung('Paket sisa (gagal kirim)')), rupiah('Nilai', semua.reduce((s, r) => s + r.total, 0))],
+    kolom: [k('no', 'No. pesanan'), k('tanggal', 'Tanggal'), k('toko', 'Toko'), k('jenis', 'Jenis'), k('alasan', 'Alasan'), k('total', 'Total', 'rupiah')],
+    baris: semua.slice(0, opsi.batas), total_baris: semua.length,
+  };
+}
+
+function laporanMpRetur(db, opsi) {
+  // Periode menurut tanggal mulai retur (retur yang muncul di periode itu), bukan tanggal pesanan.
+  const d = dariPesanan("substr(o.retur_sejak, 1, 10)", opsi);
+  const KEADAAN = "CASE WHEN o.retur_diterima_pada IS NOT NULL THEN 'Sudah kembali' WHEN o.retur_tanpa_barang = 1 THEN 'Refund tanpa barang' ELSE 'Belum kembali' END";
+  const semua = db.prepare(`SELECT o.no_pesanan AS no, (SELECT t.nama FROM toko t WHERE t.id = o.toko_id) AS toko, o.total, substr(o.retur_sejak, 1, 16) AS mulai,
+      substr(o.retur_diterima_pada, 1, 16) AS diterima, COALESCE(o.retur_kondisi, '') AS kondisi, ${KEADAAN} AS keadaan
+    ${d.sql} AND o.status = 'retur' ORDER BY o.retur_sejak DESC`).all(...d.nilai);
+  const hitung = (j) => semua.filter((r) => r.keadaan === j).length;
+  return {
+    ringkasan: [angka('Retur', semua.length), angka('Sudah kembali', hitung('Sudah kembali')), angka('Refund tanpa barang', hitung('Refund tanpa barang')), angka('Belum kembali', hitung('Belum kembali')), rupiah('Nilai', semua.reduce((s, r) => s + r.total, 0))],
+    kolom: [k('no', 'No. pesanan'), k('toko', 'Toko'), k('total', 'Total', 'rupiah'), k('mulai', 'Mulai retur'), k('keadaan', 'Keadaan'), k('diterima', 'Diterima'), k('kondisi', 'Kondisi')],
+    baris: semua.slice(0, opsi.batas), total_baris: semua.length,
+  };
+}
+
 function laporanMarketplace(db, { dari, sampai, perusahaan, batas }) {
   // Tanggal pesanan masuk; pesanan tanpa waktu dari marketplace memakai waktu dicatat di aplikasi.
   const t = saringTanggal("substr(COALESCE(NULLIF(o.waktu_pesanan, ''), o.dibuat), 1, 10)", dari, sampai);
@@ -204,7 +271,7 @@ function laporanMarketplace(db, { dari, sampai, perusahaan, batas }) {
   };
 }
 
-const PEMBUAT = { 'posisi-stok': laporanPosisiStok, 'stok-menipis': laporanStokMenipis, mutasi: laporanStok, opname: laporanOpname,
+const PEMBUAT = { 'mp-barang': laporanMpBarang, 'mp-perusahaan': laporanMpPerusahaan, 'mp-batal': laporanMpBatal, 'mp-retur': laporanMpRetur, 'posisi-stok': laporanPosisiStok, 'stok-menipis': laporanStokMenipis, mutasi: laporanStok, opname: laporanOpname,
   'beli-barang': laporanBeli('barang', 'Barang'), 'beli-pemasok': laporanBeli('pemasok', 'Pemasok'), 'beli-perusahaan': laporanBeli('perusahaan', 'Perusahaan'), po: laporanPo, kasir: laporanKasir, marketplace: laporanMarketplace };
 
 /** Satu laporan dalam bentuk seragam (lihat rancangan §5.1). */
