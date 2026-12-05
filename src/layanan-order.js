@@ -1,4 +1,4 @@
-const { transaksi, ambilPengaturan } = require('./db');
+const { transaksi, titikSimpan, kunciBaris, ambilPengaturan } = require('./db');
 const { bacaStatusMp, hitungStatus } = require('./status');
 const { sekarang, hariIni, hariLalu } = require('./waktu');
 const { sinkronStokOrder } = require('./layanan-stok');
@@ -45,6 +45,14 @@ async function simpanOrder(db, hasil, { oleh = '', namaFile = '', toko = null, c
     let baru = 0;
     let diperbarui = 0;
     const kini = sekarang();
+    // Semua order lama di berkas (termasuk calon nomor lama / booking) dikunci sekaligus sebelum loop, id menaik.
+    const calon = [];
+    for (const o of hasil.orders) {
+      calon.push(await cari.get(hasil.marketplace, o.no_pesanan));
+      if (o.ganti_dari && o.ganti_dari !== o.no_pesanan) calon.push(await cari.get(hasil.marketplace, o.ganti_dari));
+      if (!o.booking && o.resi) calon.push(await cariBookingResi.get(hasil.marketplace, o.resi, tokoId, tokoId));
+    }
+    await kunciBaris(db, 'orders', calon.filter(Boolean).map((x) => x.id));
     for (const o of hasil.orders) {
       const tanda = bacaStatusMp(o.status_mp, o.teks_retur, o.qty_retur);
       const total = o.items.reduce((s, it) => s + it.harga * it.jumlah, 0);
@@ -56,6 +64,20 @@ async function simpanOrder(db, hasil, { oleh = '', namaFile = '', toko = null, c
         if (dulu) { await gantiNomor.run(o.no_pesanan, o.booking ? 1 : 0, dulu.id); lama = dulu; }
       }
       let id;
+      if (!lama) {
+        // Order baru; bila pengunggah lain baru saja menyisipkan nomor yang sama (UNIQUE), pakai order itu.
+        const r = await titikSimpan(db, 'order_baru', async () => await tambah.run(hasil.marketplace, o.no_pesanan, o.resi, o.status_mp, o.alasan_batal, o.pembeli,
+          o.penerima, o.kurir, o.waktu_pesanan, total, b(tanda.batal), b(tanda.retur), b(tanda.kirim), b(tanda.belumBayar), kini, kini, tokoId))
+          .catch((e) => { if (e.code !== '23505') throw e; return null; });
+        if (r) {
+          id = Number(r.lastInsertRowid);
+          if (o.booking) await tandaiBooking.run(1, id);
+          baru++;
+        } else {
+          lama = await cari.get(hasil.marketplace, o.no_pesanan);
+          await kunciBaris(db, 'orders', lama.id);
+        }
+      }
       if (lama) {
         id = lama.id;
         if (o.booking !== undefined) await tandaiBooking.run(o.booking ? 1 : 0, id);
@@ -63,13 +85,8 @@ async function simpanOrder(db, hasil, { oleh = '', namaFile = '', toko = null, c
           o.waktu_pesanan, o.waktu_pesanan, total, b(tanda.batal), b(tanda.retur), b(tanda.kirim), b(tanda.belumBayar), tokoId, id);
         await hapusItem.run(id);
         diperbarui++;
-      } else {
-        const r = await tambah.run(hasil.marketplace, o.no_pesanan, o.resi, o.status_mp, o.alasan_batal, o.pembeli,
-          o.penerima, o.kurir, o.waktu_pesanan, total, b(tanda.batal), b(tanda.retur), b(tanda.kirim), b(tanda.belumBayar), kini, kini, tokoId);
-        id = Number(r.lastInsertRowid);
-        if (o.booking) await tandaiBooking.run(1, id);
-        baru++;
       }
+
       for (const it of o.items) await tambahItem.run(id, it.nama_produk, it.variasi, it.sku, it.jumlah, it.harga);
       await segarkanStatus(db, id);
     }

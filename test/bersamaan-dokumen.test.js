@@ -10,6 +10,7 @@ const kas = require('../src/layanan-kas');
 const pos = require('../src/layanan-pos');
 const transfer = require('../src/layanan-transfer');
 const perusahaan = require('../src/layanan-perusahaan');
+const order = require('../src/layanan-order');
 
 const T = { timeout: 20000 };
 
@@ -79,5 +80,22 @@ test('dua pembatalan transfer yang sudah dikirim', T, async () => {
   assert.strictEqual(b.reason.message, 'Transfer ini sudah dibatalkan.');
   assert.strictEqual((await db.prepare("SELECT COUNT(*) AS n FROM mutasi_stok WHERE barang_id = ? AND jenis = 'batal_transfer'").get(barang)).n, 1);
   assert.strictEqual((await stok.ambilBarang(db, barang)).stok, 5);
+  assert.ok(tertahan);
+});
+
+test('dua unggahan order baru yang sama', T, async () => {
+  const { db } = await dbUji();
+  const hasil = {
+    marketplace: 'shopee', baris: 1,
+    orders: [{ no_pesanan: 'N1', resi: 'R1', status_mp: 'Perlu dikirim', alasan_batal: '', pembeli: 'P', penerima: 'P', kurir: 'J&T', waktu_pesanan: '2026-12-07 10:00',
+      items: [{ nama_produk: 'Krim', variasi: '', sku: 'A', jumlah: 1, harga: 5000 }] }],
+  };
+  const unggah = async () => await order.simpanOrder(db, hasil, { oleh: 'uji', catatUnggahan: false });
+  const { hasil: [a, b], tertahan } = await bersamaan(db, unggah, unggah);
+  // Unggahan kedua menunggu sisipan pertama, lalu memperbarui order yang sama (bukan galat, bukan order ganda).
+  assert.deepStrictEqual([a.status, b.status], ['fulfilled', 'fulfilled']);
+  assert.deepStrictEqual([a.value.baru, b.value.baru, b.value.diperbarui], [1, 0, 1]);
+  assert.strictEqual((await db.prepare("SELECT COUNT(*) AS n FROM orders WHERE no_pesanan = 'N1'").get()).n, 1);
+  assert.strictEqual((await db.prepare('SELECT COUNT(*) AS n FROM order_items').get()).n, 1);
   assert.ok(tertahan);
 });

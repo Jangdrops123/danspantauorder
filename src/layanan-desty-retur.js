@@ -87,7 +87,9 @@ async function terapkan(db) {
   const ubah = db.prepare('UPDATE orders SET retur_desty = ?, retur_tanpa_barang = ?, retur_tb_pada = ? WHERE id = ?');
   let berubah = 0;
   const daftar = await db.prepare(`SELECT id, retur_desty, retur_tanpa_barang, retur_tb_pada FROM orders
-    WHERE retur_desty = 1 OR retur_tanpa_barang = 1 OR id IN (SELECT order_id FROM desty_retur WHERE order_id IS NOT NULL)`).all();
+    WHERE retur_desty = 1 OR retur_tanpa_barang = 1 OR id IN (SELECT order_id FROM desty_retur WHERE order_id IS NOT NULL)
+    ORDER BY id FOR UPDATE`).all(); // seluruh himpunan dikunci sekaligus (id menaik) sebelum loop; nilainya dibaca di bawah kunci
+
   for (const o of daftar) {
     const baris = await milik.all(o.id);
     const adaBarang = baris.some((b) => b.jenis !== 'uang');
