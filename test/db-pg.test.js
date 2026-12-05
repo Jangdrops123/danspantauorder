@@ -112,6 +112,26 @@ test('ROLLBACK gagal: galat asli dilempar dan client dibuang, bukan dikembalikan
   assert.strictEqual((await db.prepare('SELECT 1 AS x').get()).x, 1);
 });
 
+test('pendengar galat client dilepas lagi setelah transaksi (tidak menumpuk)', { skip: lewati }, async () => {
+  const awal = await db._pool.connect(); const dasar = awal.listenerCount('error'); awal.release();
+  for (let i = 0; i < 15; i++) await transaksi(db, async () => { await db.prepare('SELECT 1').get(); });
+  const c = await db._pool.connect(); const kini = c.listenerCount('error'); c.release();
+  assert.strictEqual(kini, dasar);
+});
+
+test('BEGIN gagal: client dibuang, galat BEGIN dilempar', { skip: lewati }, async () => {
+  const asli = db._pool.connect.bind(db._pool);
+  let dilepas;
+  db._pool.connect = async () => {
+    const c = await asli();
+    return { query: (s) => (s === 'BEGIN' ? Promise.reject(new Error('begin gagal')) : c.query(s)), release: (e) => { dilepas = e; c.release(e); }, on: (...a) => c.on(...a), off: (...a) => c.off(...a) };
+  };
+  await assert.rejects(transaksi(db, async () => {}), /begin gagal/); // tanpa-await: dibungkus assert.rejects
+  db._pool.connect = asli;
+  assert.ok(dilepas, 'client harus dilepas dengan galat (dibuang)');
+  assert.strictEqual((await db.prepare('SELECT 1 AS x').get()).x, 1);
+});
+
 test('kerja tertunda dari transaksi yang sudah selesai tidak memakai client-nya', { skip: lewati }, async () => {
   let tertunda;
   await transaksi(db, async () => {

@@ -103,10 +103,11 @@ async function transaksi(db, kerja) {
   if (dalam) return titikSimpan(db, `sp_${++dalam.n}`, kerja);
   const client = await db._pool.connect();
   const toko = { client, n: 0, selesai: false };
-  let rusak; // bila ROLLBACK gagal, client dibuang (release(galat)) supaya tidak kembali ke pool dalam keadaan tak menentu
-  client.on('error', () => {}); // putus saat dipegang: ditangani lewat galat query berikutnya
+  let rusak; // bila BEGIN atau ROLLBACK gagal, client dibuang (release(galat)) supaya tidak kembali ke pool dalam keadaan tak menentu
+  const abaikan = () => {}; // putus saat dipegang: ditangani lewat galat query berikutnya; dilepas lagi di finally
+  client.on('error', abaikan);
   try {
-    await client.query('BEGIN');
+    try { await client.query('BEGIN'); } catch (e) { rusak = e; throw e; }
     let hasil;
     try {
       hasil = await db._als.run(toko, kerja);
@@ -118,6 +119,7 @@ async function transaksi(db, kerja) {
     return hasil;
   } finally {
     toko.selesai = true;
+    client.off('error', abaikan);
     client.release(rusak);
   }
 }
