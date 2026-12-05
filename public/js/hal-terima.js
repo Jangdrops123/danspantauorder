@@ -96,7 +96,7 @@ HAL['barang-masuk'] = {
                 <button type="button" class="tombol kecil" id="isi-file">Isi dari file</button><input type="file" id="file-terima" accept=".xlsx,.xls,.csv" hidden></div></div>
             <p class="redup kecil-teks">Kode yang belum ada di daftar stok otomatis menjadi barang baru.${harga ? ' HPP barang dihitung ulang sebagai rata-rata stok lama dan barang yang baru datang; pesanan yang sudah dikirim tetap memakai HPP lama.' : ''}</p>
             <div class="kasir-cari" style="margin-bottom:10px"><input id="cari-terima" placeholder="Cari barang: SKU / Kode Item / barcode, lalu Enter" aria-label="Cari barang"></div>
-            <p class="redup kecil-teks" style="margin:-4px 0 8px">Enter untuk mencari, ↑/↓ lalu Enter untuk memilih. Tab ke Jumlah${harga ? ' dan Harga' : ''}, Enter kembali ke pencarian.</p>
+            <p class="redup kecil-teks" style="margin:-4px 0 8px">Enter cari / pilih · ↑/↓ pilih baris · ketik angka untuk mengubah jumlah · ${harga ? 'F4 ubah harga · ' : ''}Delete hapus baris · F2 pemasok · F8 simpan · Tab ke Jumlah${harga ? ' / Harga' : ''}, Enter kembali ke pencarian</p>
             <div class="bungkus-tabel"><table>
               <thead><tr><th>Kode barang</th><th>Jumlah (pcs)</th>${harga ? '<th>Harga beli / pcs (Rp)</th>' : ''}<th></th></tr></thead>
               <tbody id="baris-terima">${(dok ? dok.items : [{}, {}, {}]).map(barisHtml).join('')}</tbody>

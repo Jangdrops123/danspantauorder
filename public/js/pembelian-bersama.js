@@ -16,9 +16,10 @@ function pasangIsianBarang(wadah, { items = [], harga = false, catatan = false, 
     ${harga ? `<td style="width:170px"><input name="harga" type="number" min="0" value="${esc(it.harga ?? '')}" aria-label="${esc(labelHarga)}" ${it.rijek_id ? 'readonly' : ''}></td>` : ''}
     ${catatan ? `<td><input name="catatan_barang" maxlength="120" value="${esc(it.catatan || '')}" aria-label="Catatan"></td>` : ''}
     <td style="width:44px"><button type="button" class="tombol kecil" data-buang title="Hapus baris" aria-label="Hapus baris">×</button></td></tr>`;
+  const adaPemasok = !!(wadah.closest('form') && wadah.closest('form').querySelector('[name=pemasok_id], [name=pemasok]'));
   wadah.innerHTML = `
     <div class="kasir-cari" style="margin-bottom:10px"><input data-cari-barang placeholder="Cari barang: SKU / Kode Item / barcode, lalu Enter" aria-label="Cari barang"></div>
-    <p class="redup kecil-teks" style="margin:-4px 0 8px">Enter untuk mencari, ↑/↓ lalu Enter untuk memilih. Tab ke Jumlah${harga ? ' dan Harga' : ''}, Enter kembali ke pencarian.</p>
+    <p class="redup kecil-teks" style="margin:-4px 0 8px">Enter cari / pilih · ↑/↓ pilih baris · ketik angka untuk mengubah jumlah · ${harga ? 'F4 ubah harga · ' : ''}Delete hapus baris · ${adaPemasok ? 'F2 pemasok · ' : ''}F8 simpan · Tab ke Jumlah${harga ? ' / Harga' : ''}, Enter kembali ke pencarian</p>
     <div class="bungkus-tabel"><table>
       <thead><tr><th>Kode barang</th><th>Jumlah (pcs)</th>${harga ? `<th>${esc(labelHarga)}</th>` : ''}${catatan ? '<th>Catatan</th>' : ''}<th></th></tr></thead>
       <tbody></tbody>

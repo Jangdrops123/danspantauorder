@@ -57,3 +57,24 @@ Qty-nya" di atas.
 **Kasir** ikut berubah: pop-up hasil pencarian **5 baris terlihat** (sebelumnya ±10); lebih dari 5 → baris pertama
 langsung tersorot dan daftar **menggulir otomatis** mengikuti ↑/↓. Tab ke Qty / Harga dan Enter kembali ke pencarian
 tetap seperti sebelumnya.
+
+## Revisi pemilik (5 Desember 2026): tombol keyboard Kasir di semua halaman Pembelian
+Tabel isian barang di **Pengajuan, Purchase Order, Retur ke Pemasok, Barang Masuk** (juga Stok Masuk / Keluar dan
+Transfer, karena komponennya sama) memakai tombol Kasir. Baris petunjuk di bawah kotak cari:
+"Enter cari / pilih · ↑/↓ pilih baris · ketik angka untuk mengubah jumlah · F4 ubah harga · Delete hapus baris ·
+F2 pemasok · F8 simpan · Tab ke Jumlah / Harga, Enter kembali ke pencarian".
+
+| Tombol (kotak cari kosong) | Arti |
+|---|---|
+| ↑ / ↓ | pilih baris barang (tersorot, ikut digulir) |
+| angka / Backspace | jumlah baris terpilih (seperti Kasir: angka yang diketik menggantikan jumlah) |
+| Delete | hapus baris terpilih (memakai tombol × baris itu) |
+| Esc | lepas pilihan baris |
+| F4 | kursor ke Harga baris terpilih (atau baris terakhir); hanya bila ada kolom Harga |
+| F2 | kursor ke kolom Pemasok form itu; tidak ditampilkan bila form tidak punya kolom Pemasok (Pengajuan) |
+| F8 | tombol simpan utama form itu **setelah konfirmasi** ("Simpan & terbitkan PO?" — Enter = ya, Esc = batal) |
+
+Keputusan pemilik: F8 **memakai konfirmasi** karena simpan di Pembelian langsung berdampak (PO terbit, stok
+bertambah / berkurang), beda dengan F8 Kasir yang hanya membuka dialog bayar.
+Keputusan Claude: F2 / F8 dicari dari `<form>` tempat tabel barang berada (kolom `pemasok_id` / `pemasok`, tombol
+`.tombol.utama` yang berupa submit), jadi tidak ada perubahan per halaman. Tombol bantu seperti "Mulai scan" tidak ikut.

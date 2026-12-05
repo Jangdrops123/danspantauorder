@@ -9,6 +9,9 @@ CHANGELOG asli dipegang Muezzacorp; isinya digabung ke sini setelah diterima.
 - **Pencarian barang di PO** (juga Pengajuan, Retur ke Pemasok, Barang Masuk, Transfer, Rijek) mengikuti aturan **Kasir**:
   barang baru masuk Qty 1, dipilih / di-scan lagi Qty +1, Esc mengosongkan kotak cari, tidak ketemu berbunyi, nama
   barang tebal di daftar pilihan.
+- **Tombol keyboard Kasir di halaman Pembelian** (Pengajuan, PO, Retur ke Pemasok, Barang Masuk; juga Stok Masuk /
+  Keluar dan Transfer): ↑/↓ pilih baris, ketik angka ubah jumlah, F4 harga, Delete hapus baris, F2 pemasok, F8 simpan
+  (dengan konfirmasi dulu).
 - **Kasir**: daftar hasil pencarian 5 barang terlihat; lebih dari itu digulir otomatis mengikuti ↑/↓.
 
 ### Ditambah — 5 Des 2026

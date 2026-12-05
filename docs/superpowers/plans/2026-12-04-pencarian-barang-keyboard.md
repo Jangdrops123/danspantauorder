@@ -94,3 +94,13 @@
 - [x] CSS: `.kasir-saran` `max-height: 280px` (5 × 56 px) untuk Kasir dan semua form; aturan `.saran-barang` terpisah dihapus.
 - [x] Browser: PO — scan barcode 1×/2× + pilih dari daftar → Qty 1/2/3; Esc mengosongkan; "zzz" → pesan. Kasir — 8 hasil, 5 terlihat, ↓ 6× → baris ke-7 tetap terlihat.
 - [x] `npm test` PASS → commit → CHANGELOG.
+
+## Revisi 5 Desember 2026: tombol Kasir di halaman Pembelian (branch `revisi/cari-barang`)
+
+**Files:** `public/js/cari-barang.js` (`pasangCariKeTabel`), `public/js/pembelian-bersama.js`, `public/js/hal-terima.js` (petunjuk), `public/gaya.css` (`.isian-terpilih`)
+
+- [x] `pasangCariKeTabel`: keydown di kotak cari (pop-up tertutup, kotak kosong) → ↑/↓ pilih baris berisi kode, angka / Backspace ubah input angka pertama, Delete klik `[data-buang]` baris itu, Esc lepas pilihan. Pilihan dilepas saat barang dipilih atau kotak cari diketik.
+- [x] Listener `document` untuk F4 / F2 / F8; melepas diri sendiri bila kotak cari sudah tidak ada di halaman; diam bila ada dialog lain terbuka. F8 = `confirm("<teks tombol>?")` lalu klik tombol submit `.tombol.utama` di form.
+- [x] Petunjuk tombol di bawah kotak cari (F4 hanya bila ada Harga, F2 hanya bila ada Pemasok).
+- [x] Browser: PO — ↓↓, ketik 12 → Backspace → 5 = 15, Delete, F4 → Harga, F2 → Pemasok, F8 → "Simpan & terbitkan PO?". Barang Masuk — F8 "Simpan & posting (stok bertambah)?" (bukan "Mulai scan"), F2 → pemasok. Retur — F8 "Simpan & kirim ke pemasok…?". Pengajuan — F8 + ya → pengajuan tersimpan.
+- [x] `npm test` PASS → commit → CHANGELOG.

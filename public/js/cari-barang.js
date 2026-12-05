@@ -95,9 +95,22 @@ function pasangCariBarang(input, { barang, pilih, kosong = 'Barang tidak ditemuk
  * Qty-nya 1 (bila kosong), kursor kembali ke pencarian; barang yang sudah ada (menurut `kodeBaris(baris)`) tidak ditambah lagi, Qty-nya +1.
  * Tab dari pencarian -> Qty barang terakhir dipilih; Enter di isian tabel -> kembali ke pencarian.
  * Angka di isian tabel tidak berubah karena ↑/↓ atau roda mouse.
+ * Tombol seperti Kasir (kotak cari kosong): ↑/↓ pilih baris, ketik angka = jumlah baris itu, Delete hapus baris,
+ * F4 ke Harga, F2 ke kolom Pemasok form-nya, F8 = tombol utama form-nya setelah konfirmasi.
  */
 function pasangCariKeTabel(input, badan, { barang, tambahBaris, kodeBaris }) {
+  const form = input.closest('form');
+  const pemasok = () => form && form.querySelector('[name=pemasok_id], [name=pemasok]');
+  const simpan = () => form && form.querySelector('button.tombol.utama:not([type=button])'); // tombol simpan (submit), bukan tombol bantu seperti "Mulai scan"
   let terakhir = null;
+  let pilih = null; // baris terpilih dengan ↑/↓
+  let ketik = ''; // angka yang sedang diketik untuk baris terpilih
+  const barisIsi = () => [...badan.children].filter((b) => (b.querySelector('[name=kode]') || {}).value);
+  const tandai = (b) => {
+    for (const x of badan.querySelectorAll('.isian-terpilih')) x.classList.remove('isian-terpilih');
+    pilih = b; ketik = '';
+    if (b) { b.classList.add('isian-terpilih'); b.scrollIntoView({ block: 'nearest' }); }
+  };
   const angkaPertama = (baris) => baris.querySelector('input[type=number]:not([readonly])');
   const fokusAngka = (baris) => { const a = angkaPertama(baris); if (a) { a.focus(); a.select(); } };
   const cari = pasangCariBarang(input, {
@@ -108,9 +121,63 @@ function pasangCariKeTabel(input, badan, { barang, tambahBaris, kodeBaris }) {
       terakhir = ada || tambahBaris(b);
       const a = terakhir && angkaPertama(terakhir);
       if (a && (ada || !a.value)) tambahSatu(a); // seperti Kasir: baru = 1, dipilih / di-scan lagi = +1
+      tandai(null);
       input.focus();
     },
   });
+  input.addEventListener('input', () => tandai(null));
+  input.addEventListener('keydown', (e) => {
+    if (cari.terbuka() || input.value) return;
+    const daftar = barisIsi();
+    if (pilih && !badan.contains(pilih)) tandai(null);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (!daftar.length) return;
+      e.preventDefault();
+      const n = daftar.indexOf(pilih);
+      tandai(daftar[n < 0 ? (e.key === 'ArrowDown' ? 0 : daftar.length - 1) : (n + (e.key === 'ArrowDown' ? 1 : -1) + daftar.length) % daftar.length]);
+    } else if (e.key === 'Escape' && pilih) {
+      tandai(null);
+    } else if (pilih && /^[0-9]$/.test(e.key)) {
+      const a = angkaPertama(pilih);
+      if (!a) return;
+      e.preventDefault();
+      ketik = `${ketik}${e.key}`.replace(/^0+/, '').slice(0, 6);
+      a.value = ketik || '';
+      a.dispatchEvent(new Event('input', { bubbles: true }));
+    } else if (pilih && e.key === 'Backspace' && ketik) {
+      e.preventDefault();
+      ketik = ketik.slice(0, -1);
+      const a = angkaPertama(pilih);
+      a.value = ketik; a.dispatchEvent(new Event('input', { bubbles: true }));
+    } else if (pilih && e.key === 'Delete') {
+      e.preventDefault();
+      const n = daftar.indexOf(pilih);
+      const tombol = pilih.querySelector('[data-buang]');
+      if (tombol) tombol.click(); // hapus dengan cara form itu sendiri (ikut hitung ulang)
+      const sisa = barisIsi();
+      tandai(sisa.length ? sisa[Math.min(n, sisa.length - 1)] : null);
+    }
+  });
+  // F4 / F2 / F8 berlaku di seluruh halaman selama form ini tampil (bukan saat dialog lain terbuka).
+  const tombolFungsi = (e) => {
+    if (!document.body.contains(input)) { document.removeEventListener('keydown', tombolFungsi); return; }
+    const dialog = document.querySelector('dialog[open]');
+    if (dialog && !dialog.contains(input)) return;
+    if (e.key === 'F4') {
+      const b = pilih && badan.contains(pilih) ? pilih : barisIsi().pop();
+      const h = b && b.querySelector('[name=harga]:not([readonly])');
+      if (h) { e.preventDefault(); h.focus(); h.select(); }
+    } else if (e.key === 'F2') {
+      const el = pemasok();
+      if (el && !el.disabled) { e.preventDefault(); el.focus(); }
+    } else if (e.key === 'F8') {
+      const t = simpan();
+      if (!t || t.disabled) return;
+      e.preventDefault();
+      if (confirm(`${t.textContent.trim()}?`)) t.click();
+    }
+  };
+  document.addEventListener('keydown', tombolFungsi);
   input.addEventListener('keydown', (e) => {
     if (e.key !== 'Tab' || e.shiftKey || cari.terbuka() || !terakhir || !badan.contains(terakhir) || !angkaPertama(terakhir)) return;
     e.preventDefault();

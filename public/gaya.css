@@ -227,6 +227,7 @@ tr.bisa-klik:hover td { background: rgba(255, 255, 255, .04); }
 .baris-saran:last-child { border-bottom: 0; }
 .baris-saran.aktif, .baris-saran:hover { background: rgba(124, 92, 255, .22); }
 .kasir-keranjang { margin-top: 12px; }
+.isian-terpilih, .isian-terpilih td { background: rgba(124, 92, 255, .18); } /* baris dipilih dengan ↑/↓ di tabel isian barang */
 .kasir-keranjang tr.terpilih td { background: rgba(124, 92, 255, .18); }
 .kasir-keranjang td .tautan-foto { vertical-align: middle; margin-right: 10px; float: left; }
 .harga-kasir { width: 118px; text-align: right; padding: 6px 8px; }
