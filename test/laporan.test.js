@@ -125,3 +125,26 @@ test('excel tanpa hpp', () => {
   assert.ok(!/HPP|Laba/i.test(teks));
   assert.ok(!teks.includes('600'));
 });
+
+test('akses laporan mengikuti izin menu asal', () => {
+  const { pasangRuteLaporan } = require('../src/rute-laporan');
+  const { db } = dbUji();
+  const rute = {};
+  const r = { get: (alamat, ...h) => { rute[alamat] = h; } };
+  pasangRuteLaporan(r, db);
+  const panggil = (alamat, izin, params = {}, query = HARI) => {
+    const hasil = {};
+    const res = { status(k) { hasil.status = k; return this; }, json(d) { hasil.json = d; return this; }, setHeader() {}, send(d) { hasil.send = d; } };
+    const req = { izin, params, query, lingkup: 0 };
+    const [pertama, kedua] = rute[alamat];
+    if (kedua) pertama(req, res, () => kedua(req, res)); else pertama(req, res);
+    return hasil;
+  };
+  const karyawan = ['laporan', 'mutasi', 'pesanan'];
+  assert.deepStrictEqual(panggil('/laporan', karyawan).json.map((t) => t.kunci), ['stok', 'marketplace']);
+  assert.strictEqual(panggil('/laporan/:jenis', karyawan, { jenis: 'kasir' }).status, 403);
+  assert.strictEqual(panggil('/laporan/:jenis', ['kasir-laporan'], { jenis: 'kasir' }).status, 403); // tanpa izin menu Laporan
+  assert.ok(panggil('/laporan/:jenis', karyawan, { jenis: 'stok' }).json.ringkasan);
+  assert.ok(!JSON.stringify(panggil('/laporan/:jenis', ['laporan', 'kasir-laporan'], { jenis: 'kasir' }).json).includes('HPP'));
+  assert.ok(JSON.stringify(panggil('/laporan/:jenis', null, { jenis: 'kasir' }).json).includes('HPP')); // admin
+});

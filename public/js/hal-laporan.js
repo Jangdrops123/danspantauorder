@@ -1,0 +1,89 @@
+// Laporan: Pembelian PO, Penjualan Kasir, Stok Masuk & Keluar, Penjualan Marketplace dalam satu halaman,
+// dengan ekspor Excel (dari server), PDF (jendela cetak), dan gambar PNG. Tab mengikuti izin menu asal tiap laporan.
+
+/** Tanggal lokal "YYYY-MM-DD". */
+const tglLokal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+/** Periode cepat: hari ini, minggu ini (Senin–Minggu), bulan ini (tanggal 1 – hari ini). */
+function periodeCepat(jenis, kini = new Date()) {
+  const hari = tglLokal(kini);
+  if (jenis === 'minggu') {
+    const senin = new Date(kini); senin.setDate(kini.getDate() - ((kini.getDay() + 6) % 7));
+    const minggu = new Date(senin); minggu.setDate(senin.getDate() + 6);
+    return { dari: tglLokal(senin), sampai: tglLokal(minggu) };
+  }
+  if (jenis === 'bulan') return { dari: `${hari.slice(0, 8)}01`, sampai: hari };
+  return { dari: hari, sampai: hari };
+}
+
+/** Perusahaan yang sedang dibuka (kop cetak); kosong = semua perusahaan, kop memakai nama usaha. */
+const perusahaanCetak = () => (typeof PERUSAHAAN_AKTIF !== 'undefined' && PERUSAHAAN_AKTIF ? Number(PERUSAHAAN_AKTIF) : undefined);
+
+/** Nilai satu sel menurut formatnya. */
+const isiSel = (v, format) => (format === 'rupiah' ? rp(v) : format === 'angka' ? (Number(v) || 0).toLocaleString('id-ID') : esc(v ?? ''));
+
+/** HTML laporan (ringkasan + rekap + rincian) — dipakai layar, PDF, dan gambar. `cetak` = tanpa kelas layar. */
+function htmlLaporan(l, cetak = false) {
+  const tabel = (kolom, baris) => `<div class="bungkus-tabel"><table><tr>${kolom.map((x) => `<th class="${x.format === 'teks' ? '' : 'kanan'}">${esc(x.judul)}</th>`).join('')}</tr>
+    ${baris.map((b) => `<tr>${kolom.map((x, i) => `<td class="${x.format === 'teks' ? '' : 'kanan'}">${isiSel(Array.isArray(b) ? b[i] : b[x.kunci], x.format)}</td>`).join('')}</tr>`).join('')}</table></div>`;
+  const ringkas = cetak
+    ? `<table>${l.ringkasan.map((r) => `<tr><th>${esc(r.label)}</th><td class="kanan">${isiSel(r.nilai, r.format)}</td></tr>`).join('')}</table>`
+    : `<div class="kisi">${l.ringkasan.map((r) => `<div class="angka"><b>${isiSel(r.nilai, r.format)}</b><span>${esc(r.label)}</span></div>`).join('')}</div>`;
+  return `${cetak ? `<p>Periode <b>${esc(l.periode.dari)}</b> s/d <b>${esc(l.periode.sampai)}</b> · dibuat ${esc(l.dicetak)}</p>` : ''}
+    ${ringkas}
+    ${l.rekap && l.rekap.baris.length ? `<h3>${esc(l.rekap.judul)}</h3>${tabel(l.rekap.kolom, l.rekap.baris)}` : ''}
+    <h3>Rincian (${l.total_baris})</h3>
+    ${l.baris.length ? tabel(l.kolom, l.baris) : '<p class="redup">Tidak ada data di periode ini.</p>'}
+    ${l.terpotong ? `<p class="redup kecil-teks">Menampilkan ${l.baris.length} dari ${l.total_baris} baris. Excel memuat semua baris.</p>` : ''}`;
+}
+
+HAL.laporan = {
+  async muat(isi) {
+    const tab = await api('/laporan');
+    if (!tab.length) { isi.innerHTML = `${kepala('Laporan', '')}<p class="redup">Akun ini belum punya akses ke laporan mana pun.</p>`; return; }
+    const st = { jenis: tab[0].kunci, cepat: 'hari', ...periodeCepat('hari') };
+    let data = null;
+    isi.innerHTML = `
+      ${kepala('Laporan', 'Ringkasan untuk pemilik, rincian untuk admin. Ekspor ke Excel, atau simpan sebagai PDF / gambar.')}
+      <div class="saring" id="tab-laporan">${tab.map((t) => `<button type="button" data-jenis="${t.kunci}">${esc(t.judul)}</button>`).join('')}</div>
+      <div class="baris" style="margin:12px 0;align-items:flex-end">
+        <div class="saring" id="periode-laporan">${[['hari', 'Hari ini'], ['minggu', 'Minggu ini'], ['bulan', 'Bulan ini']].map(([k, n]) => `<button type="button" data-cepat="${k}">${n}</button>`).join('')}</div>
+        <label style="flex:0 0 160px">Dari<input type="date" id="dari-laporan"></label>
+        <label style="flex:0 0 160px">Sampai<input type="date" id="sampai-laporan"></label>
+        <a class="tombol" id="excel-laporan">Excel</a>
+        <button type="button" class="tombol" id="pdf-laporan">PDF</button>
+        <button type="button" class="tombol" id="gambar-laporan">Gambar</button>
+      </div>
+      <p class="galat" id="galat-laporan" hidden></p>
+      <div class="kartu" id="isi-laporan"><p class="redup">Memuat…</p></div>`;
+    const dari = document.getElementById('dari-laporan');
+    const sampai = document.getElementById('sampai-laporan');
+    const galat = document.getElementById('galat-laporan');
+    const kueri = () => new URLSearchParams({ dari: st.dari, sampai: st.sampai });
+    const judulCetak = () => `Laporan ${data.judul}`;
+    const namaBerkas = (ext) => `Laporan-${data.jenis}-${data.periode.dari}_${data.periode.sampai}.${ext}`;
+
+    const muat = async () => {
+      for (const b of document.querySelectorAll('#tab-laporan button')) b.classList.toggle('aktif', b.dataset.jenis === st.jenis);
+      for (const b of document.querySelectorAll('#periode-laporan button')) b.classList.toggle('aktif', b.dataset.cepat === st.cepat);
+      dari.value = st.dari; sampai.value = st.sampai;
+      document.getElementById('excel-laporan').href = `/api/laporan/${st.jenis}/excel?${kueri()}`;
+      galat.hidden = true;
+      try {
+        data = await api(`/laporan/${st.jenis}?${kueri()}`);
+        document.getElementById('isi-laporan').innerHTML = htmlLaporan(data);
+      } catch (e) { galat.textContent = e.message; galat.hidden = false; }
+    };
+    document.getElementById('tab-laporan').onclick = (e) => { const j = e.target.dataset.jenis; if (j) { st.jenis = j; muat(); } };
+    document.getElementById('periode-laporan').onclick = (e) => { const c = e.target.dataset.cepat; if (c) { Object.assign(st, { cepat: c }, periodeCepat(c)); muat(); } };
+    const ubahTanggal = () => { if (dari.value && sampai.value) { Object.assign(st, { cepat: '', dari: dari.value, sampai: sampai.value }); muat(); } };
+    dari.onchange = ubahTanggal; sampai.onchange = ubahTanggal;
+    document.getElementById('pdf-laporan').onclick = () => { if (data) cetakDokumen(judulCetak(), htmlLaporan(data, true), perusahaanCetak()); };
+    document.getElementById('gambar-laporan').onclick = async (e) => {
+      if (!data) return;
+      e.target.disabled = true;
+      try { await kirimGambarDokumen(judulCetak(), htmlLaporan(data, true), perusahaanCetak(), namaBerkas('png')); } catch (err) { galat.textContent = err.message; galat.hidden = false; }
+      e.target.disabled = false;
+    };
+    await muat();
+  },
+};

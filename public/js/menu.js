@@ -46,6 +46,8 @@ const MENU = [
     ['Hutang & Piutang', '#/hutang-piutang'], ['Hutang Antar Perusahaan', '#/antar-perusahaan'], ['Buku Besar', '#/buku-besar'],
     ['Laporan Keuangan', '#/laporan-keuangan'], ['Pajak', '#/pajak'],
   ] },
+  // Laporan gabungan (PO, kasir, stok, marketplace); tab mengikuti izin menu asal tiap laporan.
+  { judul: 'Laporan', ikon: 'keuangan', href: '#/laporan' },
   { judul: 'Kepegawaian', ikon: 'pegawai', anak: [
     ['Data Karyawan', '#/karyawan'], ['Absensi', '#/absensi'], ['Cuti & Izin', '#/cuti'],
     ['Lembur', '#/lembur'], ['Penggajian', '#/penggajian'], ['Kasbon', '#/kasbon'],

@@ -5,6 +5,12 @@ CHANGELOG asli dipegang Muezzacorp; isinya digabung ke sini setelah diterima.
 
 ## [3.2.0] — Belum dipasang di server
 
+### Ditambah — 5 Des 2026
+- **Halaman Laporan** (menu baru): Pembelian PO, Penjualan Kasir, Stok Masuk & Keluar, Penjualan Marketplace dalam satu
+  halaman; periode Hari ini / Minggu ini / Bulan ini / rentang; ringkasan + rincian; ekspor **Excel** (lembar Ringkasan
+  dan Rincian), **PDF**, dan **gambar**. Marketplace menurut tanggal pesanan; batal dan belum dibayar dipisah dari
+  nilai bersih. Tab mengikuti izin menu asal; HPP hanya untuk akun yang boleh melihatnya.
+
 ### Ditambah
 - Semua impor barang (Barang, Bundle, Lokasi rak, dan Upload Massal lain) lewat **pratinjau dulu**: tampil baris yang
   baru, yang berubah (lama → baru, termasuk stok), dan yang salah beserta alasannya. Saat disimpan, baris yang salah
