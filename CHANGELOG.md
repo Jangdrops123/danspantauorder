@@ -6,6 +6,13 @@ CHANGELOG asli dipegang Muezzacorp; isinya digabung ke sini setelah diterima.
 ## [3.2.0] — Belum dipasang di server
 
 ### Ditambah — 5 Des 2026
+- **Filter laporan**: Penjualan Marketplace per **toko**; Penjualan Offline per **toko** dan **pelanggan**; Pembelian per
+  **pemasok** (perusahaan tetap dari pilihan di atas layar). Berlaku untuk layar, Excel, PDF, dan gambar; filter yang
+  dipakai ditulis di laporan.
+- **Kasir › Pelanggan** (menu baru): daftar pelanggan dengan pencarian nama / HP, jumlah transaksi, total belanja, dan
+  terakhir belanja; tambah / ubah / nonaktifkan; HP tidak boleh kembar. Di layar kasir pelanggan **dicari lalu dipilih**
+  (Enter), atau ditambah lewat "+ Baru". Penjualan lama tetap; di Laporan per Pelanggan nama lama bertanda
+  "(belum terdaftar)". Peran yang sudah punya Kasir / Laporan Kasir otomatis mendapat menu Pelanggan.
 - **Modul Laporan** (menu Laporan dengan 4 sub-menu, 17 laporan): *Inventaris* — Posisi Stok, Stok Menipis, Kartu Stok
   & Mutasi, Riwayat & Selisih Opname; *Pembelian* — per Barang, per Pemasok, per Perusahaan, Status PO & Penerimaan;
   *Penjualan Marketplace* — per Barang, per Toko, per Perusahaan, Batal & Gagal Kirim, Retur; *Penjualan Offline* —

@@ -18,7 +18,7 @@ function saringBarang(daftar, teks) {
  * Pasang pop-up pencarian di satu input. `barang()` = daftar barang terbaru [{ kode, nama?, barcode?, stok? }],
  * `pilih(b)` dipanggil saat barang dipilih. Mengembalikan { tutup(), terbuka() }.
  */
-function pasangCariBarang(input, { barang, pilih }) {
+function pasangCariBarang(input, { barang, pilih, kosong = 'Barang tidak ditemukan.' }) {
   if (getComputedStyle(input.parentElement).position === 'static') input.parentElement.style.position = 'relative';
   input.setAttribute('autocomplete', 'off');
   const kotak = document.createElement('div');
@@ -46,7 +46,7 @@ function pasangCariBarang(input, { barang, pilih }) {
     const h = saringBarang(barang() || [], input.value);
     if (h.persis) { ambil(h.persis); return; }
     saran = h.saran; ke = 0;
-    pesan.textContent = 'Barang tidak ditemukan.';
+    pesan.textContent = kosong;
     pesan.hidden = saran.length > 0;
     gambar();
   };

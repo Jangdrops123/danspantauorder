@@ -78,7 +78,9 @@ HAL.kasir = {
             <div class="kartu">
               <div class="kasir-total"><span>Total</span><b id="total-kasir">Rp0</b></div>
               <div class="kasir-qty"><span>Jumlah barang</span><b id="qty-kasir">0</b></div>
-              <label>Pelanggan <span class="redup kecil-teks">(tidak wajib)</span><input id="pelanggan-kasir" maxlength="80" placeholder="nama pembeli" autocomplete="off"></label>
+              <label>Pelanggan <span class="redup kecil-teks">(tidak wajib)</span>
+                <span class="baris" style="flex-wrap:nowrap;gap:6px"><span style="flex:1;position:relative"><input id="pelanggan-kasir" maxlength="80" placeholder="cari nama / HP, Enter" autocomplete="off"></span>
+                <button type="button" class="tombol kecil" id="pelanggan-baru-kasir" title="Tambah pelanggan baru">+ Baru</button></span></label>
               <label>Catatan <span class="redup kecil-teks">(tidak wajib)</span><input id="catatan-kasir" maxlength="200" autocomplete="off"></label>
               <button class="tombol utama kasir-bayar" id="bayar-kasir">BAYAR (F8)</button>
               <button class="tombol" id="kosongkan-kasir" style="width:100%;margin-top:8px">Kosongkan daftar</button>
@@ -86,6 +88,16 @@ HAL.kasir = {
             <div class="kartu" id="jaga-kasir"></div>
           </div>
         </div>`;
+      // Pelanggan dipilih dari daftar (bukan diketik bebas); kosong = penjualan umum.
+      let daftarPelanggan = [];
+      let pelangganId = 0;
+      const isiPelanggan = document.getElementById('pelanggan-kasir');
+      const muatPelanggan = async () => { daftarPelanggan = pelangganUntukCari((await api('/pelanggan')).filter((p) => p.aktif)); };
+      const pilihPelanggan = (p) => { pelangganId = p ? p.id : 0; isiPelanggan.value = p ? p.kode : ''; };
+      pasangCariBarang(isiPelanggan, { kosong: 'Pelanggan tidak ditemukan. Tambah lewat "+ Baru".', barang: () => daftarPelanggan, pilih: (p) => { pilihPelanggan(p); document.getElementById('cari-kasir').focus(); } });
+      isiPelanggan.addEventListener('input', () => { pelangganId = 0; });
+      document.getElementById('pelanggan-baru-kasir').onclick = () => formPelanggan(null, async (id) => { await muatPelanggan(); pilihPelanggan(daftarPelanggan.find((p) => p.id === id)); });
+      muatPelanggan().catch(() => {});
       const cari = document.getElementById('cari-kasir');
       const kotakSaran = document.getElementById('saran-kasir');
       const badan = document.getElementById('badan-kasir');
@@ -271,6 +283,7 @@ HAL.kasir = {
       function tampilBayar() {
         gambar(); // kotak harga yang dikosongkan dikembalikan ke harga terakhir yang sah sebelum dibayar
         if (!keranjang.length) { bunyi('tolak'); pesan('merah', 'Daftar belanja masih kosong.'); cari.focus(); return; }
+        if (isiPelanggan.value.trim() && !pelangganId) { bunyi('tolak'); pesan('merah', 'Pilih pelanggan dari daftar (ketik lalu Enter), tambah lewat "+ Baru", atau kosongkan.'); isiPelanggan.focus(); return; }
         const t = total();
         const pecahan = [...new Set([t, ...[10000, 20000, 50000, 100000].map((p) => Math.ceil(t / p) * p)])].filter((x) => x >= t).slice(0, 5);
         bukaDialog(`<form id="form-bayar">
@@ -314,11 +327,11 @@ HAL.kasir = {
             const h = await api('/pos/jual', { data: {
               items: keranjang.map((b) => ({ barang_id: b.id, jumlah: b.jumlah, harga: b.harga })), cara_bayar: cara,
               dibayar: cara === 'tunai' ? f.dibayar.value : undefined, akun_id: cara === 'transfer' ? f.akun_id.value : undefined,
-              pelanggan: document.getElementById('pelanggan-kasir').value, catatan: document.getElementById('catatan-kasir').value,
+              pelanggan_id: pelangganId || undefined, catatan: document.getElementById('catatan-kasir').value,
             } });
             keadaan.jaga = h.jaga;
             keranjang = []; pilih = -1;
-            document.getElementById('pelanggan-kasir').value = ''; document.getElementById('catatan-kasir').value = '';
+            pilihPelanggan(null); document.getElementById('catatan-kasir').value = '';
             gambar(); gambarJaga();
             produk = await api('/pos/produk');
             if (mode === 'foto') gambarKisi();

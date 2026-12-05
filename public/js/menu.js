@@ -28,7 +28,7 @@ const MENU = [
   ] },
   // POS toko offline: kasir berjualan langsung ke pembeli.
   { judul: 'Kasir', ikon: 'kasir', anak: [
-    ['Kasir', '#/kasir'], ['Laporan Kasir', '#/kasir-laporan'],
+    ['Kasir', '#/kasir'], ['Pelanggan', '#/pelanggan'], ['Laporan Kasir', '#/kasir-laporan'],
   ] },
   { judul: 'Gudang', ikon: 'gudang', anak: [
     ['Stok Barang', '#/stok'], ['Stok Masuk', '#/stok-masuk'], ['Stok Keluar', '#/stok-keluar'], ['Riwayat Keluar-Masuk', '#/mutasi'],

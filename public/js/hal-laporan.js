@@ -28,7 +28,7 @@ function htmlLaporan(l, cetak = false) {
   const ringkas = cetak
     ? `<table>${l.ringkasan.map((r) => `<tr><th>${esc(r.label)}</th><td class="kanan">${isiSel(r.nilai, r.format)}</td></tr>`).join('')}</table>`
     : `<div class="kisi">${l.ringkasan.map((r) => `<div class="angka"><b>${isiSel(r.nilai, r.format)}</b><span>${esc(r.label)}</span></div>`).join('')}</div>`;
-  return `${cetak ? `<p>${l.snapshot ? `Keadaan per <b>${esc(l.periode.dari)}</b>` : `Periode <b>${esc(l.periode.dari)}</b> s/d <b>${esc(l.periode.sampai)}</b>`} · dibuat ${esc(l.dicetak)}</p>` : ''}
+  return `${cetak ? `<p>${l.snapshot ? `Keadaan per <b>${esc(l.periode.dari)}</b>` : `Periode <b>${esc(l.periode.dari)}</b> s/d <b>${esc(l.periode.sampai)}</b>`}${l.saring ? ` · ${esc(l.saring)}` : ''} · dibuat ${esc(l.dicetak)}</p>` : ''}
     ${ringkas}
     ${l.catatan ? `<p class="redup kecil-teks">${esc(l.catatan)}</p>` : ''}
     ${l.rekap && l.rekap.baris.length ? `<h3>${esc(l.rekap.judul)}</h3>${tabel(l.rekap.kolom, l.rekap.baris)}` : ''}
@@ -46,7 +46,11 @@ HAL.laporan = {
     const judulHalaman = `Laporan ${NAMA_KELOMPOK_LAPORAN[kelompok]}`;
     const tab = await api(`/laporan?kelompok=${kelompok}`);
     if (!tab.length) { isi.innerHTML = `${kepala(judulHalaman, '')}<p class="redup">Akun ini belum punya akses ke laporan di kelompok ini.</p>`; return; }
-    const st = { jenis: tab[0].kunci, cepat: 'hari', ...periodeCepat('hari') };
+    // Filter kelompok ini: toko (marketplace / offline), pelanggan (offline), pemasok (pembelian). Kosong = semua.
+    const pilihan = kelompok === 'inventaris' ? {} : await api(`/laporan/pilihan?kelompok=${kelompok}`);
+    const st = { jenis: tab[0].kunci, cepat: 'hari', ...periodeCepat('hari'), toko: '', pemasok: '', pelanggan: '' };
+    const pilihSelect = (kunci, label, daftar, nama) => (daftar ? `<label style="flex:0 1 200px">${label}<select data-filter="${kunci}"><option value="">Semua ${label.toLowerCase()}</option>
+      ${daftar.map((x) => `<option value="${x.id}">${esc(nama(x))}</option>`).join('')}</select></label>` : '');
     let data = null;
     isi.innerHTML = `
       ${kepala(judulHalaman, 'Ringkasan untuk pemilik, rincian untuk admin. Ekspor ke Excel, atau simpan sebagai PDF / gambar.')}
@@ -60,12 +64,18 @@ HAL.laporan = {
         <button type="button" class="tombol" id="pdf-laporan">PDF</button>
         <button type="button" class="tombol" id="gambar-laporan">Gambar</button>
       </div>
+      ${pilihan.toko || pilihan.pemasok || pilihan.pelanggan ? `<div class="baris" style="margin:0 0 12px;align-items:flex-end">
+        ${pilihSelect('toko', 'Toko', pilihan.toko, (t) => (kelompok === 'marketplace' ? `${t.nama} (${t.marketplace})` : t.nama))}
+        ${pilihSelect('pemasok', 'Pemasok', pilihan.pemasok, (p) => p.nama)}
+        ${pilihan.pelanggan ? '<label style="flex:0 1 240px">Pelanggan<span style="position:relative;display:block"><input id="pelanggan-laporan" placeholder="Semua pelanggan · cari nama / HP, Enter"></span></label>' : ''}
+      </div>` : ''}
       <p class="galat" id="galat-laporan" hidden></p>
       <div class="kartu" id="isi-laporan"><p class="redup">Memuat…</p></div>`;
     const dari = document.getElementById('dari-laporan');
     const sampai = document.getElementById('sampai-laporan');
     const galat = document.getElementById('galat-laporan');
-    const kueri = () => new URLSearchParams({ dari: st.dari, sampai: st.sampai, ...(perusahaanCetak() ? { perusahaan: perusahaanCetak() } : {}) });
+    const kueri = () => new URLSearchParams({ dari: st.dari, sampai: st.sampai, ...(perusahaanCetak() ? { perusahaan: perusahaanCetak() } : {}),
+      ...Object.fromEntries(['toko', 'pemasok', 'pelanggan'].filter((k) => st[k]).map((k) => [k, st[k]])) });
     const judulCetak = () => `Laporan ${data.judul}`;
     const namaBerkas = (ext) => `Laporan-${data.jenis}-${data.periode.dari}_${data.periode.sampai}.${ext}`;
 
@@ -95,6 +105,13 @@ HAL.laporan = {
     document.getElementById('periode-laporan').onclick = (e) => { const c = e.target.dataset.cepat; if (c) { Object.assign(st, { cepat: c }, periodeCepat(c)); muat(); } };
     const ubahTanggal = () => { if (dari.value && sampai.value) { Object.assign(st, { cepat: '', dari: dari.value, sampai: sampai.value }); muat(); } };
     dari.onchange = ubahTanggal; sampai.onchange = ubahTanggal;
+    for (const el of document.querySelectorAll('[data-filter]')) el.onchange = () => { st[el.dataset.filter] = el.value; muat(); };
+    const isiPelanggan = document.getElementById('pelanggan-laporan');
+    if (isiPelanggan) {
+      const daftar = pelangganUntukCari(pilihan.pelanggan);
+      pasangCariBarang(isiPelanggan, { kosong: 'Pelanggan tidak ditemukan.', barang: () => daftar, pilih: (p) => { isiPelanggan.value = p.kode; st.pelanggan = p.id; muat(); } });
+      isiPelanggan.addEventListener('input', () => { if (st.pelanggan) { st.pelanggan = ''; muat(); } }); // diubah / dikosongkan = kembali ke semua pelanggan
+    }
     document.getElementById('pdf-laporan').onclick = () => { if (data) cetakDokumen(judulCetak(), htmlLaporan(data, true), perusahaanCetak()); };
     document.getElementById('gambar-laporan').onclick = async (e) => {
       if (!data) return;
