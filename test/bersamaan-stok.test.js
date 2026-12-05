@@ -2,36 +2,12 @@
 // Tiap transaksi() tingkat atas memakai koneksinya sendiri, jadi A dan B berjalan di dua koneksi.
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { dbUji, gerbang, tungguTertahan } = require('./bantu');
-const { transaksi } = require('../src/db');
+const { dbUji, bersamaan } = require('./bantu');
 const stok = require('../src/layanan-stok');
 const kas = require('../src/layanan-kas');
 const pos = require('../src/layanan-pos');
 
 const T = { timeout: 20000 };
-
-/**
- * A berjalan lebih dulu lalu menahan transaksinya; B dimulai sesudahnya di koneksi lain.
- * A dilepas begitu B tertahan kunci, atau begitu B selesai (tanpa kunci, B tidak menunggu).
- * Hasil: allSettled [A, B] dan apakah B sempat tertahan.
- */
-async function bersamaan(db, kerjaA, kerjaB) {
-  const aSiap = gerbang(), lepasA = gerbang();
-  const a = transaksi(db, async () => { // tanpa-await: ditunggu belakangan
-    try { return await kerjaA(); } finally { aSiap.buka(); await lepasA.p; }
-  });
-  await aSiap.p;
-  let pidB; let bSelesai = false;
-  const b = transaksi(db, async () => { // tanpa-await: ditunggu belakangan
-    pidB = (await db.prepare('SELECT pg_backend_pid() AS pid').get()).pid;
-    return kerjaB();
-  });
-  b.then(() => {}, () => {}).finally(() => { bSelesai = true; }); // tanpa-await: hanya menandai B selesai
-  while (!pidB && !bSelesai) await new Promise((ok) => setImmediate(ok));
-  const tertahan = pidB ? await tungguTertahan(db, pidB, () => bSelesai) : false;
-  lepasA.buka();
-  return { hasil: await Promise.allSettled([a, b]), tertahan };
-}
 
 async function barangBaru(db, idP, kode, stokAwal, modal = 0) {
   const id = Number((await db.prepare("INSERT INTO barang (kode, nama, dibuat, perusahaan_id, harga_jual, modal) VALUES (?, ?, '2026-12-07', ?, 5000, ?)").run(kode, kode, idP, modal)).lastInsertRowid);

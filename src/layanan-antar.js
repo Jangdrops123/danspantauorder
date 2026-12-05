@@ -6,7 +6,7 @@
 //   titipan   -> uang milik perusahaan B masuk ke rekening milik perusahaan A: A berhutang ke B
 //   bayar     -> transfer antar akun dari perusahaan A ke perusahaan B: pembayaran, mengurangi hutang A ke B
 //   bersama   -> bagian satu perusahaan di rekening bersama minus: ia memakai uang perusahaan lain di rekening itu
-const { transaksi } = require('./db');
+const { transaksi, kunciBaris } = require('./db');
 const { hariIni } = require('./waktu');
 const kas = require('./layanan-kas');
 const perusahaan = require('./layanan-perusahaan');
@@ -91,16 +91,22 @@ async function hutangBersih(db, debitur, kreditur) {
 async function bayar(db, { dari_perusahaan: dariP, ke_perusahaan: keP, akun_dari: akunDari, akun_ke: akunKe, jumlah, tanggal, catatan = '' }, oleh = '') {
   const d = await perusahaan.ambil(db, dariP); const k = await perusahaan.ambil(db, keP);
   if (d.id === k.id) throw new Error('Perusahaan yang membayar dan yang menerima tidak boleh sama.');
-  const a = await kas.ambilAkun(db, akunDari); const b = await kas.ambilAkun(db, akunKe);
-  if (!a.bersama && await kas.pemilik(db, a) !== d.id) throw new Error(`Akun "${a.nama}" bukan milik ${d.nama}. Pilih rekening ${d.nama} atau rekening bersama.`);
-  if (!b.bersama && await kas.pemilik(db, b) !== k.id) throw new Error(`Akun "${b.nama}" bukan milik ${k.nama}. Pilih rekening ${k.nama} atau rekening bersama.`);
-  const n = Math.round(Number(jumlah));
-  if (!(n > 0)) throw new Error('Jumlah pembayaran harus lebih dari 0.');
-  const hutang = await hutangBersih(db, d.id, k.id);
-  if (!(hutang > 0)) throw new Error(`${d.nama} tidak sedang berhutang ke ${k.nama}.`);
-  if (n > hutang) throw new Error(`Pembayaran melebihi hutangnya (hutang ${d.nama} ke ${k.nama} Rp${hutang.toLocaleString('id-ID')}).`);
-  const ket = `Bayar hutang antar perusahaan: ${d.nama} ke ${k.nama}${String(catatan || '').trim() ? ` · ${String(catatan).replace(/\s+/g, ' ').trim().slice(0, 100)}` : ''}`;
-  return transaksi(db, async () => await kas.transfer(db, { tanggal, dari: a.id, ke: b.id, jumlah: n, keterangan: ket, untuk_dari: d.id, untuk_ke: k.id }, oleh, { pindahBagian: true }));
+  const a0 = await kas.ambilAkun(db, akunDari); const b0 = await kas.ambilAkun(db, akunKe);
+  return transaksi(db, async () => {
+    // Hutang bersih dihitung dari banyak tabel: dua perusahaan dikunci dulu (tingkat dokumen), lalu dua akun kas.
+    await kunciBaris(db, 'perusahaan', [d.id, k.id]);
+    await kunciBaris(db, 'kas_akun', [a0.id, b0.id]);
+    const a = await kas.ambilAkun(db, a0.id); const b = await kas.ambilAkun(db, b0.id);
+    if (!a.bersama && await kas.pemilik(db, a) !== d.id) throw new Error(`Akun "${a.nama}" bukan milik ${d.nama}. Pilih rekening ${d.nama} atau rekening bersama.`);
+    if (!b.bersama && await kas.pemilik(db, b) !== k.id) throw new Error(`Akun "${b.nama}" bukan milik ${k.nama}. Pilih rekening ${k.nama} atau rekening bersama.`);
+    const n = Math.round(Number(jumlah));
+    if (!(n > 0)) throw new Error('Jumlah pembayaran harus lebih dari 0.');
+    const hutang = await hutangBersih(db, d.id, k.id);
+    if (!(hutang > 0)) throw new Error(`${d.nama} tidak sedang berhutang ke ${k.nama}.`);
+    if (n > hutang) throw new Error(`Pembayaran melebihi hutangnya (hutang ${d.nama} ke ${k.nama} Rp${hutang.toLocaleString('id-ID')}).`);
+    const ket = `Bayar hutang antar perusahaan: ${d.nama} ke ${k.nama}${String(catatan || '').trim() ? ` · ${String(catatan).replace(/\s+/g, ' ').trim().slice(0, 100)}` : ''}`;
+    return await kas.transfer(db, { tanggal, dari: a.id, ke: b.id, jumlah: n, keterangan: ket, untuk_dari: d.id, untuk_ke: k.id }, oleh, { pindahBagian: true });
+  });
 }
 
 module.exports = { JENIS, kejadian, ikhtisar, hutangBersih, bayar };

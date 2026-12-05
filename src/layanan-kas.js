@@ -34,6 +34,17 @@ const SUMBER_OTOMATIS = {
 };
 const NAMA_KATEGORI = { ...KATEGORI.masuk, ...KATEGORI.keluar, transfer: 'Transfer antar akun' };
 const teks = require('./teks');
+const { transaksi, kunciBaris } = require('./db');
+
+/**
+ * Kunci akun `ids` (saldo / ada-tidaknya mutasinya akan dibaca lalu dipakai), lalu jalankan `kerja`.
+ * Di luar transaksi: `kerja` dibungkus transaksi baru (sama seperti stok.denganKunciBarang).
+ */
+async function denganKunciAkun(db, ids, kerja) {
+  if (!db._als.getStore()) return transaksi(db, async () => await denganKunciAkun(db, ids, kerja));
+  await kunciBaris(db, 'kas_akun', ids);
+  return kerja();
+}
 
 function uang(v, nama) {
   const n = Math.round(Number(v));
@@ -115,7 +126,12 @@ async function simpanAwal(db, akunId, saldoAwal, awal) {
 }
 
 /** Tambah akun (id kosong) atau ubah. Saldo awal hanya bisa diubah selama akun belum punya mutasi. */
-async function simpanAkun(db, id, isian, { lingkup = 0 } = {}) {
+async function simpanAkun(db, id, isian, opsi = {}) {
+  const idA = parseInt(id, 10) || 0;
+  if (!idA) return simpanAkunTerkunci(db, id, isian, opsi);
+  return denganKunciAkun(db, idA, async () => await simpanAkunTerkunci(db, id, isian, opsi));
+}
+async function simpanAkunTerkunci(db, id, isian, { lingkup = 0 } = {}) {
   const nama = teks(isian.nama, 60);
   if (nama.length < 2) throw new Error('Nama akun minimal 2 karakter.');
   if (!JENIS[isian.jenis]) throw new Error('Pilih jenis akun.');
@@ -311,4 +327,4 @@ async function saldoPerusahaan(db, idPerusahaan) {
   return Math.round(total);
 }
 
-module.exports = { minusBersama, saldoPerusahaan, pemilik, akunTerlihat, sqlAkunTerlihat, untukMutasi, bagianBersama, KATEGORI_MANUAL, kategoriManual, JENIS, KATEGORI, NAMA_KATEGORI, daftarAkun, ambilAkun, simpanAkun, catat, transfer, hapus, hapusDariSumber, daftarMutasi };
+module.exports = { denganKunciAkun, minusBersama, saldoPerusahaan, pemilik, akunTerlihat, sqlAkunTerlihat, untukMutasi, bagianBersama, KATEGORI_MANUAL, kategoriManual, JENIS, KATEGORI, NAMA_KATEGORI, daftarAkun, ambilAkun, simpanAkun, catat, transfer, hapus, hapusDariSumber, daftarMutasi };

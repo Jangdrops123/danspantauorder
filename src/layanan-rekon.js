@@ -62,6 +62,9 @@ function selisihHari(a, b) { return Math.abs(Math.round((Date.parse(a) - Date.pa
 
 /** Cocokkan baris bank yang belum punya pasangan dengan mutasi Kas & Bank akun itu. Mengembalikan jumlah yang cocok. */
 async function cocokkanOtomatis(db, akunId) {
+  return kas.denganKunciAkun(db, akunId, async () => await cocokkanOtomatisTerkunci(db, akunId));
+}
+async function cocokkanOtomatisTerkunci(db, akunId) {
   const bebas = await db.prepare(`SELECT m.id, m.tanggal, m.jumlah FROM kas_mutasi m WHERE m.akun_id = ?
     AND NOT EXISTS (SELECT 1 FROM bank_baris b WHERE b.kas_mutasi_id = m.id) ORDER BY m.id`).all(akunId);
   const pasang = db.prepare('UPDATE bank_baris SET kas_mutasi_id = ? WHERE id = ?');
@@ -103,9 +106,17 @@ async function ambilBaris(db, id) {
   return b;
 }
 
+/** Kunci akun milik baris bank itu, lalu baca ulang barisnya (keadaannya bisa berubah selagi menunggu kunci) dan jalankan `kerja`. */
+async function denganBarisTerkunci(db, barisId, kerja) {
+  const { akun_id: akunId } = await ambilBaris(db, barisId);
+  return kas.denganKunciAkun(db, akunId, async () => await kerja(await ambilBaris(db, barisId)));
+}
+
 /** Cocokkan manual satu baris bank dengan satu mutasi Kas & Bank (harus akun dan jumlah yang sama). */
 async function cocokkan(db, barisId, mutasiId) {
-  const b = await ambilBaris(db, barisId);
+  return denganBarisTerkunci(db, barisId, async (b) => await cocokkanTerkunci(db, b, mutasiId));
+}
+async function cocokkanTerkunci(db, b, mutasiId) {
   const m = await db.prepare('SELECT * FROM kas_mutasi WHERE id = ?').get(parseInt(mutasiId, 10) || 0);
   if (!m || m.akun_id !== b.akun_id) throw new Error('Mutasi Kas & Bank itu bukan dari akun yang sama.');
   if (bulat(m.jumlah) !== b.jumlah) throw new Error('Jumlahnya berbeda, jadi tidak bisa dicocokkan.');
@@ -121,15 +132,19 @@ async function lepas(db, barisId) {
 
 /** Tandai baris bank tidak perlu dicatat (misalnya sudah termasuk saldo awal akun). */
 async function abaikan(db, barisId, ya) {
-  const b = await ambilBaris(db, barisId);
+  return denganBarisTerkunci(db, barisId, async (b) => await abaikanTerkunci(db, b, ya));
+}
+async function abaikanTerkunci(db, b, ya) {
   if (b.kas_mutasi_id) throw new Error('Baris ini sudah punya pasangan. Lepas dulu pasangannya.');
   await db.prepare('UPDATE bank_baris SET abaikan = ? WHERE id = ?').run(ya ? 1 : 0, b.id);
   return true;
 }
 
 /** Catat baris bank yang belum ada di buku sebagai mutasi manual Kas & Bank, lalu langsung dipasangkan. */
-async function catatDariBank(db, barisId, { kategori, keterangan, untuk }, oleh = '', { lingkup = 0 } = {}) {
-  const b = await ambilBaris(db, barisId);
+async function catatDariBank(db, barisId, isian, oleh = '', opsi = {}) {
+  return denganBarisTerkunci(db, barisId, async (b) => await catatDariBankTerkunci(db, b, isian, oleh, opsi));
+}
+async function catatDariBankTerkunci(db, b, { kategori, keterangan, untuk }, oleh = '', { lingkup = 0 } = {}) {
   if (b.kas_mutasi_id) throw new Error('Baris ini sudah punya pasangan.');
   const arah = b.jumlah > 0 ? 'masuk' : 'keluar';
   if (!kas.KATEGORI_MANUAL[arah].includes(kategori)) throw new Error('Kategori itu dicatat dari menunya sendiri (Pengeluaran, Hutang & Piutang, atau Tagihan Pemasok). Catat di sana dengan tanggal yang sama, lalu tekan "Cocokkan otomatis".');

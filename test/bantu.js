@@ -4,7 +4,7 @@ const { after } = require('node:test');
 const XLSX = require('xlsx');
 process.env.DETEKTOR_AWAIT = '1'; // harus sebelum pool dibuka
 const { bukaDb } = require('../src/db');
-const { bukaPool } = require('../src/db-pg');
+const { bukaPool, transaksi } = require('../src/db-pg');
 
 const DB_UJI = process.env.PGDATABASE_UJI || 'pantau_uji';
 
@@ -64,4 +64,27 @@ async function tungguTertahan(db, pid, berhenti = () => false) {
   return false;
 }
 
-module.exports = { dbUji, fileExcel, gerbang, tungguTertahan };
+/**
+ * A berjalan lebih dulu lalu menahan transaksinya; B dimulai sesudahnya di koneksi lain.
+ * A dilepas begitu B tertahan kunci, atau begitu B selesai (tanpa kunci, B tidak menunggu).
+ * Hasil: allSettled [A, B] dan apakah B sempat tertahan.
+ */
+async function bersamaan(db, kerjaA, kerjaB) {
+  const aSiap = gerbang(), lepasA = gerbang();
+  const a = transaksi(db, async () => { // tanpa-await: ditunggu belakangan
+    try { return await kerjaA(); } finally { aSiap.buka(); await lepasA.p; }
+  });
+  await aSiap.p;
+  let pidB; let bSelesai = false;
+  const b = transaksi(db, async () => { // tanpa-await: ditunggu belakangan
+    pidB = (await db.prepare('SELECT pg_backend_pid() AS pid').get()).pid;
+    return kerjaB();
+  });
+  b.then(() => {}, () => {}).finally(() => { bSelesai = true; }); // tanpa-await: hanya menandai B selesai
+  while (!pidB && !bSelesai) await new Promise((ok) => setImmediate(ok));
+  const tertahan = pidB ? await tungguTertahan(db, pidB, () => bSelesai) : false;
+  lepasA.buka();
+  return { hasil: await Promise.allSettled([a, b]), tertahan };
+}
+
+module.exports = { dbUji, fileExcel, gerbang, tungguTertahan, bersamaan };
