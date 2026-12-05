@@ -22,7 +22,10 @@ const JENIS = {
   'mp-perusahaan': { judul: 'Penjualan per Perusahaan', izin: 'pesanan', kelompok: 'marketplace' },
   'mp-batal': { judul: 'Pesanan Batal & Gagal Kirim', izin: 'pesanan', kelompok: 'marketplace' },
   'mp-retur': { judul: 'Retur Marketplace', izin: 'retur', kelompok: 'marketplace' },
+  'pos-barang': { judul: 'Penjualan per Barang', izin: 'kasir-laporan', kelompok: 'offline' },
+  'pos-pelanggan': { judul: 'Penjualan per Pelanggan', izin: 'kasir-laporan', kelompok: 'offline' },
   kasir: { judul: 'Penjualan per Kasir & Shift', izin: 'kasir-laporan', kelompok: 'offline' },
+  'pos-kategori': { judul: 'Penjualan per Kategori', izin: 'kasir-laporan', kelompok: 'offline' },
 };
 const ALIAS = { stok: 'mutasi' }; // kunci lama halaman Laporan pertama
 
@@ -145,6 +148,48 @@ function laporanOpname(db, { dari, sampai, perusahaan, batas }) {
   };
 }
 
+/** FROM item penjualan kasir yang sah (tidak batal) di periode dan lingkup. */
+function dariItemKasir({ dari, sampai, perusahaan }) {
+  const t = saringTanggal('substr(j.waktu, 1, 10)', dari, sampai);
+  const L = syaratLingkup(perusahaan, 'j.');
+  return { sql: `FROM pos_jual_item i JOIN pos_jual j ON j.id = i.jual_id LEFT JOIN barang b ON b.id = i.barang_id WHERE j.batal_pada IS NULL AND ${t.sql}${L ? ` AND ${L}` : ''}`, nilai: t.nilai };
+}
+
+/** Rekap penjualan kasir per `kelompokSql` (ekspresi SQL); HPP item = per baris (lihat layanan-pos). */
+function laporanKasirPer(kelompokSql, kunci, judulKunci) {
+  return (db, opsi) => {
+    const d = dariItemKasir(opsi);
+    const semua = db.prepare(`SELECT ${kelompokSql} AS kunci, SUM(i.jumlah) AS pcs, SUM(i.harga * i.jumlah) AS omzet, SUM(i.hpp) AS hpp, COUNT(DISTINCT j.id) AS transaksi
+      ${d.sql} GROUP BY kunci ORDER BY omzet DESC`).all(...d.nilai).map(({ kunci: x, ...r }) => ({ [kunci]: x, ...r }));
+    const omzet = semua.reduce((s, r) => s + r.omzet, 0); const hpp = semua.reduce((s, r) => s + r.hpp, 0);
+    const ringkasan = [angka(judulKunci, semua.length), angka('Terjual (pcs)', semua.reduce((s, r) => s + r.pcs, 0)), rupiah('Omzet', omzet)];
+    if (opsi.denganHpp) ringkasan.push(rupiah('HPP', hpp), rupiah('Laba kotor', omzet - hpp));
+    const kolom = [k(kunci, judulKunci), k('transaksi', 'Transaksi', 'angka'), k('pcs', 'Terjual (pcs)', 'angka'), k('omzet', 'Omzet', 'rupiah')];
+    if (opsi.denganHpp) kolom.push(k('hpp', 'HPP', 'rupiah')); else for (const r of semua) delete r.hpp;
+    return { ringkasan, kolom, baris: semua.slice(0, opsi.batas), total_baris: semua.length };
+  };
+}
+
+function laporanPelanggan(db, opsi) {
+  // Nama diketik bebas di kasir: dikelompokkan tanpa beda huruf besar/kecil dan spasi; kosong = "Tanpa nama".
+  const t = saringTanggal('substr(j.waktu, 1, 10)', opsi.dari, opsi.sampai);
+  const L = syaratLingkup(opsi.perusahaan, 'j.');
+  const peta = new Map();
+  for (const r of db.prepare(`SELECT j.pelanggan, j.total, j.total_qty, j.waktu FROM pos_jual j WHERE j.batal_pada IS NULL AND ${t.sql}${L ? ` AND ${L}` : ''} ORDER BY j.waktu`).all(...t.nilai)) {
+    const nama = String(r.pelanggan || '').replace(/\s+/g, ' ').trim();
+    const kunci = nama.toLowerCase();
+    const g = peta.get(kunci) || { pelanggan: nama || 'Tanpa nama', transaksi: 0, pcs: 0, omzet: 0, terakhir: '' };
+    g.transaksi++; g.pcs += r.total_qty; g.omzet += r.total; g.terakhir = r.waktu.slice(0, 16);
+    peta.set(kunci, g);
+  }
+  const semua = [...peta.values()].sort((a, b) => b.omzet - a.omzet);
+  return {
+    ringkasan: [angka('Pelanggan', semua.filter((g) => g.pelanggan !== 'Tanpa nama').length), angka('Transaksi', semua.reduce((s, g) => s + g.transaksi, 0)), rupiah('Omzet', semua.reduce((s, g) => s + g.omzet, 0))],
+    kolom: [k('pelanggan', 'Pelanggan'), k('transaksi', 'Transaksi', 'angka'), k('pcs', 'Terjual (pcs)', 'angka'), k('omzet', 'Omzet', 'rupiah'), k('terakhir', 'Terakhir belanja')],
+    baris: semua.slice(0, opsi.batas), total_baris: semua.length,
+  };
+}
+
 function laporanKasir(db, { dari, sampai, perusahaan, denganHpp, batas }) {
   const t = saringTanggal('substr(j.waktu, 1, 10)', dari, sampai);
   const L = syaratLingkup(perusahaan, 'j.');
@@ -162,7 +207,17 @@ function laporanKasir(db, { dari, sampai, perusahaan, denganHpp, batas }) {
       j.total_qty AS qty, j.total, j.cara_bayar AS bayar, CASE WHEN j.batal_pada IS NULL THEN 'Sah' ELSE 'Batal' END AS status, j.hpp
     ${dari_} ORDER BY j.waktu DESC LIMIT ?`).all(...t.nilai, batas);
   if (!denganHpp) for (const b of baris) delete b.hpp;
-  return { ringkasan, kolom, baris, total_baris: r.semua };
+  // Rekap per giliran jaga yang dibuka di periode ini.
+  const tj = saringTanggal('substr(g.buka_pada, 1, 10)', dari, sampai);
+  const Lg = syaratLingkup(perusahaan, 'g.');
+  const shift = db.prepare(`SELECT g.kasir, (SELECT t.nama FROM toko t WHERE t.id = g.toko_id) AS toko, substr(g.buka_pada, 1, 16) AS buka, substr(g.tutup_pada, 1, 16) AS tutup,
+      (SELECT COUNT(*) FROM pos_jual x WHERE x.jaga_id = g.id AND x.batal_pada IS NULL) AS transaksi,
+      (SELECT COALESCE(SUM(x.total), 0) FROM pos_jual x WHERE x.jaga_id = g.id AND x.batal_pada IS NULL) AS total, g.selisih
+    FROM pos_jaga g WHERE ${tj.sql}${Lg ? ` AND ${Lg}` : ''} ORDER BY g.buka_pada DESC`).all(...tj.nilai);
+  const rekap = { judul: 'Per kasir & giliran jaga', kolom: [{ judul: 'Kasir', format: 'teks' }, { judul: 'Toko', format: 'teks' }, { judul: 'Buka', format: 'teks' }, { judul: 'Tutup', format: 'teks' },
+    { judul: 'Transaksi', format: 'angka' }, { judul: 'Total', format: 'rupiah' }, { judul: 'Selisih laci', format: 'rupiah' }],
+  baris: shift.map((g) => [g.kasir || '-', g.toko, g.buka, g.tutup || 'masih jaga', g.transaksi, g.total, g.selisih ?? 0]) };
+  return { ringkasan, rekap, kolom, baris, total_baris: r.semua };
 }
 
 function laporanStok(db, { dari, sampai, perusahaan, batas }) {
@@ -271,7 +326,8 @@ function laporanMarketplace(db, { dari, sampai, perusahaan, batas }) {
   };
 }
 
-const PEMBUAT = { 'mp-barang': laporanMpBarang, 'mp-perusahaan': laporanMpPerusahaan, 'mp-batal': laporanMpBatal, 'mp-retur': laporanMpRetur, 'posisi-stok': laporanPosisiStok, 'stok-menipis': laporanStokMenipis, mutasi: laporanStok, opname: laporanOpname,
+const PEMBUAT = { 'pos-barang': laporanKasirPer('COALESCE(i.kode, b.kode)', 'barang', 'Barang'), 'pos-pelanggan': laporanPelanggan,
+  'pos-kategori': laporanKasirPer("COALESCE(NULLIF(TRIM(b.kategori), ''), 'Tanpa kategori')", 'kategori', 'Kategori'), 'mp-barang': laporanMpBarang, 'mp-perusahaan': laporanMpPerusahaan, 'mp-batal': laporanMpBatal, 'mp-retur': laporanMpRetur, 'posisi-stok': laporanPosisiStok, 'stok-menipis': laporanStokMenipis, mutasi: laporanStok, opname: laporanOpname,
   'beli-barang': laporanBeli('barang', 'Barang'), 'beli-pemasok': laporanBeli('pemasok', 'Pemasok'), 'beli-perusahaan': laporanBeli('perusahaan', 'Perusahaan'), po: laporanPo, kasir: laporanKasir, marketplace: laporanMarketplace };
 
 /** Satu laporan dalam bentuk seragam (lihat rancangan §5.1). */
