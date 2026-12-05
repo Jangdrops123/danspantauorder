@@ -256,6 +256,7 @@ function laporanMpBarang(db, opsi) {
     FROM order_items i JOIN orders o ON o.id = i.order_id WHERE o.id IN (SELECT o.id ${d.sql} AND ${SQL_BERSIH}) GROUP BY lower(i.sku) ORDER BY omzet DESC, pcs DESC`).all(...d.nilai);
   return {
     ringkasan: [angka('Pesanan bersih', db.prepare(`SELECT COUNT(*) AS n ${d.sql} AND ${SQL_BERSIH}`).get(...d.nilai).n), angka('Barang terjual (pcs)', semua.reduce((s, b) => s + b.pcs, 0)), rupiah('Omzet', semua.reduce((s, b) => s + b.omzet, 0))],
+    catatan: 'Per SKU seperti tercatat di pesanan: SKU gabungan "A+B" tetap satu baris. Omzet = harga barang × jumlah; barang tanpa harga di file pesanan hanya dihitung pcs-nya, jadi omzet di sini bisa lebih kecil dari Penjualan per Toko.',
     kolom: [k('barang', 'SKU'), k('pesanan', 'Pesanan', 'angka'), k('pcs', 'Terjual (pcs)', 'angka'), k('omzet', 'Omzet', 'rupiah')],
     baris: semua.slice(0, opsi.batas), total_baris: semua.length,
   };
@@ -281,6 +282,7 @@ function laporanMpBatal(db, opsi) {
   const hitung = (j) => semua.filter((r) => r.jenis === j).length;
   return {
     ringkasan: [angka('Dibatalkan marketplace', hitung('Dibatalkan marketplace')), angka('Paket sisa (gagal kirim)', hitung('Paket sisa (gagal kirim)')), rupiah('Nilai', semua.reduce((s, r) => s + r.total, 0))],
+    catatan: 'Gagal kirim = paket sisa yang di-scan kembali di gudang (tidak ada data khusus dari ekspedisi). Pesanan yang dibatalkan setelah dibawa kurir masuk laporan Retur.',
     kolom: [k('no', 'No. pesanan'), k('tanggal', 'Tanggal'), k('toko', 'Toko'), k('jenis', 'Jenis'), k('alasan', 'Alasan'), k('total', 'Total', 'rupiah')],
     baris: semua.slice(0, opsi.batas), total_baris: semua.length,
   };
@@ -343,6 +345,7 @@ function laporan(db, jenisDiminta, { dari, sampai, perusahaan = 0, denganHpp = f
 /** Excel dua lembar: "Ringkasan" (judul, perusahaan, periode, ringkasan, rekap) dan "Rincian" (semua baris laporan). */
 function bukuExcel(lap, { perusahaan = 'Semua perusahaan' } = {}) {
   const ringkas = [[lap.judul], [perusahaan], [`Periode ${lap.periode.dari} s/d ${lap.periode.sampai}`], [`Dibuat ${lap.dicetak}`], [], ...lap.ringkasan.map((r) => [r.label, r.nilai])];
+  if (lap.catatan) ringkas.push([`Catatan: ${lap.catatan}`]);
   if (lap.terpotong) ringkas.push([`Rincian terpotong: ${lap.baris.length} dari ${lap.total_baris} baris (perkecil periodenya untuk rincian lengkap)`]);
   if (lap.rekap) ringkas.push([], [lap.rekap.judul], lap.rekap.kolom.map((x) => x.judul), ...lap.rekap.baris);
   const rinci = [lap.kolom.map((x) => x.judul), ...lap.baris.map((b) => lap.kolom.map((x) => b[x.kunci] ?? ''))];

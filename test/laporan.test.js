@@ -169,3 +169,29 @@ test('tab per kelompok mengikuti izin', () => {
   assert.deepStrictEqual(tab(['laporan', 'stok'], 'inventaris'), ['posisi-stok', 'stok-menipis']);
   assert.deepStrictEqual(tab(null, 'offline'), ['pos-barang', 'pos-pelanggan', 'kasir', 'pos-kategori']);
 });
+
+test('catatan batasan di laporan dan excel', () => {
+  const XLSX = require('xlsx');
+  const { db } = dbUji();
+  const l = lap.laporan(db, 'mp-barang', HARI);
+  assert.match(l.catatan, /SKU gabungan/);
+  assert.match(lap.laporan(db, 'mp-batal', HARI).catatan, /Gagal kirim/);
+  assert.match(XLSX.utils.sheet_to_csv(XLSX.read(lap.bukuExcel(l)).Sheets.Ringkasan), /SKU gabungan/);
+});
+
+test('lingkup perusahaan di laporan baru', () => {
+  const { buatPo: po2 } = require('./bantu-po');
+  const { db, idP } = dbUji();
+  const lain = Number(db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Lain', '2026-12-01')").run().lastInsertRowid);
+  master.simpanBarang(db, { kode: 'A', stok: 3 }, { perusahaan: idP });
+  master.simpanBarang(db, { kode: 'A', stok: 7 }, { perusahaan: lain });
+  po2(db, idP, [{ kode: 'A', jumlah: 1, harga: 100 }]); po2(db, lain, [{ kode: 'A', jumlah: 9, harga: 100 }]);
+  pesanan(db, toko(db, 'Milik', idP), 100); pesanan(db, toko(db, 'Lain', lain), 999);
+  jualKasir(db, toko(db, 'Off Milik', idP, 'offline'), 50); jualKasir(db, toko(db, 'Off Lain', lain, 'offline'), 500);
+  const satu = { ...HARI, perusahaan: idP };
+  assert.strictEqual(angka(lap.laporan(db, 'posisi-stok', satu), 'Total stok (pcs)'), 3);
+  assert.strictEqual(angka(lap.laporan(db, 'beli-barang', satu), 'Dipesan (pcs)'), 1);
+  assert.strictEqual(angka(lap.laporan(db, 'mp-perusahaan', satu), 'Omzet'), 100);
+  assert.strictEqual(angka(lap.laporan(db, 'pos-pelanggan', satu), 'Omzet'), 50);
+  assert.strictEqual(lap.laporan(db, 'kasir', satu).rekap.baris.length, 1);
+});

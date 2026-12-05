@@ -30,6 +30,7 @@ function htmlLaporan(l, cetak = false) {
     : `<div class="kisi">${l.ringkasan.map((r) => `<div class="angka"><b>${isiSel(r.nilai, r.format)}</b><span>${esc(r.label)}</span></div>`).join('')}</div>`;
   return `${cetak ? `<p>${l.snapshot ? `Keadaan per <b>${esc(l.periode.dari)}</b>` : `Periode <b>${esc(l.periode.dari)}</b> s/d <b>${esc(l.periode.sampai)}</b>`} · dibuat ${esc(l.dicetak)}</p>` : ''}
     ${ringkas}
+    ${l.catatan ? `<p class="redup kecil-teks">${esc(l.catatan)}</p>` : ''}
     ${l.rekap && l.rekap.baris.length ? `<h3>${esc(l.rekap.judul)}</h3>${tabel(l.rekap.kolom, l.rekap.baris)}` : ''}
     <h3>Rincian (${l.total_baris})</h3>
     ${l.baris.length ? tabel(l.kolom, l.baris) : '<p class="redup">Tidak ada data di periode ini.</p>'}
@@ -39,6 +40,7 @@ function htmlLaporan(l, cetak = false) {
 const NAMA_KELOMPOK_LAPORAN = { inventaris: 'Inventaris', pembelian: 'Pembelian', marketplace: 'Penjualan Marketplace', offline: 'Penjualan Offline' };
 
 HAL.laporan = {
+  urutan: 0,
   async muat(isi, param) {
     const kelompok = Object.hasOwn(NAMA_KELOMPOK_LAPORAN, param && param.get('kelompok')) ? param.get('kelompok') : 'inventaris';
     const judulHalaman = `Laporan ${NAMA_KELOMPOK_LAPORAN[kelompok]}`;
@@ -67,7 +69,11 @@ HAL.laporan = {
     const judulCetak = () => `Laporan ${data.judul}`;
     const namaBerkas = (ext) => `Laporan-${data.jenis}-${data.periode.dari}_${data.periode.sampai}.${ext}`;
 
+    const nomorMuat = ++HAL.laporan.urutan; // halaman / tab lain dibuka selagi menunggu → jawaban lama dibuang
+    let urutanTab = 0;
+    const masihBerlaku = (n) => n === urutanTab && nomorMuat === HAL.laporan.urutan;
     const muat = async () => {
+      const n = ++urutanTab;
       for (const b of document.querySelectorAll('#tab-laporan button')) b.classList.toggle('aktif', b.dataset.jenis === st.jenis);
       for (const b of document.querySelectorAll('#periode-laporan button')) b.classList.toggle('aktif', b.dataset.cepat === st.cepat);
       dari.value = st.dari; sampai.value = st.sampai;
@@ -79,9 +85,11 @@ HAL.laporan = {
       document.getElementById('excel-laporan').href = `/api/laporan/${st.jenis}/excel?${kueri()}`;
       galat.hidden = true;
       try {
-        data = await api(`/laporan/${st.jenis}?${kueri()}`);
+        const hasil = await api(`/laporan/${st.jenis}?${kueri()}`);
+        if (!masihBerlaku(n)) return;
+        data = hasil;
         document.getElementById('isi-laporan').innerHTML = htmlLaporan(data);
-      } catch (e) { galat.textContent = e.message; galat.hidden = false; }
+      } catch (e) { if (masihBerlaku(n)) { data = null; galat.textContent = e.message; galat.hidden = false; } }
     };
     document.getElementById('tab-laporan').onclick = (e) => { const j = e.target.dataset.jenis; if (j) { st.jenis = j; muat(); } };
     document.getElementById('periode-laporan').onclick = (e) => { const c = e.target.dataset.cepat; if (c) { Object.assign(st, { cepat: c }, periodeCepat(c)); muat(); } };

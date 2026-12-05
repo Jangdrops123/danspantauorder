@@ -163,7 +163,8 @@ function simpanMenuTerbuka() {
 /** Tandai menu halaman yang sedang dibuka, dan buka kelompoknya. */
 function tandaiMenu(alamat) {
   for (const a of document.querySelectorAll('#menu a')) {
-    const aktif = a.getAttribute('href') === alamat;
+    // Sub-menu beralamat dengan ?kelompok= (Laporan) dicocokkan dengan alamat lengkap di bilah alamat.
+    const aktif = a.getAttribute('href') === alamat || a.getAttribute('href') === location.hash;
     a.classList.toggle('aktif', aktif);
     if (aktif) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     const grup = a.closest('.grup');
