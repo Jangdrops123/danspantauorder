@@ -5,7 +5,10 @@ const lap = require('./layanan-laporan');
 
 function pasangRuteLaporan(r, db) {
   const bolehModal = (req) => req.izin === null || req.izin.includes('keuangan');
-  const bolehJenis = (req, jenis) => peran.boleh(req.izin, 'laporan') && Object.hasOwn(lap.JENIS, jenis) && peran.boleh(req.izin, lap.JENIS[jenis].izin);
+  const bolehJenis = (req, diminta) => {
+    const jenis = Object.hasOwn(lap.ALIAS, diminta) ? lap.ALIAS[diminta] : diminta;
+    return peran.boleh(req.izin, 'laporan') && Object.hasOwn(lap.JENIS, jenis) && peran.boleh(req.izin, lap.JENIS[jenis].izin);
+  };
   const ambil = (req, batas) => lap.laporan(db, req.params.jenis, { dari: String(req.query.dari || ''), sampai: String(req.query.sampai || ''), perusahaan: req.lingkup, denganHpp: bolehModal(req), batas });
   const jaga = (req, res, next) => (bolehJenis(req, req.params.jenis) ? next() : res.status(403).json({ pesan: 'Akun ini tidak punya akses ke laporan itu.' }));
 

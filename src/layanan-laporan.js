@@ -1,17 +1,23 @@
-// Halaman Laporan: Pembelian PO, Penjualan Kasir, Stok Masuk & Keluar, Penjualan Marketplace dalam SATU bentuk data,
+// Modul Laporan: 4 kelompok (Inventaris, Pembelian, Penjualan Marketplace, Penjualan Offline) dalam SATU bentuk data,
 // supaya layar, Excel, PDF, dan gambar selalu memakai angka yang sama. Ringkasan dihitung dari semua data periode;
 // rincian dibatasi `batas` baris (layar 500, Excel 20.000).
 const XLSX = require('xlsx');
 const po = require('./layanan-po');
-const { syaratTanggal, sekarang } = require('./waktu');
+const { syaratTanggal, sekarang, hariIni } = require('./waktu');
 const { syaratLingkup } = require('./layanan-perusahaan');
 
+const KELOMPOK = { inventaris: 'Inventaris', pembelian: 'Pembelian', marketplace: 'Penjualan Marketplace', offline: 'Penjualan Offline' };
+// Urutan di sini = urutan tab. snapshot = keadaan saat ini, tanpa periode.
 const JENIS = {
-  po: { judul: 'Pembelian PO', izin: 'purchase-order' },
-  kasir: { judul: 'Penjualan Kasir', izin: 'kasir-laporan' },
-  stok: { judul: 'Stok Masuk & Keluar', izin: 'mutasi' },
-  marketplace: { judul: 'Penjualan Marketplace', izin: 'pesanan' },
+  'posisi-stok': { judul: 'Posisi Stok', izin: 'stok', kelompok: 'inventaris', snapshot: true },
+  'stok-menipis': { judul: 'Stok Menipis', izin: 'stok', kelompok: 'inventaris', snapshot: true },
+  mutasi: { judul: 'Kartu Stok & Mutasi', izin: 'mutasi', kelompok: 'inventaris' },
+  opname: { judul: 'Riwayat & Selisih Opname', izin: 'opname', kelompok: 'inventaris' },
+  po: { judul: 'Status PO & Penerimaan', izin: 'purchase-order', kelompok: 'pembelian' },
+  marketplace: { judul: 'Penjualan per Toko', izin: 'pesanan', kelompok: 'marketplace' },
+  kasir: { judul: 'Penjualan per Kasir & Shift', izin: 'kasir-laporan', kelompok: 'offline' },
 };
+const ALIAS = { stok: 'mutasi' }; // kunci lama halaman Laporan pertama
 
 // Salinan nama di public/js/hal-stok.js (layar Stok); di sini untuk kolom Jenis dan rekap di Excel / PDF.
 const NAMA_MUTASI = {
@@ -43,6 +49,52 @@ function laporanPo(db, { dari, sampai, perusahaan, batas }) {
     kolom: [k('nomor', 'Nomor'), k('tanggal', 'Tanggal'), k('pemasok', 'Pemasok'), k('induk', 'Susulan dari'), k('status', 'Status'), k('dipesan', 'Dipesan (pcs)', 'angka'), k('datang', 'Datang (pcs)', 'angka'), k('nilai', 'Nilai', 'rupiah')],
     total_baris: semua.length,
     baris: semua.slice(0, batas).map((p) => ({ nomor: p.nomor, tanggal: p.tanggal, pemasok: p.pemasok.nama, induk: p.induk ? p.induk.nomor : '', status: p.nama_status, dipesan: p.total_pcs, datang: p.total_diterima, nilai: p.total_nilai })),
+  };
+}
+
+function laporanPosisiStok(db, { perusahaan, denganHpp, batas }) {
+  const p0 = parseInt(perusahaan, 10) || 0;
+  const dari_ = `FROM barang b WHERE b.dihapus_pada IS NULL AND b.jenis <> 'bundle' AND (? = 0 OR b.perusahaan_id = ?)`;
+  const STOK = 'COALESCE((SELECT SUM(m.jumlah) FROM mutasi_stok m WHERE m.barang_id = b.id), 0)';
+  const r = db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(${STOK}), 0) AS pcs, COALESCE(SUM(MAX(${STOK}, 0) * b.modal), 0) AS nilai ${dari_}`).get(p0, p0);
+  const ringkasan = [angka('Jenis barang', r.n), angka('Total stok (pcs)', r.pcs)];
+  if (denganHpp) ringkasan.push(rupiah('Nilai stok', r.nilai));
+  const kolom = [k('barang', 'Barang'), k('perusahaan', 'Perusahaan'), k('rak', 'Rak'), k('stok', 'Stok (pcs)', 'angka')];
+  if (denganHpp) kolom.push(k('hpp', 'HPP', 'rupiah'), k('nilai', 'Nilai', 'rupiah'));
+  const baris = db.prepare(`SELECT b.kode AS barang, (SELECT p.nama FROM perusahaan p WHERE p.id = b.perusahaan_id) AS perusahaan,
+      TRIM(COALESCE((SELECT l.kode FROM lokasi l WHERE l.id = b.lokasi_id), '') || COALESCE(' + ' || (SELECT group_concat(l2.kode, ', ') FROM barang_lokasi_lain x JOIN lokasi l2 ON l2.id = x.lokasi_id WHERE x.barang_id = b.id), '')) AS rak,
+      ${STOK} AS stok, b.modal AS hpp, MAX(${STOK}, 0) * b.modal AS nilai ${dari_} ORDER BY b.kode LIMIT ?`).all(p0, p0, batas);
+  if (!denganHpp) for (const b of baris) { delete b.hpp; delete b.nilai; }
+  return { ringkasan, kolom, baris, total_baris: r.n };
+}
+
+function laporanStokMenipis(db, { perusahaan, batas }) {
+  const p0 = parseInt(perusahaan, 10) || 0;
+  const semua = db.prepare(`SELECT * FROM (SELECT b.kode AS barang, COALESCE((SELECT SUM(m.jumlah) FROM mutasi_stok m WHERE m.barang_id = b.id), 0) AS stok, b.stok_min AS minimum
+      FROM barang b WHERE b.dihapus_pada IS NULL AND b.aktif = 1 AND b.jenis <> 'bundle' AND b.stok_min > 0 AND (? = 0 OR b.perusahaan_id = ?))
+    WHERE stok <= minimum ORDER BY (minimum - stok) DESC, barang`).all(p0, p0).map((b) => ({ ...b, kurang: b.minimum - b.stok }));
+  return {
+    ringkasan: [angka('Barang menipis', semua.length), angka('Total kurang (pcs)', semua.reduce((s, b) => s + b.kurang, 0))],
+    kolom: [k('barang', 'Barang'), k('stok', 'Stok (pcs)', 'angka'), k('minimum', 'Stok minimum', 'angka'), k('kurang', 'Kurang (pcs)', 'angka')],
+    baris: semua.slice(0, batas), total_baris: semua.length,
+  };
+}
+
+function laporanOpname(db, { dari, sampai, perusahaan, batas }) {
+  const t = saringTanggal('o.tanggal', dari, sampai);
+  const p0 = parseInt(perusahaan, 10) || 0;
+  // Hanya dokumen selesai (yang sudah mengubah stok); barang yang tidak dihitung = tanpa selisih.
+  const semua = db.prepare(`SELECT o.nomor, o.tanggal, COUNT(i.hitung) AS dihitung,
+      COALESCE(SUM(CASE WHEN i.hitung > i.stok_sistem THEN i.hitung - i.stok_sistem END), 0) AS lebih,
+      COALESCE(SUM(CASE WHEN i.hitung < i.stok_sistem THEN i.hitung - i.stok_sistem END), 0) AS kurang,
+      SUM(i.hitung IS NOT NULL AND i.hitung <> i.stok_sistem) AS selisih
+    FROM opname o JOIN opname_item i ON i.opname_id = o.id WHERE o.status = 'selesai' AND ${t.sql} AND (? = 0 OR o.perusahaan_id = ?)
+    GROUP BY o.id ORDER BY o.tanggal DESC, o.id DESC`).all(...t.nilai, p0, p0);
+  const jumlah = (kunci) => semua.reduce((s, o) => s + o[kunci], 0);
+  return {
+    ringkasan: [angka('Dokumen selesai', semua.length), angka('Barang selisih', jumlah('selisih')), angka('Selisih lebih (pcs)', jumlah('lebih')), angka('Selisih kurang (pcs)', jumlah('kurang'))],
+    kolom: [k('nomor', 'Nomor'), k('tanggal', 'Tanggal'), k('dihitung', 'Barang dihitung', 'angka'), k('selisih', 'Barang selisih', 'angka'), k('lebih', 'Selisih lebih (pcs)', 'angka'), k('kurang', 'Selisih kurang (pcs)', 'angka')],
+    baris: semua.slice(0, batas), total_baris: semua.length,
   };
 }
 
@@ -109,14 +161,16 @@ function laporanMarketplace(db, { dari, sampai, perusahaan, batas }) {
   };
 }
 
-const PEMBUAT = { po: laporanPo, kasir: laporanKasir, stok: laporanStok, marketplace: laporanMarketplace };
+const PEMBUAT = { 'posisi-stok': laporanPosisiStok, 'stok-menipis': laporanStokMenipis, mutasi: laporanStok, opname: laporanOpname, po: laporanPo, kasir: laporanKasir, marketplace: laporanMarketplace };
 
 /** Satu laporan dalam bentuk seragam (lihat rancangan §5.1). */
-function laporan(db, jenis, { dari, sampai, perusahaan = 0, denganHpp = false, batas = 500 } = {}) {
+function laporan(db, jenisDiminta, { dari, sampai, perusahaan = 0, denganHpp = false, batas = 500 } = {}) {
+  const jenis = Object.hasOwn(ALIAS, jenisDiminta) ? ALIAS[jenisDiminta] : jenisDiminta;
   if (!Object.hasOwn(JENIS, jenis)) throw new Error('Jenis laporan tidak dikenal.');
+  if (JENIS[jenis].snapshot) { dari = hariIni(); sampai = dari; } // keadaan saat ini, periode tidak berlaku
   if (!TANGGAL.test(String(dari || '')) || !TANGGAL.test(String(sampai || '')) || dari > sampai) throw new Error('Pilih periode laporan.');
   const isi = PEMBUAT[jenis](db, { dari, sampai, perusahaan, denganHpp, batas });
-  return { jenis, judul: JENIS[jenis].judul, periode: { dari, sampai }, dicetak: sekarang(), ...isi, terpotong: isi.total_baris > isi.baris.length };
+  return { jenis, judul: JENIS[jenis].judul, kelompok: JENIS[jenis].kelompok, snapshot: !!JENIS[jenis].snapshot, periode: { dari, sampai }, dicetak: sekarang(), ...isi, terpotong: isi.total_baris > isi.baris.length };
 }
 
 /** Excel dua lembar: "Ringkasan" (judul, perusahaan, periode, ringkasan, rekap) dan "Rincian" (semua baris laporan). */
@@ -131,4 +185,4 @@ function bukuExcel(lap, { perusahaan = 'Semua perusahaan' } = {}) {
   return XLSX.write(buku, { type: 'buffer', bookType: 'xlsx' });
 }
 
-module.exports = { JENIS, NAMA_MUTASI, laporan, bukuExcel };
+module.exports = { KELOMPOK, JENIS, ALIAS, NAMA_MUTASI, laporan, bukuExcel };
