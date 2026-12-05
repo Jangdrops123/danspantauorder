@@ -22,6 +22,7 @@ const { pasangRuteBiaya } = require('./rute-biaya');
 const { pasangRuteBuku } = require('./rute-buku');
 const { pasangRutePegawai } = require('./rute-pegawai');
 const { pasangRuteImpor } = require('./rute-impor');
+const { pasangRuteLaporan } = require('./rute-laporan');
 const cairKas = require('./layanan-pencairan-kas');
 const { transaksi } = require('./db');
 const { pasangRuteUmum, pasangRuteAdmin } = require('./rute-admin');
@@ -308,6 +309,7 @@ function buatRute(db, { folderVideo, folderLogo, folderFoto, folderLampiran, fol
   pasangRuteBuku(r, db, khususAdmin, butuh);
   pasangRutePegawai(r, db, khususAdmin, butuh);
   pasangRuteImpor(r, db, folderFotoBarang || path.join(os.tmpdir(), 'dans-pantau-order-foto-barang'));
+  pasangRuteLaporan(r, db);
   pasangRuteBiaya(r, db, khususAdmin, butuh, folderLampiran || path.join(os.tmpdir(), 'dans-pantau-order-lampiran'));
   pasangRuteGudang(r, db, khususAdmin, butuh, folderFoto || path.join(os.tmpdir(), 'dans-pantau-order-foto-rijek'));
 

@@ -888,7 +888,7 @@ const BAWAAN = {
 };
 
 // Menu yang boleh dibuka peran "Karyawan" saat pertama dipasang (bisa diubah di menu Hak Akses).
-const IZIN_KARYAWAN = ['beranda', 'unggah', 'scan', 'pesanan', 'pencairan', 'retur', 'video', 'stok', 'mutasi', 'stok-masuk', 'stok-keluar'];
+const IZIN_KARYAWAN = ['beranda', 'unggah', 'scan', 'pesanan', 'pencairan', 'retur', 'video', 'stok', 'mutasi', 'stok-masuk', 'stok-keluar', 'laporan'];
 
 // Tema yang tersedia. Menghapus satu tema: hapus dari daftar ini, dari public/js/tema.js, dan file CSS-nya.
 const DAFTAR_TEMA = ['aurora', 'kosmik'];
@@ -1050,6 +1050,14 @@ function bukaDb(lokasi) {
       if (Array.isArray(izin) && izin.includes('stok')) db.prepare('UPDATE peran SET izin = ? WHERE id = ?').run(JSON.stringify([...new Set([...izin, 'stok-masuk', 'stok-keluar'])]), p.id);
     }
     db.prepare("INSERT INTO pengaturan (kunci, nilai) VALUES ('migrasi_izin_stok_gerak', '1')").run();
+  }
+  // Sekali saja: menu Laporan untuk peran yang sudah boleh membuka salah satu laporan asalnya.
+  if (!db.prepare("SELECT 1 AS x FROM pengaturan WHERE kunci = 'migrasi_izin_laporan'").get()) {
+    for (const p of db.prepare('SELECT id, izin FROM peran').all()) {
+      let izin; try { izin = JSON.parse(p.izin); } catch (e) { continue; }
+      if (Array.isArray(izin) && izin.some((k) => ['purchase-order', 'kasir-laporan', 'mutasi', 'pesanan'].includes(k))) db.prepare('UPDATE peran SET izin = ? WHERE id = ?').run(JSON.stringify([...new Set([...izin, 'laporan'])]), p.id);
+    }
+    db.prepare("INSERT INTO pengaturan (kunci, nilai) VALUES ('migrasi_izin_laporan', '1')").run();
   }
   return db;
 }

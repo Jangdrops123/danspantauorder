@@ -106,3 +106,22 @@ test('ringkasan semua baris', () => {
   const l = lap.laporan(db, 'marketplace', { ...HARI, batas: 2 });
   assert.deepStrictEqual([l.baris.length, l.total_baris, l.terpotong, angka(l, 'Nilai bersih')], [2, 3, true, 6]);
 });
+
+test('excel dua lembar', () => {
+  const XLSX = require('xlsx');
+  const { db, idP } = dbUji();
+  const t = toko(db, 'T', idP); pesanan(db, t, 10); pesanan(db, t, 20);
+  const buku = XLSX.read(lap.bukuExcel(lap.laporan(db, 'marketplace', { ...HARI, batas: 20000 })));
+  assert.deepStrictEqual(buku.SheetNames, ['Ringkasan', 'Rincian']);
+  assert.strictEqual(XLSX.utils.sheet_to_json(buku.Sheets.Rincian, { header: 1 }).length, 3);
+});
+
+test('excel tanpa hpp', () => {
+  const XLSX = require('xlsx');
+  const { db, idP } = dbUji();
+  jualKasir(db, toko(db, 'Offline', idP, 'offline'), 1000, { hpp: 600 });
+  const buku = XLSX.read(lap.bukuExcel(lap.laporan(db, 'kasir', HARI)));
+  const teks = buku.SheetNames.map((n) => XLSX.utils.sheet_to_csv(buku.Sheets[n])).join('\n');
+  assert.ok(!/HPP|Laba/i.test(teks));
+  assert.ok(!teks.includes('600'));
+});
