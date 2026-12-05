@@ -141,12 +141,12 @@ test('akses laporan mengikuti izin menu asal', () => {
     return hasil;
   };
   const karyawan = ['laporan', 'mutasi', 'pesanan'];
-  assert.deepStrictEqual(panggil('/laporan', karyawan).json.map((t) => t.kunci), ['mutasi', 'mp-barang', 'marketplace', 'mp-perusahaan', 'mp-batal']); // tanpa-await: panggil lokal sinkron (bukan desty-klien)
-  assert.strictEqual(panggil('/laporan/:jenis', karyawan, { jenis: 'kasir' }).status, 403); // tanpa-await: panggil lokal sinkron (bukan desty-klien)
-  assert.strictEqual(panggil('/laporan/:jenis', ['kasir-laporan'], { jenis: 'kasir' }).status, 403); // tanpa izin menu Laporan // tanpa-await: panggil lokal sinkron (bukan desty-klien)
-  assert.ok(panggil('/laporan/:jenis', karyawan, { jenis: 'stok' }).json.ringkasan); // tanpa-await: panggil lokal sinkron (bukan desty-klien)
-  assert.ok(!JSON.stringify(panggil('/laporan/:jenis', ['laporan', 'kasir-laporan'], { jenis: 'kasir' }).json).includes('HPP')); // tanpa-await: panggil lokal sinkron (bukan desty-klien)
-  assert.ok(JSON.stringify(panggil('/laporan/:jenis', null, { jenis: 'kasir' }).json).includes('HPP')); // admin // tanpa-await: panggil lokal sinkron (bukan desty-klien)
+  assert.deepStrictEqual(panggil('/laporan', karyawan).json.map((t) => t.kunci), ['mutasi', 'mp-barang', 'marketplace', 'mp-perusahaan', 'mp-batal']);
+  assert.strictEqual(panggil('/laporan/:jenis', karyawan, { jenis: 'kasir' }).status, 403);
+  assert.strictEqual(panggil('/laporan/:jenis', ['kasir-laporan'], { jenis: 'kasir' }).status, 403); // tanpa izin menu Laporan
+  assert.ok(panggil('/laporan/:jenis', karyawan, { jenis: 'stok' }).json.ringkasan);
+  assert.ok(!JSON.stringify(panggil('/laporan/:jenis', ['laporan', 'kasir-laporan'], { jenis: 'kasir' }).json).includes('HPP'));
+  assert.ok(JSON.stringify(panggil('/laporan/:jenis', null, { jenis: 'kasir' }).json).includes('HPP')); // admin
 });
 
 test('excel menyebut perusahaan dan rincian terpotong', () => {

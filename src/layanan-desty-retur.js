@@ -193,7 +193,7 @@ function daftarRetur(db, { lingkup = 0, kini = Date.now() } = {}) {
 
 /** Kalimat peringatan retur untuk Beranda dan menu Retur. Hanya retur yang masih berjalan dan barangnya belum dicatat datang. */
 function peringatan(db, { lingkup = 0, kini = Date.now() } = {}) {
-  const aktif = daftarRetur(db, { lingkup, kini }).filter((r) => BERJALAN.includes(r.status)); // tanpa-await: daftarRetur lokal ini sinkron (bukan desty-klien)
+  const aktif = daftarRetur(db, { lingkup, kini }).filter((r) => BERJALAN.includes(r.status));
   const sengketa = aktif.filter((r) => r.sengketa).length;
   const mendesak = aktif.filter((r) => r.mendesak && !r.lewat).length;
   const daftar = [];

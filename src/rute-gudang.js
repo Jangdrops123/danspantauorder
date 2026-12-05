@@ -121,7 +121,7 @@ function pasangRuteGudang(r, db, khususAdmin, butuh, folderFoto) {
   r.get('/opname/:id', butuh('opname'), (req, res) => res.json(opname.detail(db, id(req), { lihatSistem: admin(req), denganNilai: bolehModal(req) })));
   r.post('/opname', khususAdmin, (req, res) => res.json({ id: opname.buat(db, denganPerusahaan(req), oleh(req)) }));
   r.post('/opname/:id/hitung', butuh('opname'), (req, res) => res.json({ tersimpan: opname.isiHitung(db, id(req), req.body.baris, oleh(req)) }));
-  r.post('/opname/:id/ajukan', butuh('opname'), (req, res) => { opname.ajukan(db, id(req), oleh(req)); res.json({ ok: true }); }); // tanpa-await: opname.ajukan sinkron (bukan layanan-desty.ajukan)
+  r.post('/opname/:id/ajukan', butuh('opname'), (req, res) => { opname.ajukan(db, id(req), oleh(req)); res.json({ ok: true }); });
   r.post('/opname/:id/kembalikan', khususAdmin, (req, res) => { opname.kembalikan(db, id(req)); res.json({ ok: true }); });
   r.post('/opname/:id/setujui', khususAdmin, (req, res) => res.json(opname.setujui(db, id(req), oleh(req))));
   r.post('/opname/:id/batal', khususAdmin, (req, res) => { opname.batalkan(db, id(req)); res.json({ ok: true }); });

@@ -55,7 +55,7 @@ test('unduh foto berhenti begitu lewat 1,5 MB walau server tidak memberi ukuran'
   const { unduhFoto } = require('../src/layanan-desty-produk');
   let terkirim = 0;
   async function* tanpaUjung() { for (;;) { terkirim += 1; yield Buffer.alloc(512 * 1024); } }
-  const ambil = async () => ({ ok: true, headers: new Map(), body: tanpaUjung() });
+  const ambil = async () => ({ ok: true, headers: new Map(), body: tanpaUjung() }); // tanpa-await: tanpaUjung() adalah async generator, hasilnya iterable untuk body, bukan promise
   assert.strictEqual(await unduhFoto(ambil, 'https://cdn.contoh.com/a.jpg'), null);
   assert.ok(terkirim <= 4, `berhenti setelah ${terkirim} potongan`);
   const kecil = async () => ({ ok: true, headers: new Map(), body: [Buffer.from('ab'), Buffer.from('cd')] });
