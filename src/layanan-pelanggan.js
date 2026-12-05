@@ -2,7 +2,7 @@
 // Pelanggan tidak pernah dihapus (riwayat penjualan tetap utuh), hanya dinonaktifkan.
 const { sekarang } = require('./waktu');
 
-const teks = (v, maks) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, maks);
+const teks = require('./teks');
 const angkaHp = (v) => String(v ?? '').replace(/\D/g, '').slice(0, 20);
 
 /** Daftar pelanggan + jumlah transaksi, total belanja, dan terakhir belanja (penjualan sah saja). */

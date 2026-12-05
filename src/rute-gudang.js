@@ -1,3 +1,4 @@
+const { bolehModal } = require('./layanan-peran');
 const multer = require('multer');
 const { transaksi } = require('./db');
 const { bacaFile, cariJudul, ambil, teks, angka } = require('./baca-file');
@@ -47,7 +48,6 @@ function pasangRuteGudang(r, db, khususAdmin, butuh, folderFoto) {
   /** Isian dari layar ditambah perusahaan yang sedang dibuka (tidak bisa dipalsukan dari layar). */
   const denganPerusahaan = (req) => ({ ...req.body, perusahaan_id: req.lingkup > 0 ? req.lingkup : undefined });
   // Harga beli / nilai rupiah hanya untuk admin dan akun yang boleh membuka Keuangan.
-  const bolehModal = (req) => req.izin === null || req.izin.includes('keuangan');
   const admin = (req) => req.pengguna.peran === 'admin';
   const oleh = (req) => req.pengguna.nama;
 

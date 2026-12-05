@@ -58,7 +58,7 @@ test('unduh foto susulan: berhasil dan gagal', async () => {
   const { db, idP } = siap();
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'foto-uji-'));
   const id = stok.cariBarang(db, 'Chx Merah 39', idP).id;
-  const ambilFoto = async (url) => (url.includes('ada') ? { ok: true, headers: new Map(), arrayBuffer: async () => JPG } : { ok: false });
+  const ambilFoto = async (url) => (url.includes('ada') ? { ok: true, headers: new Map(), body: [JPG] } : { ok: false });
   const gagal = await master.unduhFotoSusulan(db, folder, [
     { baris: 2, id, susulan: { foto: 'https://contoh.com/ada.jpg' } },
     { baris: 3, id, susulan: { foto: 'https://contoh.com/hilang.jpg' } },

@@ -10,7 +10,7 @@ const { pastikanTerbuka } = require('./kunci-buku');
 
 const CARA = { transfer: 'Transfer bank', tunai: 'Tunai', retur: 'Potongan retur', lainnya: 'Lainnya' };
 const STATUS = { belum: 'Belum dibayar', sebagian: 'Dibayar sebagian', lunas: 'Lunas', batal: 'Dibatalkan' };
-const teks = (v, maks) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, maks);
+const teks = require('./teks');
 const SQL_DIBAYAR = 'COALESCE((SELECT SUM(b.jumlah) FROM tagihan_bayar b WHERE b.tagihan_id = t.id), 0)';
 
 function uang(v, nama, { bolehNol = false } = {}) {

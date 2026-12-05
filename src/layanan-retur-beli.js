@@ -16,7 +16,7 @@ const { rapikanBarang, tanggalSah } = require('./layanan-pengajuan');
 
 const STATUS = { draf: 'Draf', dikirim: 'Dikirim ke pemasok', selesai: 'Selesai', batal: 'Dibatalkan' };
 const PENYELESAIAN = { potong_tagihan: 'Potong tagihan', ganti_barang: 'Diganti barang baru', uang_kembali: 'Uang dikembalikan' };
-const teks = (v, maks) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, maks);
+const teks = require('./teks');
 
 function ambilKepala(db, id) {
   const r = db.prepare('SELECT * FROM retur_beli WHERE id = ?').get(parseInt(id, 10) || 0);

@@ -8,7 +8,7 @@
 //       -1 = akun ini belum diberi perusahaan mana pun (tidak melihat data perusahaan apa pun)
 const { sekarang } = require('./waktu');
 
-const teks = (v, maks) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, maks);
+const teks = require('./teks');
 
 function daftar(db) {
   return db.prepare(`SELECT p.id, p.nama, p.aktif, p.alamat, p.telepon, p.email, p.npwp, p.logo,

@@ -16,7 +16,7 @@ const { nomorBerikut } = require('./penomoran');
 const { syaratLingkup } = require('./layanan-perusahaan');
 
 const CARA = { tunai: 'Tunai', transfer: 'Transfer / QRIS' };
-const teks = (v, maks) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, maks);
+const teks = require('./teks');
 const uang = (v) => Math.round(Number(v));
 
 /** Toko offline yang bisa dipakai kasir, beserta akun kas lacinya. */

@@ -7,7 +7,7 @@ const XLSX = require('xlsx');
 const stok = require('./layanan-stok');
 
 const JENIS = { satuan: 'Satuan', bundle: 'Bundle' };
-const teks = (v, maks) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, maks);
+const teks = require('./teks');
 /** Barang lain di PERUSAHAAN YANG SAMA (dus dan isi bundle tidak boleh menyeberang perusahaan). */
 const cariKode = (db, kode, idPerusahaan) => stok.cariBarang(db, teks(kode, 80), idPerusahaan);
 

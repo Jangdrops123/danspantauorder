@@ -1,3 +1,4 @@
+const { bolehModal } = require('./layanan-peran');
 const multer = require('multer');
 const stok = require('./layanan-stok');
 const { transaksi } = require('./db');
@@ -13,7 +14,6 @@ const unggahFoto = multer({ storage: multer.memoryStorage(), limits: { fileSize:
 function pasangRuteStok(r, db, khususAdmin, butuh, folderFotoBarang) {
   const id = (req) => parseInt(req.params.id, 10) || 0;
   // Modal (harga pokok) hanya dikirim ke admin dan ke akun yang boleh membuka Keuangan.
-  const bolehModal = (req) => req.izin === null || req.izin.includes('keuangan');
   // Barang milik perusahaan lain diperlakukan seperti tidak ada.
   r.param('id', (req, res, next) => {
     if (/^\/stok\/barang\/\d+/.test(req.path) && !perusahaan.milikBarang(db, id(req), req.lingkup)) return res.status(404).json({ pesan: 'Barang tidak ditemukan.' });

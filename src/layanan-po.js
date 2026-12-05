@@ -14,7 +14,7 @@ const { ambilPajak } = require('./pajak');
 const perusahaan = require('./layanan-perusahaan');
 
 const STATUS = { draf: 'Draf', dipesan: 'Dipesan', sebagian: 'Datang sebagian', selesai: 'Selesai', batal: 'Dibatalkan' };
-const teks = (v, maks) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, maks);
+const teks = require('./teks');
 const SQL_DITERIMA = `COALESCE((SELECT SUM(ti.jumlah) FROM terima_item ti JOIN terima t ON t.id = ti.terima_id
   WHERE t.po_id = i.po_id AND t.status = 'selesai' AND ti.barang_id = i.barang_id), 0)`;
 

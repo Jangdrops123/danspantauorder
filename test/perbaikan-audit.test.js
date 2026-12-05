@@ -50,3 +50,14 @@ test('rekonsiliasi rekening perusahaan lain ditolak', () => {
   assert.strictEqual(minta('POST /rekonsiliasi/:id/abaikan', req(idB)).kode, 200);
   assert.strictEqual(db.prepare('SELECT abaikan FROM bank_baris WHERE id = ?').get(baris).abaikan, 1);
 });
+
+test('unduh foto berhenti begitu lewat 1,5 MB walau server tidak memberi ukuran', async () => {
+  const { unduhFoto } = require('../src/layanan-desty-produk');
+  let terkirim = 0;
+  async function* tanpaUjung() { for (;;) { terkirim += 1; yield Buffer.alloc(512 * 1024); } }
+  const ambil = async () => ({ ok: true, headers: new Map(), body: tanpaUjung() });
+  assert.strictEqual(await unduhFoto(ambil, 'https://cdn.contoh.com/a.jpg'), null);
+  assert.ok(terkirim <= 4, `berhenti setelah ${terkirim} potongan`);
+  const kecil = async () => ({ ok: true, headers: new Map(), body: [Buffer.from('ab'), Buffer.from('cd')] });
+  assert.strictEqual(String(await unduhFoto(kecil, 'https://cdn.contoh.com/b.jpg')), 'abcd');
+});

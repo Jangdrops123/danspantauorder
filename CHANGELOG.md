@@ -5,6 +5,14 @@ CHANGELOG asli dipegang Muezzacorp; isinya digabung ke sini setelah diterima.
 
 ## [3.2.0] — Belum dipasang di server
 
+### Diperbaiki — 5 Des 2026 (audit kode)
+- Faktur kasir dan rekonsiliasi bank milik **perusahaan lain** tidak bisa lagi dibuka / diubah lewat alamat langsung.
+- Unduh foto dari Desty berhenti begitu lewat 1,5 MB, walau server tidak menyebut ukuran filenya.
+- Laporan Penjualan Marketplace memakai satu aturan "bersih / batal" yang sama di semua laporannya.
+- Pemeliharaan: `.gitignore` (data produksi tidak ikut git), aturan "boleh lihat modal" dan perapi teks dijadikan satu,
+  skrip `npm run contoh` yang rusak dihapus, uji baru untuk Kasir (jual / batal), pencairan ke Kas, dan pembaca file
+  order.
+
 ### Diubah — 5 Des 2026
 - **Pencarian barang di PO** (juga Pengajuan, Retur ke Pemasok, Barang Masuk, Transfer, Rijek) mengikuti aturan **Kasir**:
   barang baru masuk Qty 1, dipilih / di-scan lagi Qty +1, Esc mengosongkan kotak cari, tidak ketemu berbunyi, nama

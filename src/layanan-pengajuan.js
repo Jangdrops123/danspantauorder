@@ -10,7 +10,7 @@ const stok = require('./layanan-stok');
 const { nomorBerikut } = require('./penomoran');
 
 const STATUS = { diajukan: 'Menunggu persetujuan', disetujui: 'Disetujui', ditolak: 'Ditolak', jadi_po: 'Sudah jadi PO', batal: 'Dibatalkan' };
-const teks = (v, maks) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, maks);
+const teks = require('./teks');
 
 /**
  * Rapikan daftar barang dari formulir: [{ kode, jumlah, harga?, catatan? }] -> Map idBarang -> isi.

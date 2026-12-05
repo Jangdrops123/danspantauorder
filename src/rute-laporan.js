@@ -1,10 +1,10 @@
+const { bolehModal } = require('./layanan-peran');
 // Alamat API halaman Laporan. Tiap jenis laporan hanya untuk akun yang juga boleh membuka menu asalnya;
 // HPP / laba hanya untuk akun yang boleh melihat modal (sama dengan menu lain).
 const peran = require('./layanan-peran');
 const lap = require('./layanan-laporan');
 
 function pasangRuteLaporan(r, db) {
-  const bolehModal = (req) => req.izin === null || req.izin.includes('keuangan');
   const bolehJenis = (req, diminta) => {
     const jenis = Object.hasOwn(lap.ALIAS, diminta) ? lap.ALIAS[diminta] : diminta;
     return peran.boleh(req.izin, 'laporan') && Object.hasOwn(lap.JENIS, jenis) && peran.boleh(req.izin, lap.JENIS[jenis].izin);

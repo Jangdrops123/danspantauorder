@@ -7,7 +7,7 @@ const { nilaiPengaturan, simpanPengaturan } = require('./db');
 const STATUS = { tetap: 'Tetap', kontrak: 'Kontrak', harian: 'Harian / lepas', magang: 'Magang' };
 // Status PTKP: TK = tidak kawin, K = kawin; angka = jumlah tanggungan (maksimal 3).
 const PTKP = ['TK/0', 'TK/1', 'TK/2', 'TK/3', 'K/0', 'K/1', 'K/2', 'K/3'];
-const teks = (v, maks) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, maks);
+const teks = require('./teks');
 
 function uang(v, nama) {
   const n = v === undefined || v === null || v === '' ? 0 : Math.round(Number(v));

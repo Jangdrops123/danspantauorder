@@ -79,7 +79,7 @@ const LAWAN_KAS = {
 const akunKas = (id) => `1100-${id}`;
 const akunBeban = (idKategori) => `6${String(idKategori).padStart(3, '0')}`;
 const bulat = (n) => Math.round(Number(n) || 0);
-const teks = (v, maks) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, maks);
+const teks = require('./teks');
 
 /** Semua akun yang ada saat ini: baku + Kas & Bank + beban per kategori + akun tambahan. */
 function daftarAkun(db) {

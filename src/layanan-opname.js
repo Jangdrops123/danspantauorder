@@ -13,7 +13,7 @@ const stok = require('./layanan-stok');
 const { nomorBerikut } = require('./penomoran');
 
 const STATUS = { hitung: 'Sedang dihitung', menunggu: 'Menunggu persetujuan', selesai: 'Selesai', batal: 'Dibatalkan' };
-const teks = (v, maks) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, maks);
+const teks = require('./teks');
 
 function ambilKepala(db, id) {
   const o = db.prepare('SELECT * FROM opname WHERE id = ?').get(id);

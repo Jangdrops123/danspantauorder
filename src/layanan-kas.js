@@ -33,7 +33,7 @@ const SUMBER_OTOMATIS = {
   hp_awal: 'Mutasi ini berasal dari menu Hutang & Piutang. Batalkan catatannya di menu itu.',
 };
 const NAMA_KATEGORI = { ...KATEGORI.masuk, ...KATEGORI.keluar, transfer: 'Transfer antar akun' };
-const teks = (v, maks) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, maks);
+const teks = require('./teks');
 
 function uang(v, nama) {
   const n = Math.round(Number(v));

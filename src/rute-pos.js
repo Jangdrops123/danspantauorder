@@ -1,3 +1,4 @@
+const { bolehModal } = require('./layanan-peran');
 const pos = require('./layanan-pos');
 const auth = require('./auth');
 const pelanggan = require('./layanan-pelanggan');
@@ -8,7 +9,6 @@ const pelanggan = require('./layanan-pelanggan');
  */
 function pasangRutePos(r, db, khususAdmin, butuh) {
   const id = (req) => parseInt(req.params.id, 10) || 0;
-  const bolehModal = (req) => req.izin === null || req.izin.includes('keuangan');
   const pembatasSetuju = auth.buatPembatas(5, 5 * 60 * 1000);
 
   // Keadaan kasir akun ini: giliran jaga yang sedang buka (kalau ada), toko yang bisa dipilih, dan rekening transfer.

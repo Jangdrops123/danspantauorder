@@ -143,8 +143,10 @@ async function unduhFoto(ambilFoto, alamat) {
     if (!r.ok) return null;
     const panjang = Number(r.headers && r.headers.get && r.headers.get('content-length')) || 0;
     if (panjang > FOTO_MAKS) return null;
-    const buf = Buffer.from(await r.arrayBuffer());
-    return buf.length && buf.length <= FOTO_MAKS ? buf : null;
+    // Dibaca per potongan: server yang tidak jujur soal ukuran dihentikan begitu lewat batas (keluar loop = unduhan batal).
+    const bagian = []; let n = 0;
+    for await (const c of r.body) { n += c.length; if (n > FOTO_MAKS) return null; bagian.push(c); }
+    return n ? Buffer.concat(bagian) : null;
   } catch (e) { return null; }
 }
 

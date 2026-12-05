@@ -2,7 +2,7 @@
 // Pemasok tidak pernah dihapus (supaya riwayat PO dan tagihan tetap utuh), hanya dinonaktifkan.
 const { sekarang } = require('./waktu');
 
-const teks = (v, maks) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, maks);
+const teks = require('./teks');
 
 function rapikan(isian) {
   const nama = teks(isian.nama, 80);

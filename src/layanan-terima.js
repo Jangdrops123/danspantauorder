@@ -15,7 +15,7 @@ const SUMBER = {
   pindahan: 'Pindahan dari gudang lain',
   lainnya: 'Lainnya',
 };
-const teks = (v, maks) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, maks);
+const teks = require('./teks');
 
 function tanggalSah(t) {
   const s = String(t || '');

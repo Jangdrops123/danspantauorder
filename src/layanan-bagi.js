@@ -6,7 +6,7 @@
 const perusahaan = require('./layanan-perusahaan');
 
 const JENIS = ['pengeluaran', 'rutin', 'karyawan', 'pola'];
-const teks = (v, maks) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, maks);
+const teks = require('./teks');
 const bulat4 = (n) => Math.round(n * 10000) / 10000;
 
 /**

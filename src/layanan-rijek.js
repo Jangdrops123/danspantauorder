@@ -19,7 +19,7 @@ const TINDAK = {
   retur_pemasok: 'Dikembalikan ke pemasok',
   dibuang: 'Dibuang / dimusnahkan',
 };
-const teks = (v, maks) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, maks);
+const teks = require('./teks');
 
 /**
  * Kerugian satu catatan rijek, dalam rupiah modal:

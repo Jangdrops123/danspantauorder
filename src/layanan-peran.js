@@ -49,6 +49,9 @@ function boleh(izin, ...kunci) {
   return izin === null || kunci.some((k) => izin.includes(k));
 }
 
+/** Boleh melihat harga modal / HPP: admin atau pemegang izin Keuangan. */
+const bolehModal = (req) => boleh(req.izin, 'keuangan');
+
 function buatPeran(db, { nama, izin = [] }) {
   const n = rapikanNama(nama);
   let dasar = n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'peran';
@@ -79,4 +82,4 @@ function hapusPeran(db, id) {
   db.prepare('DELETE FROM peran WHERE id = ?').run(id);
 }
 
-module.exports = { daftarPeran, adaPeran, izinUntuk, boleh, buatPeran, ubahPeran, hapusPeran };
+module.exports = { daftarPeran, adaPeran, izinUntuk, boleh, bolehModal, buatPeran, ubahPeran, hapusPeran };

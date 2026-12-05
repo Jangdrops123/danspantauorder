@@ -1,3 +1,4 @@
+const { bolehModal } = require('./layanan-peran');
 const transfer = require('./layanan-transfer');
 const perusahaan = require('./layanan-perusahaan');
 
@@ -11,7 +12,6 @@ const perusahaan = require('./layanan-perusahaan');
 function pasangRuteTransfer(r, db, khususAdmin, butuh) {
   const id = (req) => parseInt(req.params.id, 10) || 0;
   const oleh = (req) => req.pengguna.nama;
-  const bolehModal = (req) => req.izin === null || req.izin.includes('keuangan');
   /** Harus sedang membuka perusahaan itu (atau semua perusahaan). */
   const sebagai = (req, idPerusahaan, peranNya) => {
     if (req.lingkup !== 0 && req.lingkup !== idPerusahaan) throw new Error(`Hanya perusahaan ${peranNya} yang boleh melakukan ini. Buka perusahaan itu di pilihan atas layar.`);

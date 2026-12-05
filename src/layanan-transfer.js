@@ -13,7 +13,7 @@ const perusahaan = require('./layanan-perusahaan');
 const { nomorBerikut } = require('./penomoran');
 
 const STATUS = { diminta: 'Diminta', dikirim: 'Dalam perjalanan', diterima: 'Diterima', batal: 'Dibatalkan' };
-const teks = (v, maks) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, maks);
+const teks = require('./teks');
 const namaP = (db, id) => (db.prepare('SELECT nama FROM perusahaan WHERE id = ?').get(id) || {}).nama || '';
 
 function ambilKepala(db, id) {

@@ -6,7 +6,7 @@ const { sekarang, hariIni } = require('./waktu');
 const kas = require('./layanan-kas');
 const { pastikanTerbuka } = require('./kunci-buku');
 
-const teks = (v, maks) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, maks);
+const teks = require('./teks');
 
 /** Potongan SQL: jumlah yang sudah dilunasi untuk baris ber-alias `alias`. */
 const sqlDibayar = (jenis, alias) => `COALESCE((SELECT SUM(l.jumlah) FROM pelunasan l WHERE l.jenis = '${jenis}' AND l.ref_id = ${alias}.id), 0)`;

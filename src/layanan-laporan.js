@@ -311,18 +311,15 @@ function laporanMpRetur(db, opsi) {
   };
 }
 
-function laporanMarketplace(db, { dari, sampai, perusahaan, batas, ...o }) {
-  // Tanggal pesanan masuk; pesanan tanpa waktu dari marketplace memakai waktu dicatat di aplikasi.
-  const t = saringTanggal("substr(COALESCE(NULLIF(o.waktu_pesanan, ''), o.dibuat), 1, 10)", dari, sampai);
-  const L = syaratLingkup(perusahaan, 'o.');
-  const dari_ = `FROM orders o WHERE ${t.sql}${L ? ` AND ${L}` : ''}${saringToko(o, 'o.')}`;
-  const BATAL = "(o.mp_batal = 1 OR o.status = 'batal')";
+function laporanMarketplace(db, opsi) {
+  // Aturan tanggal, batal, dan bersih = konstanta bersama di atas (sama dengan laporan marketplace lain).
+  const { sql: dari_, nilai } = dariPesanan(TGL_PESANAN, opsi);
+  const BATAL = SQL_BATAL; const BERSIH = SQL_BERSIH;
   const BELUM = `(o.mp_belum_bayar = 1 AND NOT ${BATAL})`;
-  const BERSIH = `NOT ${BATAL} AND NOT (o.mp_belum_bayar = 1)`;
   const r = db.prepare(`SELECT COUNT(*) AS pesanan, COALESCE(SUM(CASE WHEN ${BERSIH} THEN o.total END), 0) AS bersih,
-      SUM(${BATAL}) AS batal, SUM(${BELUM}) AS belum, SUM(o.status = 'retur' OR o.mp_retur = 1) AS retur ${dari_}`).get(...t.nilai);
+      SUM(${BATAL}) AS batal, SUM(${BELUM}) AS belum, SUM(o.status = 'retur' OR o.mp_retur = 1) AS retur ${dari_}`).get(...nilai);
   const rekap = db.prepare(`SELECT o.marketplace, COALESCE((SELECT x.nama FROM toko x WHERE x.id = o.toko_id), '-') AS toko, COUNT(*) AS n, SUM(o.total) AS nilai
-    ${dari_} AND ${BERSIH} GROUP BY o.marketplace, o.toko_id ORDER BY nilai DESC`).all(...t.nilai);
+    ${dari_} AND ${BERSIH} GROUP BY o.marketplace, o.toko_id ORDER BY nilai DESC`).all(...nilai);
   return {
     ringkasan: [angka('Pesanan', r.pesanan), rupiah('Nilai bersih', r.bersih), angka('Batal', r.batal), angka('Belum dibayar', r.belum), angka('Retur', r.retur)],
     rekap: { judul: 'Per marketplace dan toko (tanpa batal dan belum dibayar)', kolom: [{ judul: 'Marketplace', format: 'teks' }, { judul: 'Toko', format: 'teks' }, { judul: 'Pesanan', format: 'angka' }, { judul: 'Nilai', format: 'rupiah' }],
@@ -332,7 +329,7 @@ function laporanMarketplace(db, { dari, sampai, perusahaan, batas, ...o }) {
     baris: db.prepare(`SELECT o.no_pesanan AS no, substr(COALESCE(NULLIF(o.waktu_pesanan, ''), o.dibuat), 1, 16) AS tanggal, o.marketplace,
         (SELECT x.nama FROM toko x WHERE x.id = o.toko_id) AS toko, (SELECT group_concat(i.sku || ' x' || i.jumlah, ', ') FROM order_items i WHERE i.order_id = o.id) AS barang,
         o.total, o.status, CASE WHEN ${BATAL} THEN 'Batal' WHEN ${BELUM} THEN 'Belum dibayar' WHEN o.status = 'retur' OR o.mp_retur = 1 THEN 'Retur' ELSE '' END AS tanda
-      ${dari_} ORDER BY tanggal DESC LIMIT ?`).all(...t.nilai, batas),
+      ${dari_} ORDER BY tanggal DESC LIMIT ?`).all(...nilai, opsi.batas),
   };
 }
 
