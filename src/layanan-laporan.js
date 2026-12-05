@@ -13,6 +13,9 @@ const JENIS = {
   'stok-menipis': { judul: 'Stok Menipis', izin: 'stok', kelompok: 'inventaris', snapshot: true },
   mutasi: { judul: 'Kartu Stok & Mutasi', izin: 'mutasi', kelompok: 'inventaris' },
   opname: { judul: 'Riwayat & Selisih Opname', izin: 'opname', kelompok: 'inventaris' },
+  'beli-barang': { judul: 'Pembelian per Barang', izin: 'purchase-order', kelompok: 'pembelian' },
+  'beli-pemasok': { judul: 'Pembelian per Pemasok', izin: 'purchase-order', kelompok: 'pembelian' },
+  'beli-perusahaan': { judul: 'Pembelian per Perusahaan', izin: 'purchase-order', kelompok: 'pembelian' },
   po: { judul: 'Status PO & Penerimaan', izin: 'purchase-order', kelompok: 'pembelian' },
   marketplace: { judul: 'Penjualan per Toko', izin: 'pesanan', kelompok: 'marketplace' },
   kasir: { judul: 'Penjualan per Kasir & Shift', izin: 'kasir-laporan', kelompok: 'offline' },
@@ -35,6 +38,46 @@ const k = (kunci, judul, format = 'teks') => ({ kunci, judul, format });
 /** Syarat WHERE tanggal (inklusif) untuk kolom tanggal "YYYY-MM-DD" hasil `ekspresi`. */
 function saringTanggal(ekspresi, dari, sampai) { const s = []; const n = []; syaratTanggal(ekspresi, dari, sampai, s, n); return { sql: s.join(' AND '), nilai: n }; }
 
+/** "2× · 2026-12-04" = jumlah kiriman terposting dan tanggal terakhirnya; '-' bila belum ada. */
+function teksPenerimaan(p) {
+  const ada = p.penerimaan.filter((t) => t.status === 'selesai');
+  return ada.length ? `${ada.length}× · ${ada.map((t) => t.tanggal).sort().pop()}` : '-';
+}
+
+/**
+ * Baris PO (terbit, tidak batal, tanggal PO di periode) per barang: dipesan, datang (semua penerimaan terposting,
+ * kapan pun), nilai = harga × jumlah di PO (sebelum PPN tambahan), nilai datang dibatasi jumlah pesanan.
+ */
+function barisBeli(db, { dari, sampai, perusahaan }) {
+  const t = saringTanggal('p.tanggal', dari, sampai);
+  const p0 = parseInt(perusahaan, 10) || 0;
+  return db.prepare(`SELECT p.id AS po_id, b.kode AS barang, s.nama AS pemasok, (SELECT x.nama FROM perusahaan x WHERE x.id = p.perusahaan_id) AS perusahaan,
+      i.jumlah, COALESCE(i.harga, 0) AS harga,
+      COALESCE((SELECT SUM(ti.jumlah) FROM terima_item ti JOIN terima r ON r.id = ti.terima_id WHERE r.po_id = p.id AND r.status = 'selesai' AND ti.barang_id = i.barang_id), 0) AS datang
+    FROM po_item i JOIN po p ON p.id = i.po_id JOIN barang b ON b.id = i.barang_id JOIN pemasok s ON s.id = p.pemasok_id
+    WHERE p.status NOT IN ('draf', 'batal') AND ${t.sql} AND (? = 0 OR p.perusahaan_id = ?)`).all(...t.nilai, p0, p0);
+}
+
+/** Rekap pembelian dikelompokkan menurut `kunci` (barang / pemasok / perusahaan), nilai terbesar dulu. */
+function laporanBeli(kunci, judulKunci) {
+  return (db, opsi) => {
+    const semua = barisBeli(db, opsi);
+    const peta = new Map();
+    for (const r of semua) {
+      const g = peta.get(r[kunci]) || { [kunci]: r[kunci], po: new Set(), dipesan: 0, datang: 0, nilai: 0, nilai_datang: 0 };
+      g.po.add(r.po_id); g.dipesan += r.jumlah; g.datang += r.datang; g.nilai += r.jumlah * r.harga; g.nilai_datang += Math.min(r.datang, r.jumlah) * r.harga;
+      peta.set(r[kunci], g);
+    }
+    const baris = [...peta.values()].map((g) => ({ ...g, po: g.po.size })).sort((a, b) => b.nilai - a.nilai || String(a[kunci]).localeCompare(String(b[kunci])));
+    return {
+      ringkasan: [angka('PO', new Set(semua.map((r) => r.po_id)).size), angka('Dipesan (pcs)', semua.reduce((s, r) => s + r.jumlah, 0)),
+        rupiah('Nilai barang', semua.reduce((s, r) => s + r.jumlah * r.harga, 0)), rupiah('Nilai barang datang', semua.reduce((s, r) => s + Math.min(r.datang, r.jumlah) * r.harga, 0))],
+      kolom: [k(kunci, judulKunci), k('po', 'PO', 'angka'), k('dipesan', 'Dipesan (pcs)', 'angka'), k('datang', 'Datang (pcs)', 'angka'), k('nilai', 'Nilai barang', 'rupiah'), k('nilai_datang', 'Nilai datang', 'rupiah')],
+      baris: baris.slice(0, opsi.batas), total_baris: baris.length,
+    };
+  };
+}
+
 function laporanPo(db, { dari, sampai, perusahaan, batas }) {
   const t = saringTanggal('p.tanggal', dari, sampai);
   const p0 = parseInt(perusahaan, 10) || 0;
@@ -46,9 +89,9 @@ function laporanPo(db, { dari, sampai, perusahaan, batas }) {
     ringkasan: [angka('PO terbit', sah.length), rupiah('Nilai dipesan', sah.reduce((s, p) => s + p.total_nilai, 0)),
       rupiah('Nilai sudah datang', sah.reduce((s, p) => s + p.nilai_diterima, 0)), angka('PO masih menunggu', sah.filter((p) => ['dipesan', 'sebagian'].includes(p.status)).length),
       angka('PO dibatalkan', semua.length - sah.length)],
-    kolom: [k('nomor', 'Nomor'), k('tanggal', 'Tanggal'), k('pemasok', 'Pemasok'), k('induk', 'Susulan dari'), k('status', 'Status'), k('dipesan', 'Dipesan (pcs)', 'angka'), k('datang', 'Datang (pcs)', 'angka'), k('nilai', 'Nilai', 'rupiah')],
+    kolom: [k('nomor', 'Nomor'), k('tanggal', 'Tanggal'), k('pemasok', 'Pemasok'), k('induk', 'Susulan dari'), k('status', 'Status'), k('dipesan', 'Dipesan (pcs)', 'angka'), k('datang', 'Datang (pcs)', 'angka'), k('penerimaan', 'Penerimaan'), k('nilai', 'Nilai', 'rupiah')],
     total_baris: semua.length,
-    baris: semua.slice(0, batas).map((p) => ({ nomor: p.nomor, tanggal: p.tanggal, pemasok: p.pemasok.nama, induk: p.induk ? p.induk.nomor : '', status: p.nama_status, dipesan: p.total_pcs, datang: p.total_diterima, nilai: p.total_nilai })),
+    baris: semua.slice(0, batas).map((p) => ({ nomor: p.nomor, tanggal: p.tanggal, pemasok: p.pemasok.nama, induk: p.induk ? p.induk.nomor : '', status: p.nama_status, dipesan: p.total_pcs, datang: p.total_diterima, penerimaan: teksPenerimaan(p), nilai: p.total_nilai })),
   };
 }
 
@@ -161,7 +204,8 @@ function laporanMarketplace(db, { dari, sampai, perusahaan, batas }) {
   };
 }
 
-const PEMBUAT = { 'posisi-stok': laporanPosisiStok, 'stok-menipis': laporanStokMenipis, mutasi: laporanStok, opname: laporanOpname, po: laporanPo, kasir: laporanKasir, marketplace: laporanMarketplace };
+const PEMBUAT = { 'posisi-stok': laporanPosisiStok, 'stok-menipis': laporanStokMenipis, mutasi: laporanStok, opname: laporanOpname,
+  'beli-barang': laporanBeli('barang', 'Barang'), 'beli-pemasok': laporanBeli('pemasok', 'Pemasok'), 'beli-perusahaan': laporanBeli('perusahaan', 'Perusahaan'), po: laporanPo, kasir: laporanKasir, marketplace: laporanMarketplace };
 
 /** Satu laporan dalam bentuk seragam (lihat rancangan §5.1). */
 function laporan(db, jenisDiminta, { dari, sampai, perusahaan = 0, denganHpp = false, batas = 500 } = {}) {
