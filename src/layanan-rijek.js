@@ -6,7 +6,7 @@
 // Tindak lanjut:
 //   diperbaiki -> kembali ke stok bagus (stok bertambah)
 //   dijual_murah / retur_pemasok / dibuang -> keluar dari gudang, stok tidak berubah lagi
-const { transaksi } = require('./db');
+const { transaksi, kunciBaris, denganKunci } = require('./db');
 const { sekarang, hariIni } = require('./waktu');
 const stok = require('./layanan-stok');
 const { nomorBerikut } = require('./penomoran');
@@ -125,19 +125,21 @@ async function catat(db, { kode, barang_id, jumlah, sumber, alasan = '', referen
  *   bukan rijek  -> buang catatan rijek pesanan itu yang belum ditindaklanjuti
  */
 async function sinkronRetur(db, orderId, oleh = '') {
-  const o = await db.prepare('SELECT id, no_pesanan, resi, retur_kondisi, retur_catatan, retur_diterima_pada FROM orders WHERE id = ?').get(orderId);
-  if (!o) return;
-  if (o.retur_kondisi !== 'rijek') {
-    await db.prepare("DELETE FROM rijek WHERE order_id = ? AND status = 'baru'").run(orderId);
-    return;
-  }
-  if (await db.prepare('SELECT 1 AS x FROM rijek WHERE order_id = ?').get(orderId)) return;
-  const tgl = String(o.retur_diterima_pada || '').slice(0, 10) || hariIni();
-  for (const [idBarang, jumlah] of await stok.kebutuhanOrder(db, orderId)) {
-    // Nomor diambil langsung dari tabel penghitung (tanpa transaksi sendiri) karena kita sudah di dalam transaksi.
-    const nomor = await nomorBerikut(db, 'rijek', tgl, { dalamTransaksi: true });
-    await (await sisip(db, { barangId: idBarang, jumlah, sumber: 'retur', orderId, referensi: o.resi || o.no_pesanan, alasan: o.retur_catatan || 'Retur pembeli, kondisi rijek', tanggal: tgl }, oleh))(nomor);
-  }
+  return denganKunci(db, 'orders', orderId, async () => {
+    const o = await db.prepare('SELECT id, no_pesanan, resi, retur_kondisi, retur_catatan, retur_diterima_pada FROM orders WHERE id = ?').get(orderId);
+    if (!o) return;
+    if (o.retur_kondisi !== 'rijek') {
+      await db.prepare("DELETE FROM rijek WHERE order_id = ? AND status = 'baru'").run(orderId);
+      return;
+    }
+    if (await db.prepare('SELECT 1 AS x FROM rijek WHERE order_id = ?').get(orderId)) return;
+    const tgl = String(o.retur_diterima_pada || '').slice(0, 10) || hariIni();
+    for (const [idBarang, jumlah] of await stok.kebutuhanOrder(db, orderId)) {
+      // Nomor diambil langsung dari tabel penghitung (tanpa transaksi sendiri) karena kita sudah di dalam transaksi.
+      const nomor = await nomorBerikut(db, 'rijek', tgl, { dalamTransaksi: true });
+      await (await sisip(db, { barangId: idBarang, jumlah, sumber: 'retur', orderId, referensi: o.resi || o.no_pesanan, alasan: o.retur_catatan || 'Retur pembeli, kondisi rijek', tanggal: tgl }, oleh))(nomor);
+    }
+  });
 }
 
 /**
@@ -157,6 +159,9 @@ async function tindak(db, id, { status, catatan = '', jumlah, hasil }, oleh = ''
   if (!Number.isInteger(n) || n <= 0 || n > r.jumlah) throw new Error(`Jumlah harus 1 sampai ${r.jumlah}.`);
   const nomorSisa = n < r.jumlah ? await nomorBerikut(db, 'rijek', hariIni()) : null;
   return transaksi(db, async () => {
+    // Status dibaca ulang di bawah kunci: cek di luar hanya supaya nomor sisa tidak terbuang (nomor tetap diambil di luar tx).
+    await kunciBaris(db, 'rijek', r.id);
+    if ((await ambil(db, id)).status !== 'baru') throw new Error('Catatan ini sudah ditindaklanjuti.');
     if (nomorSisa) {
       await db.prepare(`INSERT INTO rijek (nomor, tanggal, barang_id, jumlah, sumber, order_id, referensi, alasan, nilai, status, dibuat_oleh, dibuat)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'baru', ?, ?)`).run(nomorSisa, r.tanggal, r.barang_id, r.jumlah - n, r.sumber, r.order_id, r.referensi, r.alasan, r.nilai, r.dibuat_oleh, sekarang());
@@ -171,24 +176,28 @@ async function tindak(db, id, { status, catatan = '', jumlah, hasil }, oleh = ''
 
 /** Batalkan tindak lanjut (kembali "menunggu keputusan"). Kalau tadinya diperbaiki, stoknya dikurangi lagi. */
 async function batalTindak(db, id, oleh = '') {
-  const r = await ambil(db, id);
-  if (r.status === 'baru') throw new Error('Catatan ini belum ditindaklanjuti.');
-  return transaksi(db, async () => {
-    if (r.status === 'diperbaiki') await stok.catatMutasi(db, r.barang_id, -r.jumlah, 'batal_rijek', `${r.nomor}: tindak lanjut dibatalkan`, oleh);
-    await db.prepare("UPDATE rijek SET status = 'baru', hasil = NULL, tindak_catatan = NULL, tindak_oleh = NULL, tindak_pada = NULL WHERE id = ?").run(id);
-    return true;
+  return denganKunci(db, 'rijek', id, async () => {
+    const r = await ambil(db, id);
+    if (r.status === 'baru') throw new Error('Catatan ini belum ditindaklanjuti.');
+    return transaksi(db, async () => {
+      if (r.status === 'diperbaiki') await stok.catatMutasi(db, r.barang_id, -r.jumlah, 'batal_rijek', `${r.nomor}: tindak lanjut dibatalkan`, oleh);
+      await db.prepare("UPDATE rijek SET status = 'baru', hasil = NULL, tindak_catatan = NULL, tindak_oleh = NULL, tindak_pada = NULL WHERE id = ?").run(id);
+      return true;
+    });
   });
 }
 
 /** Hapus catatan yang keliru (hanya yang belum ditindaklanjuti dan bukan dari retur). Stoknya dikembalikan. */
 async function hapus(db, id, oleh = '') {
-  const r = await ambil(db, id);
-  if (r.sumber === 'retur') throw new Error('Catatan dari retur pembeli mengikuti menu Retur. Ubah atau hapus returnya di sana.');
-  if (r.status !== 'baru') throw new Error('Batalkan dulu tindak lanjutnya.');
-  return transaksi(db, async () => {
-    await stok.catatMutasi(db, r.barang_id, r.jumlah, 'batal_rijek', `${r.nomor}: catatan rijek dihapus`, oleh);
-    await db.prepare('DELETE FROM rijek WHERE id = ?').run(id);
-    return true;
+  return denganKunci(db, 'rijek', id, async () => {
+    const r = await ambil(db, id);
+    if (r.sumber === 'retur') throw new Error('Catatan dari retur pembeli mengikuti menu Retur. Ubah atau hapus returnya di sana.');
+    if (r.status !== 'baru') throw new Error('Batalkan dulu tindak lanjutnya.');
+    return transaksi(db, async () => {
+      await stok.catatMutasi(db, r.barang_id, r.jumlah, 'batal_rijek', `${r.nomor}: catatan rijek dihapus`, oleh);
+      await db.prepare('DELETE FROM rijek WHERE id = ?').run(id);
+      return true;
+    });
   });
 }
 

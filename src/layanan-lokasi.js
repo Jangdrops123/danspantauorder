@@ -2,6 +2,7 @@
 // Tiap barang punya satu rak UTAMA (tempat mengambil) dan boleh punya beberapa rak LAIN (cadangan /
 // limpahan). Jumlah stok per rak tidak dipisah: stok tetap satu angka per barang. Lokasi ikut tampil di Stok Barang, lembar hitung opname,
 // dan saat resi di-scan di tab "Ambil Barang" supaya petugas tahu harus ke rak mana.
+const { denganKunci } = require('./db');
 const { sekarang } = require('./waktu');
 const { pecahSku, cariBarang } = require('./layanan-stok');
 
@@ -66,11 +67,13 @@ async function ubahLokasi(db, id, { kode, nama, aktif }) {
 }
 
 async function hapusLokasi(db, id) {
-  await ambilLokasi(db, id);
-  const n = (await db.prepare('SELECT COUNT(*) AS n FROM barang WHERE lokasi_id = ?').get(id)).n
-    + (await db.prepare('SELECT COUNT(*) AS n FROM barang_lokasi_lain WHERE lokasi_id = ?').get(id)).n;
-  if (n) throw new Error(`Lokasi ini masih dipakai ${n} barang. Pindahkan dulu barangnya, atau nonaktifkan lokasinya.`);
-  await db.prepare('DELETE FROM lokasi WHERE id = ?').run(id);
+  return denganKunci(db, 'lokasi', id, async () => {
+    await ambilLokasi(db, id);
+    const n = (await db.prepare('SELECT COUNT(*) AS n FROM barang WHERE lokasi_id = ?').get(id)).n
+      + (await db.prepare('SELECT COUNT(*) AS n FROM barang_lokasi_lain WHERE lokasi_id = ?').get(id)).n;
+    if (n) throw new Error(`Lokasi ini masih dipakai ${n} barang. Pindahkan dulu barangnya, atau nonaktifkan lokasinya.`);
+    await db.prepare('DELETE FROM lokasi WHERE id = ?').run(id);
+  });
 }
 
 /** Tetapkan lokasi satu barang; lokasiId kosong = barang tanpa lokasi. */

@@ -7,7 +7,7 @@
 //   Pembatalan : hanya selama giliran jaganya masih buka, dengan persetujuan pengelola. Faktur aslinya tidak
 //                dihapus; stok dan uangnya dikembalikan.
 // HPP tiap penjualan dicatat saat itu juga (HPP rata-rata barang + dus), supaya laba tidak berubah belakangan.
-const { transaksi, kunciBaris } = require('./db');
+const { transaksi, kunciBaris, denganKunci } = require('./db');
 const { sekarang, hariIni, syaratTanggal } = require('./waktu');
 const stok = require('./layanan-stok');
 const kas = require('./layanan-kas');
@@ -64,26 +64,30 @@ async function jagaAktif(db, kasirId) {
 }
 
 async function mulaiJaga(db, { toko_id, uang_awal }, pengguna) {
-  if (await jagaAktif(db, pengguna.id)) throw new Error('Akun ini masih punya giliran jaga yang belum ditutup.');
-  const t = (await tokoOffline(db, pengguna.lingkup || 0)).find((x) => x.id === (parseInt(toko_id, 10) || 0));
-  if (!t) throw new Error('Pilih toko offline tempat berjaga. Toko offline didaftarkan di Admin > Toko Marketplace.');
-  if (!t.akun_kas_id) throw new Error(`Toko "${t.nama}" belum punya akun kas laci. Atur dulu di Admin > Toko Marketplace (tombol akun kas), supaya uang tunai penjualan tercatat.`);
-  const awal = uang(uang_awal === '' || uang_awal === undefined || uang_awal === null ? NaN : uang_awal);
-  if (!Number.isFinite(awal) || awal < 0 || awal > 1e10) throw new Error('Isi uang di laci sekarang. Kalau kosong, isi 0.');
-  return Number((await db.prepare('INSERT INTO pos_jaga (toko_id, kasir_id, kasir, buka_pada, uang_awal) VALUES (?, ?, ?, ?, ?)')
-    .run(t.id, pengguna.id, pengguna.nama, sekarang(), awal)).lastInsertRowid);
+  return denganKunci(db, 'pengguna', pengguna.id, async () => {
+    if (await jagaAktif(db, pengguna.id)) throw new Error('Akun ini masih punya giliran jaga yang belum ditutup.');
+    const t = (await tokoOffline(db, pengguna.lingkup || 0)).find((x) => x.id === (parseInt(toko_id, 10) || 0));
+    if (!t) throw new Error('Pilih toko offline tempat berjaga. Toko offline didaftarkan di Admin > Toko Marketplace.');
+    if (!t.akun_kas_id) throw new Error(`Toko "${t.nama}" belum punya akun kas laci. Atur dulu di Admin > Toko Marketplace (tombol akun kas), supaya uang tunai penjualan tercatat.`);
+    const awal = uang(uang_awal === '' || uang_awal === undefined || uang_awal === null ? NaN : uang_awal);
+    if (!Number.isFinite(awal) || awal < 0 || awal > 1e10) throw new Error('Isi uang di laci sekarang. Kalau kosong, isi 0.');
+    return Number((await db.prepare('INSERT INTO pos_jaga (toko_id, kasir_id, kasir, buka_pada, uang_awal) VALUES (?, ?, ?, ?, ?)')
+      .run(t.id, pengguna.id, pengguna.nama, sekarang(), awal)).lastInsertRowid);
+  });
 }
 
 async function selesaiJaga(db, jagaId, { uang_hitung, catatan = '' }, pengguna) {
-  const j = await ambilJaga(db, jagaId);
-  if (j.tutup_pada) throw new Error('Giliran jaga ini sudah ditutup.');
-  if (j.kasir_id !== pengguna.id && pengguna.peran !== 'admin') throw new Error('Giliran jaga ini milik kasir lain.');
-  const hitung = uang(uang_hitung === '' || uang_hitung === undefined || uang_hitung === null ? NaN : uang_hitung);
-  if (!Number.isFinite(hitung) || hitung < 0 || hitung > 1e10) throw new Error('Hitung semua uang di laci, lalu isi jumlahnya.');
-  const r = await ringkasanJaga(db, j.id);
-  await db.prepare('UPDATE pos_jaga SET tutup_pada = ?, uang_hitung = ?, uang_seharusnya = ?, selisih = ?, catatan = ? WHERE id = ?')
-    .run(sekarang(), hitung, r.uang_seharusnya, hitung - r.uang_seharusnya, teks(catatan, 200), j.id);
-  return { ...await ambilJaga(db, j.id), ringkas: r };
+  return denganKunci(db, 'pos_jaga', jagaId, async () => {
+    const j = await ambilJaga(db, jagaId);
+    if (j.tutup_pada) throw new Error('Giliran jaga ini sudah ditutup.');
+    if (j.kasir_id !== pengguna.id && pengguna.peran !== 'admin') throw new Error('Giliran jaga ini milik kasir lain.');
+    const hitung = uang(uang_hitung === '' || uang_hitung === undefined || uang_hitung === null ? NaN : uang_hitung);
+    if (!Number.isFinite(hitung) || hitung < 0 || hitung > 1e10) throw new Error('Hitung semua uang di laci, lalu isi jumlahnya.');
+    const r = await ringkasanJaga(db, j.id);
+    await db.prepare('UPDATE pos_jaga SET tutup_pada = ?, uang_hitung = ?, uang_seharusnya = ?, selisih = ?, catatan = ? WHERE id = ?')
+      .run(sekarang(), hitung, r.uang_seharusnya, hitung - r.uang_seharusnya, teks(catatan, 200), j.id);
+    return { ...await ambilJaga(db, j.id), ringkas: r };
+  });
 }
 
 async function detailJual(db, id, { denganHpp = false } = {}) {
@@ -151,7 +155,9 @@ async function jual(db, jagaId, isian, pengguna) {
 
   const plg = await pelanggan.untukJual(db, isian.pelanggan_id);
   return transaksi(db, async () => {
-    // (Task 5: kunci pos_jaga diambil di sini, sebelum barang.)
+    // Giliran jaga dikunci lebih dulu (urutan: dokumen lalu barang) dan dibaca ulang: penutupan jaga bersamaan menunggu.
+    await kunciBaris(db, 'pos_jaga', jaga.id);
+    if ((await ambilJaga(db, jaga.id)).tutup_pada) throw new Error('Giliran jaga sudah ditutup. Mulai jaga lagi untuk menjual.');
     // Barang fisik (bundle diurai) dan dusnya dikunci sekaligus sebelum HPP dibaca dan sebelum nomor diambil.
     const urai = [];
     for (const b of baris) {
@@ -193,12 +199,16 @@ async function jual(db, jagaId, isian, pengguna) {
 
 /** Batalkan satu penjualan (faktur tetap ada, bertanda batal): stok dan uangnya dikembalikan. */
 async function batalJual(db, id, { alasan = '' }, oleh = '') {
-  const j = await detailJual(db, id);
-  if (j.batal_pada) throw new Error('Penjualan ini sudah dibatalkan.');
-  if ((await ambilJaga(db, j.jaga_id)).tutup_pada) throw new Error('Giliran jaganya sudah ditutup, jadi penjualan ini tidak bisa dibatalkan dari kasir. Catat pengembaliannya lewat admin.');
-  const sebab = teks(alasan, 200);
-  if (sebab.length < 3) throw new Error('Tulis alasan pembatalan.');
+  const awal = await detailJual(db, id); // id jaga dibaca dulu tanpa kunci (tidak berubah)
   return transaksi(db, async () => {
+    await kunciBaris(db, 'pos_jaga', awal.jaga_id); // urut abjad: pos_jaga lalu pos_jual
+    await kunciBaris(db, 'pos_jual', awal.id);
+    const j = await detailJual(db, id);
+    if (j.batal_pada) throw new Error('Penjualan ini sudah dibatalkan.');
+    if ((await ambilJaga(db, j.jaga_id)).tutup_pada) throw new Error('Giliran jaganya sudah ditutup, jadi penjualan ini tidak bisa dibatalkan dari kasir. Catat pengembaliannya lewat admin.');
+    const sebab = teks(alasan, 200);
+    if (sebab.length < 3) throw new Error('Tulis alasan pembatalan.');
+
     for (const k of await db.prepare('SELECT barang_id, jumlah FROM pos_keluar WHERE jual_id = ?').all(j.id)) {
       await stok.catatMutasi(db, k.barang_id, k.jumlah, 'batal_pos', `${j.nomor} dibatalkan: ${sebab}`, oleh);
     }

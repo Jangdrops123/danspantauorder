@@ -4,6 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { sekarang } = require('./waktu');
 const { jenisGambar } = require('./layanan-profil');
+const { denganKunci } = require('./db');
+
 
 const LAMPIRAN_MAKS = 5;
 const UKURAN_MAKS = 5 * 1024 * 1024;
@@ -29,11 +31,20 @@ async function simpan(db, folder, jenis, refId, { buf, nama = '' }, oleh = '') {
   if ((await daftar(db, jenis, refId)).length >= LAMPIRAN_MAKS) throw new Error(`Maksimal ${LAMPIRAN_MAKS} lampiran per dokumen. Hapus salah satu dulu.`);
   fs.mkdirSync(folder, { recursive: true });
   const file = `${jenis}-${refId}-${Date.now()}${String(Math.floor(Math.random() * 1000)).padStart(3, '0')}.${tipe}`;
-  fs.writeFileSync(path.join(folder, file), buf);
+  fs.writeFileSync(path.join(folder, file), buf); // berkas ditulis di luar transaksi; dibuang lagi bila ternyata ditolak
   // Nama asli hanya untuk ditampilkan; tidak pernah dipakai sebagai nama file di disk.
   const namaTampil = String(nama || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100) || `lampiran.${tipe}`;
-  return Number((await db.prepare('INSERT INTO lampiran (jenis, ref_id, file, nama_asli, ukuran, tipe, oleh, dibuat) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(jenis, refId, file, namaTampil, buf.length, tipe, oleh, sekarang())).lastInsertRowid);
+  try {
+    // Hitungan lampiran diperiksa ulang di bawah kunci dokumen induk (tagihan / pengeluaran).
+    return await denganKunci(db, jenis, refId, async () => {
+      if ((await daftar(db, jenis, refId)).length >= LAMPIRAN_MAKS) throw new Error(`Maksimal ${LAMPIRAN_MAKS} lampiran per dokumen. Hapus salah satu dulu.`);
+      return Number((await db.prepare('INSERT INTO lampiran (jenis, ref_id, file, nama_asli, ukuran, tipe, oleh, dibuat) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(jenis, refId, file, namaTampil, buf.length, tipe, oleh, sekarang())).lastInsertRowid);
+    });
+  } catch (e) {
+    fs.rmSync(path.join(folder, file), { force: true });
+    throw e;
+  }
 }
 
 /** Lokasi file di disk beserta keterangannya, atau null. */

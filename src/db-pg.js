@@ -114,6 +114,13 @@ async function kunciBaris(db, tabel, ids) {
   await db.prepare(`SELECT id FROM ${tabel} WHERE id = ANY(?::bigint[]) ORDER BY id FOR UPDATE`).all(daftar);
 }
 
+/** Kunci baris dokumen `ids` di `tabel`, lalu jalankan `kerja`. Di luar transaksi: `kerja` dibungkus transaksi baru. */
+async function denganKunci(db, tabel, ids, kerja) {
+  if (!db._als.getStore()) return transaksi(db, async () => await denganKunci(db, tabel, ids, kerja));
+  await kunciBaris(db, tabel, [].concat(ids).map((x) => parseInt(x, 10)).filter((x) => x > 0)); // id tak sah: tak ada yang dikunci, pesan "tidak ditemukan" tetap dari kerja
+  return kerja();
+}
+
 /** Beberapa perubahan sekaligus: gagal satu, batal semua. Di dalam transaksi menjadi SAVEPOINT bersarang. */
 async function transaksi(db, kerja) {
   const dalam = db._als.getStore();
@@ -162,4 +169,4 @@ async function titikSimpan(db, nama, kerja) {
   }
 }
 
-module.exports = { bukaPool, cekNamaDb, terjemah, transaksi, titikSimpan, kunciBaris, PESAN_SIBUK };
+module.exports = { bukaPool, cekNamaDb, terjemah, transaksi, titikSimpan, kunciBaris, denganKunci, PESAN_SIBUK };

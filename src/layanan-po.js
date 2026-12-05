@@ -5,7 +5,7 @@
 //   selesai  -> semua barang datang, atau PO ditutup manual
 //   batal    -> dibatalkan sebelum ada barang yang datang
 // Jumlah yang sudah datang dihitung dari dokumen Barang Masuk yang diposting untuk PO ini.
-const { transaksi } = require('./db');
+const { transaksi, kunciBaris, denganKunci } = require('./db');
 const { sekarang, hariIni } = require('./waktu');
 const { nomorBerikut } = require('./penomoran');
 const pemasok = require('./layanan-pemasok');
@@ -177,6 +177,8 @@ async function simpanDraf(db, id, isian, oleh = '') {
   if (!(ppn >= 0 && ppn <= 100)) throw new Error('Tarif PPN harus angka antara 0 dan 100.');
   const termasuk = ppn && isian.harga_termasuk_ppn ? 1 : 0;
   return transaksi(db, async () => {
+    await kunciBaris(db, 'pengajuan', parseInt(isian.pengajuan_id, 10) || []); // urut abjad: pengajuan lalu po
+    await kunciBaris(db, 'po', parseInt(id, 10) || []);
     let idPo = parseInt(id, 10) || 0;
     // Draf yang dilanjutkan tetap milik perusahaan pembuatnya; PO baru milik perusahaan yang sedang dibuka.
     const milik = idPo ? ((await ambilKepala(db, idPo)).perusahaan_id || await perusahaan.utama(db)) : (isian.perusahaan_induk || await perusahaan.untukDokumen(db, isian.perusahaan_id));
@@ -205,11 +207,13 @@ async function simpanDraf(db, id, isian, oleh = '') {
 
 /** Terbitkan PO: mendapat nomor dan menunggu barang datang. */
 async function pesan(db, id, oleh = '') {
-  const p = await ambilKepala(db, id);
-  if (p.status !== 'draf') throw new Error('PO ini sudah dipesan atau dibatalkan.');
-  const nomor = await nomorBerikut(db, 'po', p.tanggal);
-  await db.prepare("UPDATE po SET status = 'dipesan', nomor = ?, dipesan_oleh = ?, dipesan_pada = ? WHERE id = ?").run(nomor, oleh, sekarang(), p.id);
-  return nomor;
+  return denganKunci(db, 'po', id, async () => {
+    const p = await ambilKepala(db, id);
+    if (p.status !== 'draf') throw new Error('PO ini sudah dipesan atau dibatalkan.');
+    const nomor = await nomorBerikut(db, 'po', p.tanggal);
+    await db.prepare("UPDATE po SET status = 'dipesan', nomor = ?, dipesan_oleh = ?, dipesan_pada = ? WHERE id = ?").run(nomor, oleh, sekarang(), p.id);
+    return nomor;
+  });
 }
 
 /**
@@ -262,22 +266,27 @@ const ALASAN_TUTUP = ['Periode PO expired', 'PO selesai'];
 
 /** Tutup PO yang datangnya kurang / lebih: alasan dipilih dari ALASAN_TUTUP, catatan opsional. */
 async function tutup(db, id, { alasan, catatan } = {}, oleh = '') {
-  const p = await ambilKepala(db, id);
-  if (!['dipesan', 'sebagian'].includes(p.status)) throw new Error('Hanya PO yang sedang berjalan yang bisa ditutup.');
-  if (!ALASAN_TUTUP.includes(alasan)) throw new Error('Pilih alasan menutup PO.');
-  const sebab = teks(catatan, 200) ? `${alasan}: ${teks(catatan, 200)}` : alasan;
-  await db.prepare("UPDATE po SET status = 'selesai', ditutup_oleh = ?, ditutup_pada = ?, alasan_tutup = ? WHERE id = ?").run(oleh, sekarang(), sebab, p.id);
-  return true;
+  return denganKunci(db, 'po', id, async () => {
+    const p = await ambilKepala(db, id);
+    if (!['dipesan', 'sebagian'].includes(p.status)) throw new Error('Hanya PO yang sedang berjalan yang bisa ditutup.');
+    if (!ALASAN_TUTUP.includes(alasan)) throw new Error('Pilih alasan menutup PO.');
+    const sebab = teks(catatan, 200) ? `${alasan}: ${teks(catatan, 200)}` : alasan;
+    await db.prepare("UPDATE po SET status = 'selesai', ditutup_oleh = ?, ditutup_pada = ?, alasan_tutup = ? WHERE id = ?").run(oleh, sekarang(), sebab, p.id);
+    return true;
+  });
 }
 
 /** Batalkan PO yang belum ada barang datang. Pengajuan asalnya kembali "disetujui" supaya bisa dibuatkan PO lagi. */
 async function batalkan(db, id, alasan = '', oleh = '') {
-  const p = await ambilKepala(db, id);
-  if (!['draf', 'dipesan'].includes(p.status)) throw new Error('PO yang barangnya sudah datang tidak bisa dibatalkan. Tutup PO-nya kalau sisanya tidak jadi dikirim.');
-  if (await db.prepare("SELECT 1 AS x FROM terima WHERE po_id = ? AND status <> 'batal'").get(p.id)) throw new Error('Masih ada dokumen Barang Masuk (draf) untuk PO ini. Buang dulu drafnya.');
-  const sebab = teks(alasan, 200);
-  if (p.status === 'dipesan' && sebab.length < 3) throw new Error('Tulis alasan pembatalan.');
+  const awal = await ambilKepala(db, id); // id pengajuan dibaca dulu tanpa kunci (tidak berubah sesudah PO dibuat)
   return transaksi(db, async () => {
+    await kunciBaris(db, 'pengajuan', awal.pengajuan_id || []); // urut abjad: pengajuan lalu po
+    await kunciBaris(db, 'po', awal.id);
+    const p = await ambilKepala(db, id);
+    if (!['draf', 'dipesan'].includes(p.status)) throw new Error('PO yang barangnya sudah datang tidak bisa dibatalkan. Tutup PO-nya kalau sisanya tidak jadi dikirim.');
+    if (await db.prepare("SELECT 1 AS x FROM terima WHERE po_id = ? AND status <> 'batal'").get(p.id)) throw new Error('Masih ada dokumen Barang Masuk (draf) untuk PO ini. Buang dulu drafnya.');
+    const sebab = teks(alasan, 200);
+    if (p.status === 'dipesan' && sebab.length < 3) throw new Error('Tulis alasan pembatalan.');
     await db.prepare("UPDATE po SET status = 'batal', ditutup_oleh = ?, ditutup_pada = ?, alasan_tutup = ? WHERE id = ?").run(oleh, sekarang(), sebab, p.id);
     if (p.pengajuan_id) await db.prepare("UPDATE pengajuan SET status = 'disetujui', po_id = NULL WHERE id = ? AND status = 'jadi_po'").run(p.pengajuan_id);
     return true;

@@ -5,7 +5,7 @@
 //   batal   -> dibatalkan (kalau sudah dikirim, stoknya dikembalikan)
 // Baris yang berasal dari menu Barang Rijek (rijek_id terisi) TIDAK mengurangi stok lagi, karena
 // barang rijek memang sudah keluar dari stok bagus.
-const { transaksi } = require('./db');
+const { transaksi, kunciBaris, denganKunci } = require('./db');
 const { sekarang } = require('./waktu');
 const stok = require('./layanan-stok');
 const { nomorBerikut } = require('./penomoran');
@@ -67,6 +67,8 @@ async function simpanDraf(db, id, isian, oleh = '') {
   const poId = parseInt(isian.po_id, 10) || null;
   if (poId && (await db.prepare('SELECT pemasok_id FROM po WHERE id = ?').get(poId) || {}).pemasok_id !== s.id) throw new Error('PO itu bukan milik pemasok ini.');
   return transaksi(db, async () => {
+    await kunciBaris(db, 'retur_beli', parseInt(id, 10) || []); // urut abjad: retur_beli lalu rijek
+    await kunciBaris(db, 'rijek', (isian.items || []).map((i) => parseInt(i && i.rijek_id, 10)).filter((x) => x > 0));
     let idR = parseInt(id, 10) || 0;
     const milik = idR ? ((await ambilKepala(db, idR)).perusahaan_id || await require('./layanan-perusahaan').utama(db)) : await require('./layanan-perusahaan').untukDokumen(db, isian.perusahaan_id);
     // Baris dari Barang Rijek tidak digabung dengan baris biasa, jadi dirapikan terpisah.
@@ -105,6 +107,9 @@ async function kirim(db, id, oleh = '') {
   if (r.status !== 'draf') throw new Error('Retur ini sudah dikirim atau dibatalkan.');
   const nomor = await nomorBerikut(db, 'retur_beli', r.tanggal);
   return transaksi(db, async () => {
+    // Status dibaca ulang di bawah kunci: cek di luar hanya supaya nomor tidak terbuang (nomor tetap diambil di luar tx).
+    await kunciBaris(db, 'retur_beli', r.id);
+    if ((await ambilKepala(db, id)).status !== 'draf') throw new Error('Retur ini sudah dikirim atau dibatalkan.');
     for (const i of await db.prepare('SELECT barang_id, jumlah, rijek_id FROM retur_beli_item WHERE retur_id = ?').all(r.id)) {
       if (!i.rijek_id) await stok.catatMutasi(db, i.barang_id, -i.jumlah, 'retur_pemasok', `${nomor}: ${teks(r.alasan, 120)}`, oleh);
     }
@@ -118,48 +123,54 @@ async function kirim(db, id, oleh = '') {
  * Barang pengganti dicatat seperti biasa lewat menu Barang Masuk.
  */
 async function selesaikan(db, id, { penyelesaian, nilai, tagihan_id, akun_id, catatan = '' }, oleh = '') {
-  const r = await ambilKepala(db, id);
-  if (r.status !== 'dikirim') throw new Error('Hanya retur yang sudah dikirim yang bisa diselesaikan.');
-  if (!PENYELESAIAN[penyelesaian]) throw new Error('Pilih cara penyelesaian.');
-  let uang = null;
-  if (penyelesaian !== 'ganti_barang') {
-    uang = Math.round(Number(nilai));
-    if (!(uang > 0)) throw new Error('Isi nilai rupiah yang dipotong atau dikembalikan.');
-  }
-  const idTagihan = penyelesaian === 'potong_tagihan' ? parseInt(tagihan_id, 10) || 0 : null;
-  if (penyelesaian === 'potong_tagihan') {
-    const t = await db.prepare('SELECT pemasok_id FROM tagihan WHERE id = ?').get(idTagihan);
-    if (!t) throw new Error('Pilih tagihan yang dipotong.');
-    if (t.pemasok_id !== r.pemasok_id) throw new Error('Tagihan itu bukan milik pemasok ini.');
-  }
-  return transaksi(db, async () => {
-    if (idTagihan) await tagihan.bayar(db, idTagihan, { tanggal: r.tanggal, jumlah: uang, cara: 'retur', catatan: `Retur ${r.nomor}`, retur_beli_id: r.id }, oleh);
-    // Uang kembali: kalau akun dipilih, saldo akun itu bertambah.
-    if (penyelesaian === 'uang_kembali' && parseInt(akun_id, 10)) {
-      const namaPemasok = (await db.prepare('SELECT nama FROM pemasok WHERE id = ?').get(r.pemasok_id) || {}).nama || '';
-      await kas.catat(db, { akun_id, arah: 'masuk', jumlah: uang, kategori: 'retur_beli', keterangan: `Uang kembali retur ${r.nomor} · ${namaPemasok}` }, oleh, { sumber: 'retur_beli', ref_id: r.id, untuk: r.perusahaan_id || undefined });
+  return denganKunci(db, 'retur_beli', id, async () => {
+    await kunciBaris(db, 'tagihan', penyelesaian === 'potong_tagihan' ? parseInt(tagihan_id, 10) || [] : []); // urut abjad: retur_beli lalu tagihan
+    const r = await ambilKepala(db, id);
+    if (r.status !== 'dikirim') throw new Error('Hanya retur yang sudah dikirim yang bisa diselesaikan.');
+    if (!PENYELESAIAN[penyelesaian]) throw new Error('Pilih cara penyelesaian.');
+    let uang = null;
+    if (penyelesaian !== 'ganti_barang') {
+      uang = Math.round(Number(nilai));
+      if (!(uang > 0)) throw new Error('Isi nilai rupiah yang dipotong atau dikembalikan.');
     }
-    await db.prepare("UPDATE retur_beli SET status = 'selesai', penyelesaian = ?, nilai_selesai = ?, tagihan_id = ?, catatan_selesai = ?, selesai_oleh = ?, selesai_pada = ? WHERE id = ?")
-      .run(penyelesaian, uang, idTagihan, teks(catatan, 300), oleh, sekarang(), r.id);
-    return true;
+    const idTagihan = penyelesaian === 'potong_tagihan' ? parseInt(tagihan_id, 10) || 0 : null;
+    if (penyelesaian === 'potong_tagihan') {
+      const t = await db.prepare('SELECT pemasok_id FROM tagihan WHERE id = ?').get(idTagihan);
+      if (!t) throw new Error('Pilih tagihan yang dipotong.');
+      if (t.pemasok_id !== r.pemasok_id) throw new Error('Tagihan itu bukan milik pemasok ini.');
+    }
+    return transaksi(db, async () => {
+      if (idTagihan) await tagihan.bayar(db, idTagihan, { tanggal: r.tanggal, jumlah: uang, cara: 'retur', catatan: `Retur ${r.nomor}`, retur_beli_id: r.id }, oleh);
+      // Uang kembali: kalau akun dipilih, saldo akun itu bertambah.
+      if (penyelesaian === 'uang_kembali' && parseInt(akun_id, 10)) {
+        const namaPemasok = (await db.prepare('SELECT nama FROM pemasok WHERE id = ?').get(r.pemasok_id) || {}).nama || '';
+        await kas.catat(db, { akun_id, arah: 'masuk', jumlah: uang, kategori: 'retur_beli', keterangan: `Uang kembali retur ${r.nomor} · ${namaPemasok}` }, oleh, { sumber: 'retur_beli', ref_id: r.id, untuk: r.perusahaan_id || undefined });
+      }
+      await db.prepare("UPDATE retur_beli SET status = 'selesai', penyelesaian = ?, nilai_selesai = ?, tagihan_id = ?, catatan_selesai = ?, selesai_oleh = ?, selesai_pada = ? WHERE id = ?")
+        .run(penyelesaian, uang, idTagihan, teks(catatan, 300), oleh, sekarang(), r.id);
+      return true;
+    });
   });
 }
 
 /** Batalkan. Retur yang sudah dikirim: stoknya dikembalikan. Retur yang sudah selesai: potongan tagihannya ikut dihapus. */
 async function batalkan(db, id, oleh = '') {
-  const r = await ambilKepala(db, id);
-  if (r.status === 'batal') throw new Error('Retur ini sudah dibatalkan.');
-  return transaksi(db, async () => {
-    if (r.status !== 'draf') {
-      for (const i of await db.prepare('SELECT barang_id, jumlah, rijek_id FROM retur_beli_item WHERE retur_id = ?').all(r.id)) {
-        if (!i.rijek_id) await stok.catatMutasi(db, i.barang_id, i.jumlah, 'batal_retur_pemasok', `${r.nomor} dibatalkan`, oleh);
+  return denganKunci(db, 'retur_beli', id, async () => {
+    const r = await ambilKepala(db, id);
+    if (r.status === 'batal') throw new Error('Retur ini sudah dibatalkan.');
+    await kunciBaris(db, 'tagihan', r.tagihan_id || []); // potongan tagihannya ikut dihapus; urut abjad sesudah retur_beli
+    return transaksi(db, async () => {
+      if (r.status !== 'draf') {
+        for (const i of await db.prepare('SELECT barang_id, jumlah, rijek_id FROM retur_beli_item WHERE retur_id = ?').all(r.id)) {
+          if (!i.rijek_id) await stok.catatMutasi(db, i.barang_id, i.jumlah, 'batal_retur_pemasok', `${r.nomor} dibatalkan`, oleh);
+        }
+        await db.prepare('DELETE FROM tagihan_bayar WHERE retur_beli_id = ?').run(r.id);
+        await kas.hapusDariSumber(db, 'retur_beli', r.id);
       }
-      await db.prepare('DELETE FROM tagihan_bayar WHERE retur_beli_id = ?').run(r.id);
-      await kas.hapusDariSumber(db, 'retur_beli', r.id);
-    }
-    await db.prepare('UPDATE rijek SET retur_beli_id = NULL WHERE retur_beli_id = ?').run(r.id);
-    await db.prepare("UPDATE retur_beli SET status = 'batal' WHERE id = ?").run(r.id);
-    return true;
+      await db.prepare('UPDATE rijek SET retur_beli_id = NULL WHERE retur_beli_id = ?').run(r.id);
+      await db.prepare("UPDATE retur_beli SET status = 'batal' WHERE id = ?").run(r.id);
+      return true;
+    });
   });
 }
 

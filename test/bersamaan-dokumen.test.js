@@ -1,0 +1,83 @@
+// Fase 3: status dokumen dibaca di bawah kunci barisnya, jadi dua pengguna tidak bisa memproses dokumen yang sama dua kali.
+// Tiap transaksi() tingkat atas memakai koneksinya sendiri, jadi A dan B berjalan di dua koneksi (lihat bantu.bersamaan).
+const { test } = require('node:test');
+const assert = require('node:assert');
+const { dbUji, bersamaan } = require('./bantu');
+const { buatPo } = require('./bantu-po');
+const terima = require('../src/layanan-terima');
+const stok = require('../src/layanan-stok');
+const kas = require('../src/layanan-kas');
+const pos = require('../src/layanan-pos');
+const transfer = require('../src/layanan-transfer');
+const perusahaan = require('../src/layanan-perusahaan');
+
+const T = { timeout: 20000 };
+
+async function drafTerima(db, idP) {
+  const idPo = await buatPo(db, idP, [{ kode: 'A', jumlah: 10 }]);
+  const id = await terima.simpanDraf(db, 0, { po_id: idPo, tanggal: '2026-12-04', items: [{ kode: 'A', jumlah: 10 }] }, 'uji', { bolehHarga: true });
+  return { idPo, id, barang: (await stok.cariBarang(db, 'A', idP)).id };
+}
+
+test('dua penerimaan atas PO yang sama', T, async () => {
+  const { db, idP } = await dbUji();
+  const { id, barang } = await drafTerima(db, idP);
+  const posting = async () => await terima.posting(db, id, 'uji');
+  const { hasil: [a, b], tertahan } = await bersamaan(db, posting, posting);
+  assert.strictEqual(a.status, 'fulfilled');
+  assert.strictEqual(b.status, 'rejected');
+  assert.strictEqual(b.reason.message, 'Dokumen ini sudah diposting atau dibatalkan.');
+  assert.strictEqual((await stok.ambilBarang(db, barang)).stok, 10);
+  assert.ok(tertahan);
+});
+
+test('dua pembatalan dokumen yang sama', T, async () => {
+  const { db, idP } = await dbUji();
+  const { id, barang } = await drafTerima(db, idP);
+  await terima.posting(db, id, 'uji');
+  const batal = async () => await terima.batalkan(db, id, 'salah input', 'uji');
+  const { hasil: [a, b], tertahan } = await bersamaan(db, batal, batal);
+  assert.strictEqual(a.status, 'fulfilled');
+  assert.strictEqual(b.status, 'rejected');
+  assert.strictEqual(b.reason.message, 'Dokumen ini sudah dibatalkan.');
+  assert.strictEqual((await db.prepare("SELECT COUNT(*) AS n FROM mutasi_stok WHERE barang_id = ? AND jenis = 'batal_masuk'").get(barang)).n, 1);
+  assert.strictEqual((await stok.ambilBarang(db, barang)).stok, 0);
+  assert.ok(tertahan);
+});
+
+test('dua pembatalan penjualan kasir yang sama', T, async () => {
+  const { db, idP } = await dbUji();
+  const laci = await kas.simpanAkun(db, 0, { nama: 'Laci Kios', jenis: 'kas' }, { lingkup: idP });
+  const toko = Number((await db.prepare("INSERT INTO toko (marketplace, nama, dibuat, perusahaan_id, akun_kas_id) VALUES ('offline', 'Kios', '2026-12-01', ?, ?)").run(idP, laci)).lastInsertRowid);
+  const barang = Number((await db.prepare("INSERT INTO barang (kode, nama, dibuat, perusahaan_id, harga_jual) VALUES ('B1', 'B1', '2026-12-07', ?, 5000)").run(idP)).lastInsertRowid);
+  await stok.catatMutasi(db, barang, 5, 'masuk', 'stok awal', 'uji');
+  const kasir = { id: 1, nama: 'Kasir', lingkup: idP };
+  const jaga = await pos.mulaiJaga(db, { toko_id: toko, uang_awal: 0 }, kasir);
+  const { id } = await pos.jual(db, jaga, { items: [{ barang_id: barang, jumlah: 2 }], cara_bayar: 'tunai', dibayar: 10000 }, kasir);
+  const batal = async () => await pos.batalJual(db, id, { alasan: 'salah ketik' }, 'uji');
+  const { hasil: [a, b], tertahan } = await bersamaan(db, batal, batal);
+  assert.strictEqual(a.status, 'fulfilled');
+  assert.strictEqual(b.status, 'rejected');
+  assert.strictEqual(b.reason.message, 'Penjualan ini sudah dibatalkan.');
+  assert.strictEqual((await db.prepare("SELECT COUNT(*) AS n FROM mutasi_stok WHERE barang_id = ? AND jenis = 'batal_pos'").get(barang)).n, 1);
+  assert.strictEqual((await stok.ambilBarang(db, barang)).stok, 5);
+  assert.ok(tertahan);
+});
+
+test('dua pembatalan transfer yang sudah dikirim', T, async () => {
+  const { db, idP } = await dbUji();
+  const ke = await perusahaan.buat(db, { nama: 'Perusahaan Dua' });
+  const barang = Number((await db.prepare("INSERT INTO barang (kode, nama, dibuat, perusahaan_id, modal) VALUES ('B1', 'B1', '2026-12-07', ?, 1000)").run(idP)).lastInsertRowid);
+  await stok.catatMutasi(db, barang, 5, 'masuk', 'stok awal', 'uji');
+  const id = await transfer.minta(db, { dari_id: idP, ke_id: ke, items: [{ kode: 'B1', jumlah: 3 }] }, 'uji');
+  const [item] = (await transfer.detail(db, id)).items;
+  await transfer.kirim(db, id, { items: [{ id: item.id, dikirim: 3, harga: 1500 }] }, 'uji');
+  const batal = async () => await transfer.batalkan(db, id, 'tidak jadi', 'uji');
+  const { hasil: [a, b], tertahan } = await bersamaan(db, batal, batal);
+  assert.strictEqual(a.status, 'fulfilled');
+  assert.strictEqual(b.status, 'rejected');
+  assert.strictEqual(b.reason.message, 'Transfer ini sudah dibatalkan.');
+  assert.strictEqual((await db.prepare("SELECT COUNT(*) AS n FROM mutasi_stok WHERE barang_id = ? AND jenis = 'batal_transfer'").get(barang)).n, 1);
+  assert.strictEqual((await stok.ambilBarang(db, barang)).stok, 5);
+  assert.ok(tertahan);
+});

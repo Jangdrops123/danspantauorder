@@ -1,6 +1,7 @@
 // Pembelian > Tagihan Pemasok: tagihan (faktur) dari pemasok, jatuh temponya, dan pembayarannya.
 // Selama belum lunas, sisanya adalah HUTANG usaha ke pemasok.
 // Status dihitung dari pembayaran: belum dibayar -> dibayar sebagian -> lunas. Tagihan batal tidak dihitung.
+const { denganKunci } = require('./db');
 const { sekarang, hariIni } = require('./waktu');
 const { nomorBerikut } = require('./penomoran');
 const pemasok = require('./layanan-pemasok');
@@ -89,35 +90,37 @@ async function saranDariPo(db, poId) {
 
 /** `dalamTransaksi` = pemanggil sudah membuka transaksi (misalnya upload massal). */
 async function buat(db, isian, oleh = '', { dalamTransaksi = false } = {}) {
-  const s = await pemasok.ambil(db, isian.pemasok_id);
-  const tanggal = tanggalSah(isian.tanggal);
-  await pastikanTerbuka(db, tanggal);
-  const jumlah = uang(isian.jumlah, 'Nilai tagihan');
-  const poId = parseInt(isian.po_id, 10) || null;
-  let termin = s.termin_hari;
-  let ppnPersen = 0;
-  let idP = null;
-  if (poId) {
-    const po = await db.prepare('SELECT pemasok_id, termin_hari, status, ppn_persen, perusahaan_id FROM po WHERE id = ?').get(poId);
-    idP = po ? po.perusahaan_id : null; // tagihan ikut perusahaan PO-nya
-    if (!po || po.pemasok_id !== s.id) throw new Error('PO itu bukan milik pemasok ini.');
-    if (['draf', 'batal'].includes(po.status)) throw new Error('PO itu belum dipesan atau sudah dibatalkan.');
-    termin = po.termin_hari;
-    ppnPersen = po.ppn_persen || 0;
-  }
-  // Bagian PPN di dalam nilai tagihan. Dikosongkan = dihitung dari tarif PPN di PO-nya.
-  let ppn = Math.round((jumlah * ppnPersen) / (100 + ppnPersen));
-  if (isian.ppn !== undefined && isian.ppn !== null && isian.ppn !== '') {
-    ppn = Math.round(Number(isian.ppn));
-    if (!(ppn >= 0 && ppn <= jumlah)) throw new Error('Nilai PPN harus antara 0 dan nilai tagihan.');
-  }
-  const jatuhTempo = tanggalSah(isian.jatuh_tempo, false) || tambahHari(tanggal, termin || 0);
-  if (jatuhTempo < tanggal) throw new Error('Jatuh tempo tidak boleh sebelum tanggal tagihan.');
-  if (!idP) idP = await require('./layanan-perusahaan').untukDokumen(db, isian.perusahaan_id);
-  await pastikanTerbuka(db, tanggal, idP);
-  const nomor = await nomorBerikut(db, 'tagihan', tanggal, { dalamTransaksi });
-  return Number((await db.prepare(`INSERT INTO tagihan (nomor, no_faktur, no_faktur_pajak, pemasok_id, po_id, tanggal, jatuh_tempo, jumlah, ppn, catatan, dibuat_oleh, dibuat, perusahaan_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(nomor, teks(isian.no_faktur, 60), teks(isian.no_faktur_pajak, 40), s.id, poId, tanggal, jatuhTempo, jumlah, ppn, teks(isian.catatan, 300), oleh, sekarang(), idP)).lastInsertRowid);
+  return denganKunci(db, 'po', isian.po_id, async () => {
+    const s = await pemasok.ambil(db, isian.pemasok_id);
+    const tanggal = tanggalSah(isian.tanggal);
+    await pastikanTerbuka(db, tanggal);
+    const jumlah = uang(isian.jumlah, 'Nilai tagihan');
+    const poId = parseInt(isian.po_id, 10) || null;
+    let termin = s.termin_hari;
+    let ppnPersen = 0;
+    let idP = null;
+    if (poId) {
+      const po = await db.prepare('SELECT pemasok_id, termin_hari, status, ppn_persen, perusahaan_id FROM po WHERE id = ?').get(poId);
+      idP = po ? po.perusahaan_id : null; // tagihan ikut perusahaan PO-nya
+      if (!po || po.pemasok_id !== s.id) throw new Error('PO itu bukan milik pemasok ini.');
+      if (['draf', 'batal'].includes(po.status)) throw new Error('PO itu belum dipesan atau sudah dibatalkan.');
+      termin = po.termin_hari;
+      ppnPersen = po.ppn_persen || 0;
+    }
+    // Bagian PPN di dalam nilai tagihan. Dikosongkan = dihitung dari tarif PPN di PO-nya.
+    let ppn = Math.round((jumlah * ppnPersen) / (100 + ppnPersen));
+    if (isian.ppn !== undefined && isian.ppn !== null && isian.ppn !== '') {
+      ppn = Math.round(Number(isian.ppn));
+      if (!(ppn >= 0 && ppn <= jumlah)) throw new Error('Nilai PPN harus antara 0 dan nilai tagihan.');
+    }
+    const jatuhTempo = tanggalSah(isian.jatuh_tempo, false) || tambahHari(tanggal, termin || 0);
+    if (jatuhTempo < tanggal) throw new Error('Jatuh tempo tidak boleh sebelum tanggal tagihan.');
+    if (!idP) idP = await require('./layanan-perusahaan').untukDokumen(db, isian.perusahaan_id);
+    await pastikanTerbuka(db, tanggal, idP);
+    const nomor = await nomorBerikut(db, 'tagihan', tanggal, { dalamTransaksi });
+    return Number((await db.prepare(`INSERT INTO tagihan (nomor, no_faktur, no_faktur_pajak, pemasok_id, po_id, tanggal, jatuh_tempo, jumlah, ppn, catatan, dibuat_oleh, dibuat, perusahaan_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(nomor, teks(isian.no_faktur, 60), teks(isian.no_faktur_pajak, 40), s.id, poId, tanggal, jatuhTempo, jumlah, ppn, teks(isian.catatan, 300), oleh, sekarang(), idP)).lastInsertRowid);
+  });
 }
 
 /**
@@ -125,39 +128,47 @@ async function buat(db, isian, oleh = '', { dalamTransaksi = false } = {}) {
  * langsung berkurang. Pemanggil membungkusnya dalam transaksi supaya keduanya tercatat bersama.
  */
 async function bayar(db, id, { tanggal, jumlah, cara = 'transfer', catatan = '', retur_beli_id = null, akun_id = null }, oleh = '') {
-  const t = await ambilKepala(db, id);
-  if (t.batal) throw new Error('Tagihan ini sudah dibatalkan.');
-  if (!CARA[cara]) throw new Error('Cara pembayaran tidak dikenal.');
-  const n = uang(jumlah, 'Jumlah pembayaran');
-  if (n > t.sisa) throw new Error(`Pembayaran melebihi sisa tagihan (sisa Rp${t.sisa.toLocaleString('id-ID')}).`);
-  await pastikanTerbuka(db, tanggalSah(tanggal), t.perusahaan_id);
-  const idBayar = Number((await db.prepare('INSERT INTO tagihan_bayar (tagihan_id, tanggal, jumlah, cara, catatan, oleh, dibuat, retur_beli_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(t.id, tanggalSah(tanggal), n, cara, teks(catatan, 200), oleh, sekarang(), retur_beli_id)).lastInsertRowid);
-  if (parseInt(akun_id, 10)) {
-    const namaPemasok = (await db.prepare('SELECT nama FROM pemasok WHERE id = ?').get(t.pemasok_id) || {}).nama || '';
-    await kas.catat(db, { tanggal, akun_id, arah: 'keluar', jumlah: n, kategori: 'pembelian', keterangan: `Bayar tagihan ${t.nomor} · ${namaPemasok}` }, oleh, { sumber: 'tagihan', ref_id: idBayar, untuk: t.perusahaan_id || undefined });
-  }
-  return idBayar;
+  return denganKunci(db, 'tagihan', id, async () => {
+    const t = await ambilKepala(db, id);
+    if (t.batal) throw new Error('Tagihan ini sudah dibatalkan.');
+    if (!CARA[cara]) throw new Error('Cara pembayaran tidak dikenal.');
+    const n = uang(jumlah, 'Jumlah pembayaran');
+    if (n > t.sisa) throw new Error(`Pembayaran melebihi sisa tagihan (sisa Rp${t.sisa.toLocaleString('id-ID')}).`);
+    await pastikanTerbuka(db, tanggalSah(tanggal), t.perusahaan_id);
+    const idBayar = Number((await db.prepare('INSERT INTO tagihan_bayar (tagihan_id, tanggal, jumlah, cara, catatan, oleh, dibuat, retur_beli_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(t.id, tanggalSah(tanggal), n, cara, teks(catatan, 200), oleh, sekarang(), retur_beli_id)).lastInsertRowid);
+    if (parseInt(akun_id, 10)) {
+      const namaPemasok = (await db.prepare('SELECT nama FROM pemasok WHERE id = ?').get(t.pemasok_id) || {}).nama || '';
+      await kas.catat(db, { tanggal, akun_id, arah: 'keluar', jumlah: n, kategori: 'pembelian', keterangan: `Bayar tagihan ${t.nomor} · ${namaPemasok}` }, oleh, { sumber: 'tagihan', ref_id: idBayar, untuk: t.perusahaan_id || undefined });
+    }
+    return idBayar;
+  });
 }
 
 /** Hapus pembayaran yang salah catat. Potongan retur dihapus lewat pembatalan returnya. */
 async function hapusBayar(db, bayarId) {
-  const b = await db.prepare('SELECT * FROM tagihan_bayar WHERE id = ?').get(parseInt(bayarId, 10) || 0);
-  if (!b) throw new Error('Pembayaran tidak ditemukan.');
-  if (b.retur_beli_id) throw new Error('Potongan ini berasal dari Retur ke Pemasok dan tidak bisa dihapus dari sini.');
-  await pastikanTerbuka(db, b.tanggal);
-  await db.prepare('DELETE FROM tagihan_bayar WHERE id = ?').run(b.id);
-  await kas.hapusDariSumber(db, 'tagihan', b.id); // uangnya kembali ke saldo akun
-  return b.tagihan_id;
+  // Induk dibaca dulu tanpa kunci (pembayaran tidak pindah tagihan), lalu dikunci dan dibaca ulang.
+  const awal = await db.prepare('SELECT tagihan_id FROM tagihan_bayar WHERE id = ?').get(parseInt(bayarId, 10) || 0);
+  return denganKunci(db, 'tagihan', awal ? awal.tagihan_id : [], async () => {
+    const b = await db.prepare('SELECT * FROM tagihan_bayar WHERE id = ?').get(parseInt(bayarId, 10) || 0);
+    if (!b) throw new Error('Pembayaran tidak ditemukan.');
+    if (b.retur_beli_id) throw new Error('Potongan ini berasal dari Retur ke Pemasok dan tidak bisa dihapus dari sini.');
+    await pastikanTerbuka(db, b.tanggal);
+    await db.prepare('DELETE FROM tagihan_bayar WHERE id = ?').run(b.id);
+    await kas.hapusDariSumber(db, 'tagihan', b.id); // uangnya kembali ke saldo akun
+    return b.tagihan_id;
+  });
 }
 
 async function batalkan(db, id) {
-  const t = await ambilKepala(db, id);
-  if (t.batal) throw new Error('Tagihan ini sudah dibatalkan.');
-  if (t.dibayar > 0) throw new Error('Tagihan yang sudah ada pembayarannya tidak bisa dibatalkan. Hapus dulu pembayarannya.');
-  await pastikanTerbuka(db, t.tanggal, t.perusahaan_id);
-  await db.prepare('UPDATE tagihan SET batal = 1 WHERE id = ?').run(t.id);
-  return true;
+  return denganKunci(db, 'tagihan', id, async () => {
+    const t = await ambilKepala(db, id);
+    if (t.batal) throw new Error('Tagihan ini sudah dibatalkan.');
+    if (t.dibayar > 0) throw new Error('Tagihan yang sudah ada pembayarannya tidak bisa dibatalkan. Hapus dulu pembayarannya.');
+    await pastikanTerbuka(db, t.tanggal, t.perusahaan_id);
+    await db.prepare('UPDATE tagihan SET batal = 1 WHERE id = ?').run(t.id);
+    return true;
+  });
 }
 
 /** Total PPN masukan (PPN yang dibayar ke pemasok) dari tagihan dan nota pengeluaran bertanggal di bulan itu ("2026-11"). */
