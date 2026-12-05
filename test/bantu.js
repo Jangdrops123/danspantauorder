@@ -51,4 +51,17 @@ function fileExcel(baris) {
   return XLSX.write(buku, { type: 'buffer', bookType: 'xlsx' });
 }
 
-module.exports = { dbUji, fileExcel };
+/** Gerbang janji: `p` selesai saat `buka()` dipanggil. */
+const gerbang = () => { let buka; const p = new Promise((r) => { buka = r; }); return { p, buka }; };
+
+/** Tunggu sampai koneksi `pid` menunggu kunci (bukan tidur dengan waktu tebakan). Berhenti (false) bila `berhenti()` benar. */
+async function tungguTertahan(db, pid, berhenti = () => false) {
+  while (!berhenti()) {
+    const r = await db.prepare('SELECT COUNT(*) AS n FROM pg_locks WHERE pid = ? AND NOT granted').get(pid);
+    if (r.n > 0) return true;
+    await new Promise((ok) => setImmediate(ok));
+  }
+  return false;
+}
+
+module.exports = { dbUji, fileExcel, gerbang, tungguTertahan };

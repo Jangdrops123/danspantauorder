@@ -7,7 +7,7 @@
 //   Pembatalan : hanya selama giliran jaganya masih buka, dengan persetujuan pengelola. Faktur aslinya tidak
 //                dihapus; stok dan uangnya dikembalikan.
 // HPP tiap penjualan dicatat saat itu juga (HPP rata-rata barang + dus), supaya laba tidak berubah belakangan.
-const { transaksi } = require('./db');
+const { transaksi, kunciBaris } = require('./db');
 const { sekarang, hariIni, syaratTanggal } = require('./waktu');
 const stok = require('./layanan-stok');
 const kas = require('./layanan-kas');
@@ -151,6 +151,14 @@ async function jual(db, jagaId, isian, pengguna) {
 
   const plg = await pelanggan.untukJual(db, isian.pelanggan_id);
   return transaksi(db, async () => {
+    // (Task 5: kunci pos_jaga diambil di sini, sebelum barang.)
+    // Barang fisik (bundle diurai) dan dusnya dikunci sekaligus sebelum HPP dibaca dan sebelum nomor diambil.
+    const urai = [];
+    for (const b of baris) {
+      const fisik = new Map([...await stok.uraiBarang(db, b.id)].map(([idFisik, n]) => [idFisik, n * b.jumlah]));
+      urai.push([b, fisik, await stok.kemasanUntuk(db, fisik)]);
+    }
+    await kunciBaris(db, 'barang', urai.flatMap(([, fisik, dus]) => [...fisik.keys(), ...dus.keys()]));
     const tanggal = hariIni();
     const nomor = await nomorBerikut(db, 'kasir', tanggal, { dalamTransaksi: true });
     const idJual = Number((await db.prepare(`INSERT INTO pos_jual (nomor, jaga_id, toko_id, waktu, kasir, pelanggan, pelanggan_id, catatan, total, total_qty, hpp, cara_bayar, akun_id, dibayar, kembali)
@@ -160,9 +168,7 @@ async function jual(db, jagaId, isian, pengguna) {
     const tambahItem = db.prepare('INSERT INTO pos_jual_item (jual_id, barang_id, kode, nama, satuan, jumlah, harga, harga_master, hpp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
     const keluar = new Map(); // barang fisik + dus yang keluar dari stok
     let hppTotal = 0;
-    for (const b of baris) {
-      const fisik = new Map([...await stok.uraiBarang(db, b.id)].map(([idFisik, n]) => [idFisik, n * b.jumlah]));
-      const dus = await stok.kemasanUntuk(db, fisik);
+    for (const [b, fisik, dus] of urai) {
       let hpp = 0;
       for (const [idBarang, n] of [...fisik, ...dus]) {
         hpp += ((await stok.ambilBarang(db, idBarang)).modal || 0) * n;

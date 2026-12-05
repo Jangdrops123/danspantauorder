@@ -3,7 +3,18 @@
 // dari buku mutasi (setiap masuk / keluar dicatat), supaya asal-usul tiap angka bisa dilacak.
 const { sekarang, syaratTanggal } = require('./waktu');
 const perusahaan = require('./layanan-perusahaan');
-const { transaksi } = require('./db');
+const { transaksi, kunciBaris } = require('./db');
+
+/**
+ * Kunci baris barang `ids` (stok / HPP-nya akan dibaca lalu dipakai), lalu jalankan `kerja`.
+ * Di dalam transaksi: kunci ikut transaksi itu (sudah dikunci di awal alur = tidak menunggu lagi).
+ * Di luar transaksi: `kerja` dibungkus transaksi baru.
+ */
+async function denganKunciBarang(db, ids, kerja) {
+  if (!db._als.getStore()) return transaksi(db, async () => await denganKunciBarang(db, ids, kerja));
+  await kunciBaris(db, 'barang', ids);
+  return kerja();
+}
 
 /**
  * SKU pesanan bisa berisi beberapa barang yang digabung dengan tanda "+",
@@ -314,13 +325,15 @@ async function kunciModalLama(db, b) {
  * kecuali `koreksi` = true (membetulkan salah ketik: pesanan yang belum dikunci ikut harga baru).
  */
 async function ubahBarang(db, id, { nama, modal, stok_min, aktif, koreksi }) {
-  const b = await ambilBarang(db, id);
-  const m = modal === undefined || modal === '' ? b.modal : Number(modal);
-  const min = stok_min === undefined || stok_min === '' ? b.stok_min : bulat(stok_min, 'Stok minimum');
-  if (!(m >= 0) || min < 0) throw new Error('Modal dan stok minimum tidak boleh minus.');
-  if (b.modal > 0 && Math.round(m) !== b.modal && !koreksi) await kunciModalLama(db, b);
-  await db.prepare('UPDATE barang SET nama = ?, modal = ?, stok_min = ?, aktif = ? WHERE id = ?')
-    .run(String(nama ?? b.nama).trim().slice(0, 120) || b.kode, Math.round(m), min, aktif === undefined ? b.aktif : (aktif ? 1 : 0), id);
+  return denganKunciBarang(db, id, async () => {
+    const b = await ambilBarang(db, id);
+    const m = modal === undefined || modal === '' ? b.modal : Number(modal);
+    const min = stok_min === undefined || stok_min === '' ? b.stok_min : bulat(stok_min, 'Stok minimum');
+    if (!(m >= 0) || min < 0) throw new Error('Modal dan stok minimum tidak boleh minus.');
+    if (b.modal > 0 && Math.round(m) !== b.modal && !koreksi) await kunciModalLama(db, b);
+    await db.prepare('UPDATE barang SET nama = ?, modal = ?, stok_min = ?, aktif = ? WHERE id = ?')
+      .run(String(nama ?? b.nama).trim().slice(0, 120) || b.kode, Math.round(m), min, aktif === undefined ? b.aktif : (aktif ? 1 : 0), id);
+  });
 }
 
 async function catatMutasi(db, id, jumlah, jenis, catatan, oleh, modal = null) {
@@ -347,19 +360,21 @@ function rataRata(stokLama, modalLama, jumlah, harga) {
  * yang baru datang (bukan diganti harga baru); pesanan yang sudah keluar tetap memakai HPP lama.
  */
 async function stokMasuk(db, id, { jumlah, catatan = '', modal }, oleh = '') {
-  if ((await ambilBarang(db, id)).jenis === 'bundle') throw new Error('Bundle tidak punya stok sendiri. Tambahkan stok barang isinya.');
-  const n = bulat(jumlah, 'Jumlah');
-  if (n <= 0 || n > 100000) throw new Error('Jumlah masuk harus lebih dari 0.');
-  let harga = null;
-  if (modal !== undefined && modal !== null && modal !== '') {
-    harga = Math.round(Number(modal));
-    if (!(harga > 0)) throw new Error('Harga beli harus lebih dari 0, atau kosongkan.');
-    const b = await ambilBarang(db, id);
-    await ubahBarang(db, id, { modal: rataRata(b.stok, b.modal, n, harga) });
-    await db.prepare('UPDATE barang SET harga_beli_terakhir = ? WHERE id = ?').run(harga, id);
-  }
-  await catatMutasi(db, id, n, 'masuk', catatan, oleh, harga);
-  return ambilBarang(db, id);
+  return denganKunciBarang(db, id, async () => {
+    if ((await ambilBarang(db, id)).jenis === 'bundle') throw new Error('Bundle tidak punya stok sendiri. Tambahkan stok barang isinya.');
+    const n = bulat(jumlah, 'Jumlah');
+    if (n <= 0 || n > 100000) throw new Error('Jumlah masuk harus lebih dari 0.');
+    let harga = null;
+    if (modal !== undefined && modal !== null && modal !== '') {
+      harga = Math.round(Number(modal));
+      if (!(harga > 0)) throw new Error('Harga beli harus lebih dari 0, atau kosongkan.');
+      const b = await ambilBarang(db, id);
+      await ubahBarang(db, id, { modal: rataRata(b.stok, b.modal, n, harga) });
+      await db.prepare('UPDATE barang SET harga_beli_terakhir = ? WHERE id = ?').run(harga, id);
+    }
+    await catatMutasi(db, id, n, 'masuk', catatan, oleh, harga);
+    return ambilBarang(db, id);
+  });
 }
 
 /**
@@ -369,18 +384,20 @@ async function stokMasuk(db, id, { jumlah, catatan = '', modal }, oleh = '') {
  * Buku Besar; false = hanya stoknya yang berkurang (misalnya barang dipinjam, dititipkan, atau dipindah).
  */
 async function stokKeluar(db, id, { jumlah, alasan = '', biaya }, oleh = '') {
-  const b = await ambilBarang(db, id);
-  if (b.jenis === 'bundle') throw new Error('Bundle tidak punya stok sendiri. Keluarkan barang isinya.');
-  const n = bulat(jumlah, 'Jumlah');
-  if (n <= 0 || n > 100000) throw new Error('Jumlah keluar harus lebih dari 0.');
-  const sebab = String(alasan || '').replace(/\s+/g, ' ').trim();
-  if (sebab.length < 3) throw new Error('Tulis alasan barang keluar (misalnya: contoh untuk foto, dipakai sendiri, hilang).');
-  if (n > b.stok) throw new Error(`Stok ${b.kode} hanya ${b.stok}. Kalau stok fisiknya memang berbeda, betulkan dulu lewat Stok Opname.`);
-  if (biaya !== true && biaya !== false) throw new Error('Pilih dulu: barang keluar ini dicatat sebagai biaya atau tidak.');
-  if (biaya && !(b.modal > 0)) throw new Error(`HPP ${b.kode} belum diisi, jadi nilainya belum bisa dicatat sebagai biaya. Isi HPP-nya dulu di Stok Barang.`);
-  await catatMutasi(db, id, -n, 'keluar_manual', `${sebab}${biaya ? ' · jadi biaya' : ' · bukan biaya'}`, oleh, b.modal || null);
-  if (biaya) await db.prepare('UPDATE mutasi_stok SET biaya = 1 WHERE id = (SELECT MAX(id) FROM mutasi_stok WHERE barang_id = ?)').run(id);
-  return ambilBarang(db, id);
+  return denganKunciBarang(db, id, async () => {
+    const b = await ambilBarang(db, id);
+    if (b.jenis === 'bundle') throw new Error('Bundle tidak punya stok sendiri. Keluarkan barang isinya.');
+    const n = bulat(jumlah, 'Jumlah');
+    if (n <= 0 || n > 100000) throw new Error('Jumlah keluar harus lebih dari 0.');
+    const sebab = String(alasan || '').replace(/\s+/g, ' ').trim();
+    if (sebab.length < 3) throw new Error('Tulis alasan barang keluar (misalnya: contoh untuk foto, dipakai sendiri, hilang).');
+    if (n > b.stok) throw new Error(`Stok ${b.kode} hanya ${b.stok}. Kalau stok fisiknya memang berbeda, betulkan dulu lewat Stok Opname.`);
+    if (biaya !== true && biaya !== false) throw new Error('Pilih dulu: barang keluar ini dicatat sebagai biaya atau tidak.');
+    if (biaya && !(b.modal > 0)) throw new Error(`HPP ${b.kode} belum diisi, jadi nilainya belum bisa dicatat sebagai biaya. Isi HPP-nya dulu di Stok Barang.`);
+    await catatMutasi(db, id, -n, 'keluar_manual', `${sebab}${biaya ? ' · jadi biaya' : ' · bukan biaya'}`, oleh, b.modal || null);
+    if (biaya) await db.prepare('UPDATE mutasi_stok SET biaya = 1 WHERE id = (SELECT MAX(id) FROM mutasi_stok WHERE barang_id = ?)').run(id);
+    return ambilBarang(db, id);
+  });
 }
 
 /** Baris barang dari form Stok Masuk / Stok Keluar menjadi [{ id, kode, jumlah, harga, catatan }]; kode harus terdaftar. */
@@ -402,6 +419,7 @@ async function stokMasukBanyak(db, { keterangan = '', items } = {}, oleh = '', i
   return transaksi(db, async () => {
     const baris = await barisGerak(db, items, idP);
     if (!baris.length) throw new Error('Isi minimal satu barang.');
+    await kunciBaris(db, 'barang', baris.map((b) => b.id)); // semua barang dikunci sekaligus sebelum loop
     for (const b of baris) await stokMasuk(db, b.id, { jumlah: b.jumlah, catatan: gabungCatatan(keterangan, b.catatan), modal: b.harga }, oleh);
     return { jumlah: baris.length, pcs: baris.reduce((s, b) => s + Number(b.jumlah), 0) };
   });
@@ -412,6 +430,7 @@ async function stokKeluarBanyak(db, { alasan = '', biaya, items } = {}, oleh = '
   return transaksi(db, async () => {
     const baris = await barisGerak(db, items, idP);
     if (!baris.length) throw new Error('Isi minimal satu barang.');
+    await kunciBaris(db, 'barang', baris.map((b) => b.id)); // semua barang dikunci sekaligus sebelum loop
     for (const b of baris) await stokKeluar(db, b.id, { jumlah: b.jumlah, alasan: gabungCatatan(alasan, b.catatan), biaya }, oleh);
     return { jumlah: baris.length, pcs: baris.reduce((s, b) => s + Number(b.jumlah), 0) };
   });
@@ -427,11 +446,13 @@ async function biayaKeluar(db, bulan, idPerusahaan = 0) {
 
 /** Stok opname: isi jumlah hasil hitung fisik; selisihnya dicatat sebagai koreksi. */
 async function stokOpname(db, id, { stok, catatan = '' }, oleh = '') {
-  const b = await ambilBarang(db, id);
-  const n = bulat(stok, 'Stok');
-  if (n < 0 || n > 1000000) throw new Error('Stok hasil hitung tidak boleh minus.');
-  if (n !== b.stok) await catatMutasi(db, id, n - b.stok, 'opname', catatan || `Hitung fisik: ${b.stok} menjadi ${n}`, oleh);
-  return ambilBarang(db, id);
+  return denganKunciBarang(db, id, async () => {
+    const b = await ambilBarang(db, id);
+    const n = bulat(stok, 'Stok');
+    if (n < 0 || n > 1000000) throw new Error('Stok hasil hitung tidak boleh minus.');
+    if (n !== b.stok) await catatMutasi(db, id, n - b.stok, 'opname', catatan || `Hitung fisik: ${b.stok} menjadi ${n}`, oleh);
+    return ambilBarang(db, id);
+  });
 }
 
 async function riwayatMutasi(db, id, batas = 100) {
@@ -469,5 +490,5 @@ async function semuaMutasi(db, { cari = '', jenis = '', dari = '', sampai = '', 
 module.exports = {
   semuaMutasi,
   pecahSku, pastikanBarang, cariBarang, skuBelumTerdaftar, daftarTunggu, kebutuhanOrder, sinkronStokOrder, daftarStok, ambilBarang,
-  ubahBarang, stokMasuk, stokKeluar, stokMasukBanyak, stokKeluarBanyak, biayaKeluar, stokOpname, riwayatMutasi, catatMutasi, rataRata, uraiBarang, kemasanUntuk,
+  denganKunciBarang, ubahBarang, stokMasuk, stokKeluar, stokMasukBanyak, stokKeluarBanyak, biayaKeluar, stokOpname, riwayatMutasi, catatMutasi, rataRata, uraiBarang, kemasanUntuk,
 };

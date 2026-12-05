@@ -164,7 +164,7 @@ Penomoran di semua baris = "ditangani Task 2"; kolom kunci menyebut `nomor_dokum
 | layanan-pos.js:jual | POST /pos/jual (rute-pos.js:34) | modal untuk HPP (stok hanya peringatan) | `pos_jaga` → `barang` ↑ (fisik + dus) → `nomor_dokumen` | sendiri | tidak | 3 |
 | layanan-pos.js:batalJual | POST /pos/jual/:id/batal (rute-pos.js:57) | `batal_pada`, jaga masih buka | `pos_jaga` → `pos_jual` (abjad) | sendiri (cek di luar) | tidak | 5 |
 | layanan-produk.js:tulisIsiBaru | produk.simpanRincian | — | ikut `barang` bundle | pemanggil | tidak | tidak perlu kunci: di bawah kunci barang bundle |
-| layanan-produk.js:simpanRincian | POST /stok/barang, POST /stok/barang/:id (rute-stok.js:55, :64), master.simpanBundle | tidak boleh jadi bundle bila ada riwayat stok | `barang` id | rute | tidak | 3 |
+| layanan-produk.js:simpanRincian | POST /stok/barang, POST /stok/barang/:id (rute-stok.js:55, :64), master.simpanBundle, desty-produk.olahSku (layanan-desty-produk.js:118; kunci diambil per SKU di dalam loop tarik produk, bukan di awal: tiap bundle satu barang, risiko deadlock kecil → 409) | tidak boleh jadi bundle bila ada riwayat stok | `barang` id | rute | tidak | 3 |
 | layanan-profil.js:simpanProfil | POST /profil (rute-admin.js:56) | — | — | tidak | tidak | tidak perlu kunci: tulis per kunci pengaturan |
 | layanan-profil.js:simpanLogo | POST /profil/logo (rute-admin.js:57) | — | — | tidak | fs di luar tx | tidak perlu kunci: berkas + simpanPengaturan |
 | layanan-profil.js:hapusLogo | POST /profil/logo/hapus (rute-admin.js:61) | — | — | tidak | fs di luar tx | tidak perlu kunci |

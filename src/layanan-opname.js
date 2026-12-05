@@ -6,7 +6,7 @@
 //   batal    -> dibatalkan, stok tidak berubah
 // Angka stok sistem dipotret saat sesi dibuat. Koreksi = hasil hitung - angka potret, jadi barang yang
 // keluar-masuk selama penghitungan tetap terhitung benar.
-const { transaksi } = require('./db');
+const { transaksi, kunciBaris } = require('./db');
 const { sekarang, hariIni, syaratTanggal } = require('./waktu');
 const XLSX = require('xlsx');
 const stok = require('./layanan-stok');
@@ -44,8 +44,11 @@ async function daftar(db, { dari = '', sampai = '', status = '', perusahaan: idP
 async function buat(db, { tanggal, cakupan = 'semua', lokasi_id, barang_ids, catatan = '', perusahaan_id }, oleh = '') {
   // Tiap perusahaan menghitung gudangnya sendiri, jadi satu sesi berjalan per perusahaan.
   const milik = await require('./layanan-perusahaan').untukDokumen(db, perusahaan_id);
-  const jalan = await db.prepare("SELECT nomor FROM opname WHERE status IN ('hitung', 'menunggu') AND perusahaan_id IS NOT DISTINCT FROM ? LIMIT 1").get(milik);
-  if (jalan) throw new Error(`Masih ada opname yang belum selesai (${jalan.nomor}). Selesaikan atau batalkan dulu.`);
+  const cekJalan = async () => {
+    const jalan = await db.prepare("SELECT nomor FROM opname WHERE status IN ('hitung', 'menunggu') AND perusahaan_id IS NOT DISTINCT FROM ? LIMIT 1").get(milik);
+    if (jalan) throw new Error(`Masih ada opname yang belum selesai (${jalan.nomor}). Selesaikan atau batalkan dulu.`);
+  };
+  await cekJalan();
   const tgl = /^\d{4}-\d{2}-\d{2}$/.test(String(tanggal || '')) ? tanggal : hariIni();
   let barang; let ket;
   if (cakupan === 'lokasi') {
@@ -70,6 +73,10 @@ async function buat(db, { tanggal, cakupan = 'semua', lokasi_id, barang_ids, cat
   if (!barang.length) throw new Error('Tidak ada barang untuk dihitung pada cakupan itu.');
   const nomor = await nomorBerikut(db, 'opname', tgl);
   return transaksi(db, async () => {
+    // Satu sesi per perusahaan: perusahaan dikunci lalu dicek ulang (perusahaan_id NULL: tanpa induk, balapan diterima).
+    if (milik) await kunciBaris(db, 'perusahaan', milik);
+    await cekJalan();
+    await kunciBaris(db, 'barang', barang.map((b) => b.id)); // stok sistem dipotret di bawah kunci
     const id = Number((await db.prepare(`INSERT INTO opname (nomor, tanggal, cakupan, catatan, status, dibuat_oleh, dibuat, perusahaan_id)
       VALUES (?, ?, ?, ?, 'hitung', ?, ?, ?)`).run(nomor, tgl, ket, teks(catatan, 300), oleh, sekarang(), milik)).lastInsertRowid);
     const tambah = db.prepare('INSERT INTO opname_item (opname_id, barang_id, stok_sistem) VALUES (?, ?, ?)');

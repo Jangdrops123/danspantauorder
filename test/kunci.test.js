@@ -2,26 +2,16 @@
 // Tiap transaksi() tingkat atas memakai koneksinya sendiri dari pool, jadi dua transaksi = dua koneksi.
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { dbUji } = require('./bantu');
+const { dbUji, gerbang, tungguTertahan } = require('./bantu');
 const { transaksi, titikSimpan, kunciBaris, PESAN_SIBUK } = require('../src/db');
 const { penanganGalat } = require('../src/rute');
 const { nomorBerikut, contohNomor } = require('../src/penomoran');
 const desty = require('../src/layanan-desty');
 
 const T = { timeout: 20000 }; // tes dengan gerbang: gagal cepat, jangan menggantung
-const gerbang = () => { let buka; const p = new Promise((r) => { buka = r; }); return { p, buka }; };
 
 async function siapBarang(db, n = 2) {
   for (let i = 1; i <= n; i++) await db.prepare("INSERT INTO barang (id, kode, dibuat) VALUES (?, ?, '2026-12-07')").run(i, `B${i}`);
-}
-
-/** Tunggu sampai koneksi `pid` menunggu kunci (bukan tidur dengan waktu tebakan). */
-async function tungguTertahan(db, pid) {
-  for (;;) {
-    const r = await db.prepare('SELECT COUNT(*) AS n FROM pg_locks WHERE pid = ? AND NOT granted').get(pid);
-    if (r.n > 0) return;
-    await new Promise((ok) => setImmediate(ok));
-  }
 }
 
 /** Jalankan penangan galat Express dengan res tiruan. */

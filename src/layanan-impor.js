@@ -8,7 +8,7 @@
 //      Upload ulang file yang sama aman karena data yang sudah ada diperbarui, bukan dibuat dobel.
 // Baris contoh (yang memuat tulisan "(contoh)") dan baris kosong dilewati.
 const XLSX = require('xlsx');
-const { transaksi, titikSimpan } = require('./db');
+const { transaksi, titikSimpan, kunciBaris } = require('./db');
 const { bacaFile, teks, angka, tanggal: bacaTanggal, cariJudul, ambil, rapikanJudul } = require('./baca-file');
 const pemasok = require('./layanan-pemasok');
 const karyawan = require('./layanan-karyawan');
@@ -265,6 +265,7 @@ const JENIS = {
       ['foto_link', 'Link Foto', false, 'https://contoh.com/aulet-cream-40.jpg', '', 'Alamat foto (https://). Diunduh setelah disimpan dan mengganti foto lama.', ['foto', 'url foto', 'link gambar']],
     ],
     simpan: async (db, b, oleh, lingkup) => master.simpanBarang(db, b, { perusahaan: await perusahaanKerja(db, lingkup), oleh }),
+    idBarang: async (db, baris, lingkup) => master.idBarangLama(db, baris.map((b) => teks(b.isi.kode)), await perusahaanKerja(db, lingkup)),
     rincian: async (db, b, oleh, lingkup) => master.simpanRincianSilang(db, b, { perusahaan: await perusahaanKerja(db, lingkup) }),
   },
   bundle: {
@@ -294,6 +295,7 @@ const JENIS = {
       return [...peta.values()];
     },
     simpan: async (db, b, oleh, lingkup) => master.simpanBundle(db, b, { perusahaan: await perusahaanKerja(db, lingkup), oleh }),
+    idBarang: async (db, baris, lingkup) => master.idBarangLama(db, baris.map((b) => teks(b.isi.sku)), await perusahaanKerja(db, lingkup)),
   },
   lokasi: {
     nama: 'Lokasi Rak Barang', izin: 'lokasi', menu: '#/lokasi', ket: 'Rak tempat tiap barang disimpan. Barangnya harus sudah terdaftar; rak yang belum ada dibuat otomatis.',
@@ -385,6 +387,8 @@ async function proses(db, kunci, buffer, { simulasi = true, lingkup = 0 } = {}, 
   let simpan = false;
   try {
     await transaksi(db, async () => {
+      // Barang lama yang disebut file dikunci sekaligus sebelum loop (barang baru tidak perlu kunci).
+      if (j.idBarang) await kunciBaris(db, 'barang', await j.idBarang(db, baris, lingkup));
       for (const b of baris) {
         // Kolom teks dirapikan; kolom lain (tanggal, angka, jam) diserahkan apa adanya ke penyimpannya.
         const kosong = j.kolom.filter((k) => k[2] && teks(b.isi[k[0]]) === '').map((k) => k[1]);

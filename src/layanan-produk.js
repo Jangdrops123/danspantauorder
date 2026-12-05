@@ -56,66 +56,68 @@ async function tulisIsiBaru(db, idBundle, rapi) {
  * Dipanggil setelah master.simpanBarang / stok.ubahBarang, di dalam transaksi yang sama.
  */
 async function simpanRincian(db, id, isian = {}) {
-  const b = await db.prepare('SELECT * FROM barang WHERE id = ?').get(id);
-  if (!b) throw new Error('Barang tidak ditemukan.');
-  const baru = {};
-  if (isian.barcode !== undefined) {
-    const bc = teks(isian.barcode, 60);
-    if (bc && await db.prepare('SELECT 1 AS x FROM barang WHERE lower(barcode) = lower(?::text) AND id <> ? AND perusahaan_id IS NOT DISTINCT FROM ?').get(bc, id, b.perusahaan_id)) throw new Error(`Barcode "${bc}" sudah dipakai barang lain.`);
-    baru.barcode = bc || null;
-  }
-  if (isian.satuan !== undefined) baru.satuan = teks(isian.satuan, 20) || 'pcs';
-  if (isian.kategori !== undefined) baru.kategori = teks(isian.kategori, 60) || null;
-  if (isian.harga_jual !== undefined && isian.harga_jual !== '') {
-    const h = Math.round(Number(isian.harga_jual));
-    if (!(h >= 0) || h > 1e10) throw new Error('Harga jual tidak sah.');
-    baru.harga_jual = h;
-  }
-
-  let jenis = b.jenis || 'satuan';
-  const jenisBaru = teks(isian.jenis, 20).toLowerCase();
-  if (jenisBaru && jenisBaru !== jenis) {
-    if (!JENIS[jenisBaru]) throw new Error('Jenis barang harus Satuan atau Bundle.');
-    if (jenisBaru === 'bundle') {
-      // SKU yang selama ini hanya keluar lewat pesanan boleh dijadikan bundle (pesanan lamanya tidak berubah).
-      // Yang pernah diisi stoknya sendiri (barang masuk, hitung fisik, keluar manual) tidak boleh: stok itu akan hilang dari daftar.
-      if (await db.prepare('SELECT 1 AS x FROM mutasi_stok WHERE barang_id = ? AND order_id IS NULL LIMIT 1').get(id)) throw new Error('Barang ini sudah punya riwayat stok sendiri (barang masuk atau hitung fisik), jadi tidak bisa dijadikan bundle. Buat kode baru untuk bundlenya.');
-      if (await db.prepare('SELECT 1 AS x FROM bundle_isi WHERE barang_id = ? LIMIT 1').get(id)) throw new Error('Barang ini menjadi isi bundle lain, jadi tidak bisa dijadikan bundle.');
-      if (await db.prepare('SELECT 1 AS x FROM barang WHERE kemasan_id = ? LIMIT 1').get(id)) throw new Error('Barang ini dipakai sebagai dus barang lain, jadi tidak bisa dijadikan bundle.');
+  return stok.denganKunciBarang(db, id, async () => {
+    const b = await db.prepare('SELECT * FROM barang WHERE id = ?').get(id);
+    if (!b) throw new Error('Barang tidak ditemukan.');
+    const baru = {};
+    if (isian.barcode !== undefined) {
+      const bc = teks(isian.barcode, 60);
+      if (bc && await db.prepare('SELECT 1 AS x FROM barang WHERE lower(barcode) = lower(?::text) AND id <> ? AND perusahaan_id IS NOT DISTINCT FROM ?').get(bc, id, b.perusahaan_id)) throw new Error(`Barcode "${bc}" sudah dipakai barang lain.`);
+      baru.barcode = bc || null;
     }
-    jenis = jenisBaru;
-    baru.jenis = jenis;
-  }
-
-  if (jenis === 'bundle') {
-    if (teks(isian.kemasan, 80)) throw new Error('Bundle tidak punya dus sendiri. Dus mengikuti tiap barang isinya.');
-    baru.kemasan_id = null;
-  } else if (isian.kemasan !== undefined) {
-    const k = teks(isian.kemasan, 80);
-    if (!k) baru.kemasan_id = null;
-    else {
-      const d = await cariKode(db, k, b.perusahaan_id);
-      if (!d) throw new Error(`Dus / kemasan "${k}" belum ada di daftar barang. Tambahkan dulu sebagai barang.`);
-      if (d.id === id) throw new Error('Barang tidak bisa menjadi dus untuk dirinya sendiri.');
-      if (d.jenis === 'bundle') throw new Error('Dus / kemasan harus barang satuan, bukan bundle.');
-      baru.kemasan_id = d.id;
+    if (isian.satuan !== undefined) baru.satuan = teks(isian.satuan, 20) || 'pcs';
+    if (isian.kategori !== undefined) baru.kategori = teks(isian.kategori, 60) || null;
+    if (isian.harga_jual !== undefined && isian.harga_jual !== '') {
+      const h = Math.round(Number(isian.harga_jual));
+      if (!(h >= 0) || h > 1e10) throw new Error('Harga jual tidak sah.');
+      baru.harga_jual = h;
     }
-  }
 
-  // Isi bundle diperiksa SEBELUM ada yang ditulis, supaya isian yang salah tidak meninggalkan perubahan separuh jalan.
-  let isiBaru = null;
-  if (jenis === 'bundle') {
-    if (isian.isi !== undefined) isiBaru = await periksaIsi(db, b, isian.isi);
-    else if (!(await isiBundle(db, id)).length) throw new Error('Bundle harus punya isi, minimal satu barang.');
-  }
+    let jenis = b.jenis || 'satuan';
+    const jenisBaru = teks(isian.jenis, 20).toLowerCase();
+    if (jenisBaru && jenisBaru !== jenis) {
+      if (!JENIS[jenisBaru]) throw new Error('Jenis barang harus Satuan atau Bundle.');
+      if (jenisBaru === 'bundle') {
+        // SKU yang selama ini hanya keluar lewat pesanan boleh dijadikan bundle (pesanan lamanya tidak berubah).
+        // Yang pernah diisi stoknya sendiri (barang masuk, hitung fisik, keluar manual) tidak boleh: stok itu akan hilang dari daftar.
+        if (await db.prepare('SELECT 1 AS x FROM mutasi_stok WHERE barang_id = ? AND order_id IS NULL LIMIT 1').get(id)) throw new Error('Barang ini sudah punya riwayat stok sendiri (barang masuk atau hitung fisik), jadi tidak bisa dijadikan bundle. Buat kode baru untuk bundlenya.');
+        if (await db.prepare('SELECT 1 AS x FROM bundle_isi WHERE barang_id = ? LIMIT 1').get(id)) throw new Error('Barang ini menjadi isi bundle lain, jadi tidak bisa dijadikan bundle.');
+        if (await db.prepare('SELECT 1 AS x FROM barang WHERE kemasan_id = ? LIMIT 1').get(id)) throw new Error('Barang ini dipakai sebagai dus barang lain, jadi tidak bisa dijadikan bundle.');
+      }
+      jenis = jenisBaru;
+      baru.jenis = jenis;
+    }
 
-  const kolom = Object.keys(baru);
-  if (kolom.length) await db.prepare(`UPDATE barang SET ${kolom.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...kolom.map((k) => baru[k]), id);
+    if (jenis === 'bundle') {
+      if (teks(isian.kemasan, 80)) throw new Error('Bundle tidak punya dus sendiri. Dus mengikuti tiap barang isinya.');
+      baru.kemasan_id = null;
+    } else if (isian.kemasan !== undefined) {
+      const k = teks(isian.kemasan, 80);
+      if (!k) baru.kemasan_id = null;
+      else {
+        const d = await cariKode(db, k, b.perusahaan_id);
+        if (!d) throw new Error(`Dus / kemasan "${k}" belum ada di daftar barang. Tambahkan dulu sebagai barang.`);
+        if (d.id === id) throw new Error('Barang tidak bisa menjadi dus untuk dirinya sendiri.');
+        if (d.jenis === 'bundle') throw new Error('Dus / kemasan harus barang satuan, bukan bundle.');
+        baru.kemasan_id = d.id;
+      }
+    }
 
-  if (jenis === 'bundle') {
-    if (isiBaru) await tulisIsiBaru(db, id, isiBaru);
-    await db.prepare('UPDATE barang SET modal = 0 WHERE id = ?').run(id); // HPP bundle dihitung dari isinya
-  } else await db.prepare('DELETE FROM bundle_isi WHERE bundle_id = ?').run(id);
+    // Isi bundle diperiksa SEBELUM ada yang ditulis, supaya isian yang salah tidak meninggalkan perubahan separuh jalan.
+    let isiBaru = null;
+    if (jenis === 'bundle') {
+      if (isian.isi !== undefined) isiBaru = await periksaIsi(db, b, isian.isi);
+      else if (!(await isiBundle(db, id)).length) throw new Error('Bundle harus punya isi, minimal satu barang.');
+    }
+
+    const kolom = Object.keys(baru);
+    if (kolom.length) await db.prepare(`UPDATE barang SET ${kolom.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...kolom.map((k) => baru[k]), id);
+
+    if (jenis === 'bundle') {
+      if (isiBaru) await tulisIsiBaru(db, id, isiBaru);
+      await db.prepare('UPDATE barang SET modal = 0 WHERE id = ?').run(id); // HPP bundle dihitung dari isinya
+    } else await db.prepare('DELETE FROM bundle_isi WHERE bundle_id = ?').run(id);
+  });
 }
 
 // ---------- Excel: ekspor (impornya lewat Upload Massal, jenis barang dan bundle) ----------
