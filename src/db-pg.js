@@ -37,12 +37,19 @@ class Janji extends Promise {
   then(...a) { this.dipakai = true; return super.then(...a); }
 }
 
+/** Nama database wajib ada dan bukan cadangan; dipanggil sebelum koneksi apa pun dibuka. */
+function cekNamaDb(nama) {
+  if (!nama || typeof nama !== 'string') throw new Error('Nama database wajib diisi (tidak boleh jatuh ke PGDATABASE).');
+  if (nama === 'pantau_cadangan') throw new Error('Database cadangan tidak boleh dipakai.');
+}
+
 /** Buka pool. `database` dari pemanggil (tidak jatuh ke PGDATABASE bila diisi). Host/port/user/sandi dari PG*. */
 async function bukaPool({ database, schema } = {}) {
+  cekNamaDb(database);
   if (schema && !/^[A-Za-z0-9_]+$/.test(schema)) throw new Error(`Nama skema tidak valid: ${schema}`);
   // Lewat parameter startup (bukan SET) supaya tidak ada query yang berebut dengan query pertama pemakai.
   const options = `-c lock_timeout=30s${schema ? ` -c search_path=${schema},public` : ''}`;
-  const pool = new Pool({ max: 10, types: tipe, options, ...(database ? { database } : {}) });
+  const pool = new Pool({ max: 10, types: tipe, options, database });
   pool.on('error', () => {}); // koneksi menganggur putus: pool membuat yang baru saat dibutuhkan
 
   const als = new AsyncLocalStorage();
@@ -63,7 +70,11 @@ async function bukaPool({ database, schema } = {}) {
     periksa.push(p);
     return p;
   };
-  const exe = () => als.getStore()?.client ?? pool;
+  const exe = () => {
+    const t = als.getStore();
+    if (t?.selesai) throw new Error('Query dijalankan setelah transaksi sudah selesai (kerja tertunda dari dalam transaksi).');
+    return t?.client ?? pool;
+  };
 
   return {
     lupaAwait,
@@ -76,7 +87,7 @@ async function bukaPool({ database, schema } = {}) {
         all: (...p) => janji(async () => (await exe().query({ text: teks, values: p })).rows),
         run: (...p) => janji(async () => {
           const r = await exe().query({ text: sisip ? `${teks} RETURNING *` : teks, values: p });
-          const b = sisip ? r.rows[0] : undefined;
+          const b = sisip ? r.rows[r.rows.length - 1] : undefined; // seperti SQLite: baris terakhir yang disisipkan
           return { changes: r.rowCount, lastInsertRowid: b && 'id' in b ? Number(b.id) : 0 };
         }),
       };
@@ -91,27 +102,32 @@ async function transaksi(db, kerja) {
   const dalam = db._als.getStore();
   if (dalam) return titikSimpan(db, `sp_${++dalam.n}`, kerja);
   const client = await db._pool.connect();
+  const toko = { client, n: 0, selesai: false };
+  let rusak; // bila ROLLBACK gagal, client dibuang (release(galat)) supaya tidak kembali ke pool dalam keadaan tak menentu
+  client.on('error', () => {}); // putus saat dipegang: ditangani lewat galat query berikutnya
   try {
     await client.query('BEGIN');
     let hasil;
     try {
-      hasil = await db._als.run({ client, n: 0 }, kerja);
+      hasil = await db._als.run(toko, kerja);
       await client.query('COMMIT');
     } catch (e) {
-      await client.query('ROLLBACK');
-      throw e;
+      try { await client.query('ROLLBACK'); } catch (e2) { rusak = e2; }
+      throw e; // galat asli, bukan galat rollback
     }
     return hasil;
   } finally {
-    client.release();
+    toko.selesai = true;
+    client.release(rusak);
   }
 }
 
 /** Bagian transaksi yang bisa dibatalkan sendiri. Di luar transaksi = transaksi biasa. */
 async function titikSimpan(db, nama, kerja) {
-  if (!/^[a-z_]+$/.test(nama)) throw new Error(`Nama titik simpan tidak valid: ${nama}`);
+  if (!/^[a-z_][a-z0-9_]*$/.test(nama)) throw new Error(`Nama titik simpan tidak valid: ${nama}`);
   const dalam = db._als.getStore();
   if (!dalam) return transaksi(db, kerja);
+  if (dalam.selesai) throw new Error('Titik simpan setelah transaksi sudah selesai.');
   const q = (s) => dalam.client.query(s);
   await q(`SAVEPOINT ${nama}`);
   try {
@@ -125,4 +141,4 @@ async function titikSimpan(db, nama, kerja) {
   }
 }
 
-module.exports = { bukaPool, terjemah, transaksi, titikSimpan };
+module.exports = { bukaPool, cekNamaDb, terjemah, transaksi, titikSimpan };

@@ -2,7 +2,7 @@
 process.env.DETEKTOR_AWAIT = '1';
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert');
-const { bukaPool, terjemah, transaksi, titikSimpan } = require('../src/db-pg');
+const { bukaPool, cekNamaDb, terjemah, transaksi, titikSimpan } = require('../src/db-pg');
 
 const DB_UJI = process.env.PGDATABASE_UJI || 'pantau_uji';
 const lewati = !process.env.PGUSER && 'PG* tidak diatur (.env tidak ada)';
@@ -49,14 +49,14 @@ test('lastInsertRowid', { skip: lewati }, async () => {
 
 test('pembantu ikut transaksi', { skip: lewati }, async () => {
   const tambah = async (d) => d.prepare('INSERT INTO t (x) VALUES (1)').run();
-  await assert.rejects(transaksi(db, async () => { await tambah(db); throw new Error('batal'); })); // tanpa-await: dibungkus assert.rejects / ditunggu belakangan
+  await assert.rejects(transaksi(db, async () => { await tambah(db); throw new Error('batal'); }), /^Error: batal$/); // tanpa-await: dibungkus assert.rejects / ditunggu belakangan
   assert.strictEqual((await db.prepare('SELECT COUNT(*) AS n FROM t').get()).n, 0);
 });
 
 test('transaksi bersarang = savepoint', { skip: lewati }, async () => {
   await transaksi(db, async () => {
     await db.prepare('INSERT INTO t (x) VALUES (1)').run();
-    await assert.rejects(transaksi(db, async () => { await db.prepare('INSERT INTO t (x) VALUES (2)').run(); throw new Error('x'); })); // tanpa-await: dibungkus assert.rejects / ditunggu belakangan
+    await assert.rejects(transaksi(db, async () => { await db.prepare('INSERT INTO t (x) VALUES (2)').run(); throw new Error('x'); }), /^Error: x$/); // tanpa-await: dibungkus assert.rejects / ditunggu belakangan
   });
   assert.deepStrictEqual((await db.prepare('SELECT x FROM t').all()).map((r) => r.x), [1]);
 });
@@ -65,17 +65,59 @@ test('dua transaksi bersamaan memakai client berbeda', { skip: lewati }, async (
   let lepas; const tunggu = new Promise((r) => { lepas = r; });
   const a = transaksi(db, async () => { await db.prepare('INSERT INTO t (x) VALUES (10)').run(); await tunggu; throw new Error('batal a'); }); // tanpa-await: dibungkus assert.rejects / ditunggu belakangan
   await transaksi(db, async () => { await db.prepare('INSERT INTO t (x) VALUES (20)').run(); });
-  lepas(); await assert.rejects(a);
+  lepas(); await assert.rejects(a, /batal a/);
   assert.deepStrictEqual((await db.prepare('SELECT x FROM t').all()).map((r) => r.x), [20]);
 });
 
 test('titikSimpan: batal sebagian, nama tidak valid ditolak', { skip: lewati }, async () => {
   await transaksi(db, async () => {
     await db.prepare('INSERT INTO t (x) VALUES (1)').run();
-    await assert.rejects(titikSimpan(db, 'bagian', async () => { await db.prepare('INSERT INTO t (x) VALUES (2)').run(); throw new Error('x'); })); // tanpa-await: dibungkus assert.rejects / ditunggu belakangan
+    await assert.rejects(titikSimpan(db, 'bagian', async () => { await db.prepare('INSERT INTO t (x) VALUES (2)').run(); throw new Error('x'); }), /^Error: x$/); // tanpa-await: dibungkus assert.rejects / ditunggu belakangan
   });
   assert.deepStrictEqual((await db.prepare('SELECT x FROM t').all()).map((r) => r.x), [1]);
   await assert.rejects(titikSimpan(db, 'a;drop', async () => {}), /tidak valid/); // tanpa-await: dibungkus assert.rejects / ditunggu belakangan
+});
+
+test('lastInsertRowid = baris terakhir yang disisipkan', { skip: lewati }, async () => {
+  assert.strictEqual((await db.prepare('INSERT INTO t (x) VALUES (1), (2), (3)').run()).lastInsertRowid, 3);
+});
+
+// Sengaja hanya lewat cekNamaDb: tes tidak boleh pernah membuka koneksi ke pantau_cadangan, bahkan saat penjaganya belum ada.
+test('cekNamaDb menolak nama kosong dan database cadangan', () => {
+  for (const salah of [undefined, null, '']) assert.throws(() => cekNamaDb(salah), /database/);
+  assert.throws(() => cekNamaDb(['pantau', 'cadangan'].join('_')), /cadangan/);
+  assert.doesNotThrow(() => cekNamaDb('pantau_uji'));
+});
+
+test('bukaPool tanpa database ditolak (PGDATABASE sementara diarahkan ke nama yang tidak ada)', async () => {
+  const lama = process.env.PGDATABASE;
+  process.env.PGDATABASE = 'tidak_ada_xyz';
+  try {
+    await assert.rejects(bukaPool(), /database/); // tanpa-await: dibungkus assert.rejects
+    await assert.rejects(bukaPool({ schema: 'x' }), /database/); // tanpa-await: dibungkus assert.rejects
+  } finally { if (lama === undefined) delete process.env.PGDATABASE; else process.env.PGDATABASE = lama; }
+});
+
+test('ROLLBACK gagal: galat asli dilempar dan client dibuang, bukan dikembalikan ke pool', { skip: lewati }, async () => {
+  const asli = db._pool.connect.bind(db._pool);
+  let dilepas;
+  db._pool.connect = async () => { // client tiruan: ROLLBACK gagal
+    const c = await asli();
+    const q = c.query.bind(c);
+    return { query: (s) => (s === 'ROLLBACK' ? Promise.reject(new Error('rollback gagal')) : q(s)), release: (e) => { dilepas = e; c.release(e); }, on() {}, off() {} };
+  };
+  await assert.rejects(transaksi(db, async () => { throw new Error('galat asli'); }), /galat asli/); // tanpa-await: dibungkus assert.rejects
+  assert.ok(dilepas, 'client harus dilepas dengan galat (dibuang)');
+  db._pool.connect = asli;
+  assert.strictEqual((await db.prepare('SELECT 1 AS x').get()).x, 1);
+});
+
+test('kerja tertunda dari transaksi yang sudah selesai tidak memakai client-nya', { skip: lewati }, async () => {
+  let tertunda;
+  await transaksi(db, async () => {
+    tertunda = (async () => { await new Promise((r) => setTimeout(r, 30)); return db.prepare('SELECT 1 AS x').get(); })(); // tanpa-await: ditunggu di bawah
+  });
+  await assert.rejects(tertunda, /transaksi sudah selesai/);
 });
 
 test('detektor lupa-await mencatat', { skip: lewati }, async () => {

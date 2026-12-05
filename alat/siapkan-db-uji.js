@@ -1,8 +1,10 @@
 // Membuat database uji (bila belum ada) dengan aturan yang sama dengan aplikasi, lalu ekstensi citext.
 // Jalankan: node --env-file=.env alat/siapkan-db-uji.js [nama-database]
 const { Client } = require('pg');
+const { cekNamaDb } = require('../src/db-pg');
 
 async function siapkan(nama) {
+  cekNamaDb(nama);
   if (!/^[a-z_][a-z0-9_]*$/.test(nama)) throw new Error(`Nama database tidak valid: ${nama}`);
   const admin = new Client({ database: 'postgres' });
   await admin.connect();
