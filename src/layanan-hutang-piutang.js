@@ -132,7 +132,7 @@ async function daftar(db, { jenis = '', status = 'terbuka', cari = '', kini = ha
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
   const semua = (await db.prepare(`SELECT h.id, h.nomor, h.jenis, h.kategori, h.pihak, h.tanggal, h.jatuh_tempo, h.jumlah, h.keterangan, h.batal, ${SQL_DIBAYAR} AS dibayar,
       (SELECT p.nama FROM perusahaan p WHERE p.id = h.perusahaan_id) AS perusahaan
-    FROM hutang_piutang h WHERE (? = '' OR h.jenis = ?) AND (? = '' OR h.nomor ILIKE ? OR h.pihak ILIKE ? OR h.keterangan ILIKE ?) AND (${idP} = 0 OR h.perusahaan_id = ${idP})
+    FROM hutang_piutang h WHERE (? = '' OR h.jenis = ?) AND (? = '' OR h.nomor ILIKE ? ESCAPE '' OR h.pihak ILIKE ? ESCAPE '' OR h.keterangan ILIKE ? ESCAPE '') AND (${idP} = 0 OR h.perusahaan_id = ${idP})
     ORDER BY h.batal, h.jatuh_tempo IS NULL, h.jatuh_tempo, h.id LIMIT 1000`)
     .all(JENIS[jenis] ? jenis : '', jenis, kata, `%${kata}%`, `%${kata}%`, `%${kata}%`)).map((h) => lengkapi(h, kini));
   const saring = { terbuka: (h) => !h.batal && h.sisa > 0, lunas: (h) => h.status === 'lunas', batal: (h) => !!h.batal }[status];

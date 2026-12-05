@@ -141,7 +141,7 @@ async function catatDariBank(db, barisId, { kategori, keterangan, untuk }, oleh 
 /** Hapus baris bank satu akun pada satu bulan (untuk upload ulang file yang salah). */
 async function kosongkan(db, akunId, bulan) {
   if (!/^\d{4}-\d{2}$/.test(String(bulan))) throw new Error('Pilih bulannya.');
-  return Number((await db.prepare('DELETE FROM bank_baris WHERE akun_id = ? AND tanggal ILIKE ?').run(parseInt(akunId, 10) || 0, `${bulan}%`)).changes);
+  return Number((await db.prepare('DELETE FROM bank_baris WHERE akun_id = ? AND tanggal ILIKE ? ESCAPE \'\'').run(parseInt(akunId, 10) || 0, `${bulan}%`)).changes);
 }
 
 /** Keadaan rekonsiliasi satu akun pada satu bulan. */
@@ -150,8 +150,8 @@ async function ringkasan(db, akunId, bulan) {
   const bln = /^\d{4}-\d{2}$/.test(String(bulan)) ? bulan : hariIni().slice(0, 7);
   const bank = await db.prepare(`SELECT b.id, b.tanggal, b.jumlah, b.keterangan, b.saldo, b.abaikan, b.kas_mutasi_id,
       m.tanggal AS kas_tanggal, m.keterangan AS kas_keterangan
-    FROM bank_baris b LEFT JOIN kas_mutasi m ON m.id = b.kas_mutasi_id WHERE b.akun_id = ? AND b.tanggal ILIKE ? ORDER BY b.tanggal, b.id`).all(a.id, `${bln}%`);
-  const hanyaBuku = (await db.prepare(`SELECT m.id, m.tanggal, m.jumlah, m.keterangan, m.kategori FROM kas_mutasi m WHERE m.akun_id = ? AND m.tanggal ILIKE ?
+    FROM bank_baris b LEFT JOIN kas_mutasi m ON m.id = b.kas_mutasi_id WHERE b.akun_id = ? AND b.tanggal ILIKE ? ESCAPE '' ORDER BY b.tanggal, b.id`).all(a.id, `${bln}%`);
+  const hanyaBuku = (await db.prepare(`SELECT m.id, m.tanggal, m.jumlah, m.keterangan, m.kategori FROM kas_mutasi m WHERE m.akun_id = ? AND m.tanggal ILIKE ? ESCAPE ''
     AND NOT EXISTS (SELECT 1 FROM bank_baris b WHERE b.kas_mutasi_id = m.id) ORDER BY m.tanggal, m.id`).all(a.id, `${bln}%`))
     .map((m) => ({ ...m, nama_kategori: kas.NAMA_KATEGORI[m.kategori] || m.kategori }));
   const cocok = bank.filter((b) => b.kas_mutasi_id);

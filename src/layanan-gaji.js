@@ -122,8 +122,8 @@ function lengkapiSlip(s) {
 /** Hitung isi slip satu karyawan untuk satu bulan dari data yang ada. `lama` = slip draf sebelumnya (isian manualnya dipertahankan). */
 async function hitungSlip(db, k, bulan, lama = null) {
   const a = await karyawan.ambilAturan(db);
-  const absen = await db.prepare("SELECT COALESCE(SUM((status = 'hadir')::int), 0) AS hadir, COALESCE(SUM((status = 'alpha')::int), 0) AS alpha FROM absensi WHERE karyawan_id = ? AND tanggal ILIKE ?").get(k.id, `${bulan}%`);
-  const lembur = await db.prepare("SELECT COALESCE(SUM(jam), 0) AS jam, COALESCE(SUM(upah), 0) AS upah FROM lembur WHERE karyawan_id = ? AND status = 'disetujui' AND tanggal ILIKE ?").get(k.id, `${bulan}%`);
+  const absen = await db.prepare("SELECT COALESCE(SUM((status = 'hadir')::int), 0) AS hadir, COALESCE(SUM((status = 'alpha')::int), 0) AS alpha FROM absensi WHERE karyawan_id = ? AND tanggal ILIKE ? ESCAPE ''").get(k.id, `${bulan}%`);
+  const lembur = await db.prepare("SELECT COALESCE(SUM(jam), 0) AS jam, COALESCE(SUM(upah), 0) AS upah FROM lembur WHERE karyawan_id = ? AND status = 'disetujui' AND tanggal ILIKE ? ESCAPE ''").get(k.id, `${bulan}%`);
   const s = {
     karyawan_id: k.id, hadir: absen.hadir, alpha: absen.alpha, jam_lembur: lembur.jam,
     gaji_pokok: k.gaji_pokok, tunjangan: k.tunjangan, lembur: Math.round(lembur.upah),

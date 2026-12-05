@@ -80,14 +80,14 @@ async function rekap(db, bulan, karyawanId = 0) {
       COALESCE(SUM((a.status = 'hadir')::int), 0) AS hadir, COALESCE(SUM((a.status = 'izin')::int), 0) AS izin, COALESCE(SUM((a.status = 'sakit')::int), 0) AS sakit,
       COALESCE(SUM((a.status = 'cuti')::int), 0) AS cuti, COALESCE(SUM((a.status = 'alpha')::int), 0) AS alpha,
       COALESCE(SUM((a.terlambat > 0)::int), 0) AS kali_terlambat, COALESCE(SUM(a.terlambat), 0) AS menit_terlambat
-    FROM karyawan k LEFT JOIN absensi a ON a.karyawan_id = k.id AND a.tanggal ILIKE ?
+    FROM karyawan k LEFT JOIN absensi a ON a.karyawan_id = k.id AND a.tanggal ILIKE ? ESCAPE ''
     WHERE (k.aktif = 1 OR a.id IS NOT NULL) AND (? = 0 OR k.id = ?) GROUP BY k.id ORDER BY k.nama`).all(`${bln}%`, id, id);
   return { bulan: bln, baris };
 }
 
 /** Catatan harian satu karyawan dalam satu bulan. */
 async function riwayat(db, karyawanId, bulan) {
-  return (await db.prepare('SELECT tanggal, masuk, pulang, status, terlambat, catatan FROM absensi WHERE karyawan_id = ? AND tanggal ILIKE ? ORDER BY tanggal DESC')
+  return (await db.prepare('SELECT tanggal, masuk, pulang, status, terlambat, catatan FROM absensi WHERE karyawan_id = ? AND tanggal ILIKE ? ESCAPE \'\' ORDER BY tanggal DESC')
     .all(parseInt(karyawanId, 10) || 0, `${bulanSah(bulan)}%`)).map((a) => ({ ...a, nama_status: STATUS_ABSEN[a.status] }));
 }
 
@@ -104,7 +104,7 @@ function hariKerja(dari, sampai) {
 /** Sisa jatah cuti tahunan pada tahun itu (hanya jenis "cuti" yang mengurangi jatah). */
 async function sisaCuti(db, karyawanId, tahun = hariIni().slice(0, 4)) {
   const k = await karyawan.ambil(db, karyawanId);
-  const terpakai = (await db.prepare("SELECT COALESCE(SUM(hari), 0) AS n FROM cuti WHERE karyawan_id = ? AND jenis = 'cuti' AND status = 'disetujui' AND dari ILIKE ?").get(k.id, `${tahun}%`)).n;
+  const terpakai = (await db.prepare("SELECT COALESCE(SUM(hari), 0) AS n FROM cuti WHERE karyawan_id = ? AND jenis = 'cuti' AND status = 'disetujui' AND dari ILIKE ? ESCAPE ''").get(k.id, `${tahun}%`)).n;
   return { jatah: k.jatah_cuti, terpakai, sisa: k.jatah_cuti - terpakai };
 }
 

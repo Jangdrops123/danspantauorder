@@ -208,7 +208,7 @@ async function hasilBulan(db, bulan, idPerusahaan = 0) {
       COALESCE(SUM(COALESCE(i.dikirim, 0) - COALESCE(i.diterima, 0)), 0) AS hilang,
       COALESCE(SUM((COALESCE(i.dikirim, 0) - COALESCE(i.diterima, 0)) * COALESCE(i.hpp_pengirim, 0)), 0) AS rugi
     FROM transfer_stok t JOIN transfer_stok_item i ON i.transfer_id = t.id
-    WHERE t.status = 'diterima' AND t.diterima_pada ILIKE ? AND (? = 0 OR t.dari_id = ?)`).get(`${bulan}%`, p, p);
+    WHERE t.status = 'diterima' AND t.diterima_pada ILIKE ? ESCAPE '' AND (? = 0 OR t.dari_id = ?)`).get(`${bulan}%`, p, p);
   return { pcs: r.pcs, nilai: Math.round(r.nilai), laba: Math.round(r.laba), hilang: r.hilang, rugi: Math.round(r.rugi) };
 }
 

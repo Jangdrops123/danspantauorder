@@ -120,7 +120,7 @@ async function daftar(db, { status = '', cari = '', perusahaan: idP = 0 } = {}) 
   if (STATUS[status]) { syarat.push('p.status = ?'); nilai.push(status); }
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
   if (kata) {
-    syarat.push(`(p.nomor ILIKE ? OR s.nama ILIKE ? OR EXISTS (SELECT 1 FROM po_item i JOIN barang b ON b.id = i.barang_id WHERE i.po_id = p.id AND b.kode ILIKE ?))`);
+    syarat.push(`(p.nomor ILIKE ? ESCAPE '' OR s.nama ILIKE ? ESCAPE '' OR EXISTS (SELECT 1 FROM po_item i JOIN barang b ON b.id = i.barang_id WHERE i.po_id = p.id AND b.kode ILIKE ? ESCAPE ''))`);
     nilai.push(`%${kata}%`, `%${kata}%`, `%${kata}%`);
   }
   const baris = await db.prepare(`SELECT p.id, p.nomor, p.tanggal, p.tanggal_kirim, p.status, p.dibuat_oleh, s.nama AS pemasok,

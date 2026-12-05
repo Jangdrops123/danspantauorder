@@ -58,7 +58,7 @@ async function daftar(db, { status = '', cari = '', kini = hariIni(), perusahaan
       (SELECT COUNT(*) FROM lampiran l WHERE l.jenis = 'tagihan' AND l.ref_id = t.id) AS lampiran,
       (SELECT nomor FROM po WHERE po.id = t.po_id) AS nomor_po, ${SQL_DIBAYAR} AS dibayar
     FROM tagihan t JOIN pemasok s ON s.id = t.pemasok_id
-    WHERE (? = '' OR t.nomor ILIKE ? OR t.no_faktur ILIKE ? OR s.nama ILIKE ?) AND (${idP} = 0 OR t.perusahaan_id = ${idP}) ORDER BY t.batal, t.jatuh_tempo, t.id LIMIT 1000`)
+    WHERE (? = '' OR t.nomor ILIKE ? ESCAPE '' OR t.no_faktur ILIKE ? ESCAPE '' OR s.nama ILIKE ? ESCAPE '') AND (${idP} = 0 OR t.perusahaan_id = ${idP}) ORDER BY t.batal, t.jatuh_tempo, t.id LIMIT 1000`)
     .all(kata, `%${kata}%`, `%${kata}%`, `%${kata}%`)).map((t) => lengkapi(t, kini));
   const hidup = semua.filter((t) => !t.batal);
   const terbuka = hidup.filter((t) => t.sisa > 0);
@@ -165,8 +165,8 @@ async function batalkan(db, id) {
 async function ppnMasukan(db, bulan, perusahaan = 0) {
   const idP = parseInt(perusahaan, 10) || 0;
   const persen = require('./layanan-bagi').sqlPersen('pengeluaran', 'p', idP);
-  return (await db.prepare(`SELECT COALESCE(SUM(ppn), 0) AS n FROM tagihan WHERE batal = 0 AND tanggal ILIKE ? AND (${idP} = 0 OR perusahaan_id = ${idP})`).get(`${bulan}%`)).n
-    + Math.round((await db.prepare(`SELECT COALESCE(SUM(p.ppn * ${persen} / 100.0), 0) AS n FROM pengeluaran p WHERE p.batal = 0 AND p.tanggal ILIKE ?`).get(`${bulan}%`)).n);
+  return (await db.prepare(`SELECT COALESCE(SUM(ppn), 0) AS n FROM tagihan WHERE batal = 0 AND tanggal ILIKE ? ESCAPE '' AND (${idP} = 0 OR perusahaan_id = ${idP})`).get(`${bulan}%`)).n
+    + Math.round((await db.prepare(`SELECT COALESCE(SUM(p.ppn * ${persen} / 100.0), 0) AS n FROM pengeluaran p WHERE p.batal = 0 AND p.tanggal ILIKE ? ESCAPE ''`).get(`${bulan}%`)).n);
 }
 
 module.exports = { ppnMasukan, CARA, STATUS, daftar, detail, saranDariPo, buat, bayar, hapusBayar, batalkan, tambahHari };

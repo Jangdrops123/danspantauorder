@@ -221,7 +221,7 @@ async function daftarStok(db, { cari = '', denganModal = false, perusahaan: idP 
       (SELECT l.kode FROM lokasi l WHERE l.id = b.lokasi_id) AS lokasi,
       (SELECT string_agg((l2.kode)::text, ', ' ORDER BY l2.kode) FROM barang_lokasi_lain x JOIN lokasi l2 ON l2.id = x.lokasi_id WHERE x.barang_id = b.id) AS lokasi_lain,
       COALESCE((SELECT SUM(m.jumlah) FROM mutasi_stok m WHERE m.barang_id = b.id), 0) AS stok
-    FROM barang b WHERE b.dihapus_pada IS NULL AND (? = '' OR b.kode ILIKE ? OR b.nama ILIKE ? OR b.barcode ILIKE ? OR b.kategori ILIKE ?) AND (? = 0 OR b.perusahaan_id = ?)
+    FROM barang b WHERE b.dihapus_pada IS NULL AND (? = '' OR b.kode ILIKE ? ESCAPE '' OR b.nama ILIKE ? ESCAPE '' OR b.barcode ILIKE ? ESCAPE '' OR b.kategori ILIKE ? ESCAPE '') AND (? = 0 OR b.perusahaan_id = ?)
     ORDER BY b.aktif DESC, b.kode, b.perusahaan_id NULLS FIRST`).all(kata, `%${kata}%`, `%${kata}%`, `%${kata}%`, `%${kata}%`, lingkup, lingkup);
   // Bundle tidak punya stok sendiri: yang ditampilkan adalah berapa bundle yang bisa dibuat dari stok isinya,
   // dan HPP-nya jumlah HPP isinya. Nilai stok bundle tidak dijumlahkan lagi (sudah terhitung di isinya).
@@ -283,7 +283,7 @@ async function kunciModalLama(db, b) {
   const tanda = STATUS_BELUM_KELUAR.map(() => '?').join(',');
   // Hanya pesanan perusahaan pemilik barang ini (perusahaan lain punya barang dan HPP-nya sendiri).
   const cariSku = db.prepare(`SELECT o.id, i.sku FROM orders o JOIN order_items i ON i.order_id = o.id
-    WHERE i.sku ILIKE ? AND o.status NOT IN (${tanda}) AND ${perusahaan.syaratLingkup(b.perusahaan_id || await perusahaan.utama(db), 'o.')}`);
+    WHERE i.sku ILIKE ? ESCAPE '' AND o.status NOT IN (${tanda}) AND ${perusahaan.syaratLingkup(b.perusahaan_id || await perusahaan.utama(db), 'o.')}`);
   const tambah = db.prepare('INSERT INTO modal_pesanan (order_id, barang_id, modal, pada) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING');
   const kini = sekarang();
   let n = 0;
@@ -421,7 +421,7 @@ async function stokKeluarBanyak(db, { alasan = '', biaya, items } = {}, oleh = '
 async function biayaKeluar(db, bulan, idPerusahaan = 0) {
   const p = parseInt(idPerusahaan, 10) || 0;
   const r = await db.prepare(`SELECT COALESCE(SUM(-m.jumlah), 0) AS pcs, COALESCE(SUM(-m.jumlah * COALESCE(m.modal, 0)), 0) AS nilai
-    FROM mutasi_stok m JOIN barang b ON b.id = m.barang_id WHERE m.jenis = 'keluar_manual' AND m.biaya = 1 AND m.pada ILIKE ? AND (? = 0 OR b.perusahaan_id = ?)`).get(`${bulan}%`, p, p);
+    FROM mutasi_stok m JOIN barang b ON b.id = m.barang_id WHERE m.jenis = 'keluar_manual' AND m.biaya = 1 AND m.pada ILIKE ? ESCAPE '' AND (? = 0 OR b.perusahaan_id = ?)`).get(`${bulan}%`, p, p);
   return { pcs: r.pcs, nilai: Math.round(r.nilai) };
 }
 
@@ -459,7 +459,7 @@ async function semuaMutasi(db, { cari = '', jenis = '', dari = '', sampai = '', 
   const kelompok = KELOMPOK_MUTASI[jenis];
   if (kelompok) { syarat.push(`m.jenis IN (${kelompok.map(() => '?').join(',')})`); nilai.push(...kelompok); }
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
-  if (kata) { syarat.push('(b.kode ILIKE ? OR m.catatan ILIKE ?)'); nilai.push(`%${kata}%`, `%${kata}%`); }
+  if (kata) { syarat.push('(b.kode ILIKE ? ESCAPE \'\' OR m.catatan ILIKE ? ESCAPE \'\')'); nilai.push(`%${kata}%`, `%${kata}%`); }
   syaratTanggal('substr(m.pada, 1, 10)', dari, sampai, syarat, nilai);
   const di = syarat.length ? `WHERE ${syarat.join(' AND ')}` : '';
   return db.prepare(`SELECT m.jumlah, m.jenis, m.catatan, m.oleh, m.pada, b.kode, (SELECT p.nama FROM perusahaan p WHERE p.id = b.perusahaan_id) AS perusahaan

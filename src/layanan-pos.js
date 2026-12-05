@@ -211,7 +211,7 @@ async function daftarJual(db, { jaga_id, dari = '', sampai = '', toko = '', cari
   syaratTanggal('substr(j.waktu, 1, 10)', dari, sampai, syarat, nilai);
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
   if (kata) {
-    syarat.push('(j.nomor ILIKE ? OR j.pelanggan ILIKE ? OR j.kasir ILIKE ? OR EXISTS (SELECT 1 FROM pos_jual_item i WHERE i.jual_id = j.id AND (i.kode ILIKE ? OR i.nama ILIKE ?)))');
+    syarat.push('(j.nomor ILIKE ? ESCAPE \'\' OR j.pelanggan ILIKE ? ESCAPE \'\' OR j.kasir ILIKE ? ESCAPE \'\' OR EXISTS (SELECT 1 FROM pos_jual_item i WHERE i.jual_id = j.id AND (i.kode ILIKE ? ESCAPE \'\' OR i.nama ILIKE ? ESCAPE \'\')))');
     nilai.push(`%${kata}%`, `%${kata}%`, `%${kata}%`, `%${kata}%`, `%${kata}%`);
   }
   return (await db.prepare(`SELECT j.id, j.nomor, j.waktu, j.kasir, j.pelanggan, j.catatan, j.total, j.total_qty, j.cara_bayar, j.dibayar, j.kembali, j.batal_pada, j.batal_oleh, j.batal_alasan,
@@ -239,7 +239,7 @@ async function daftarJaga(db, { dari = '', sampai = '', lingkup = 0 } = {}) {
 async function penjualanBulan(db, bulan, tokoId = 0, lingkup = 0) {
   return db.prepare(`SELECT j.toko_id, (SELECT t.nama FROM toko t WHERE t.id = j.toko_id) AS toko, COUNT(*) AS transaksi,
       COALESCE(SUM(j.total), 0) AS nilai, COALESCE(SUM(j.hpp), 0) AS hpp
-    FROM pos_jual j WHERE j.batal_pada IS NULL AND j.waktu ILIKE ? ${tokoId ? 'AND j.toko_id = ?' : ''}${syaratLingkup(lingkup) ? ` AND ${syaratLingkup(lingkup, 'j.')}` : ''} GROUP BY j.toko_id ORDER BY j.toko_id`).all(`${bulan}%`, ...(tokoId ? [tokoId] : []));
+    FROM pos_jual j WHERE j.batal_pada IS NULL AND j.waktu ILIKE ? ESCAPE '' ${tokoId ? 'AND j.toko_id = ?' : ''}${syaratLingkup(lingkup) ? ` AND ${syaratLingkup(lingkup, 'j.')}` : ''} GROUP BY j.toko_id ORDER BY j.toko_id`).all(`${bulan}%`, ...(tokoId ? [tokoId] : []));
 }
 
 /** Nilai HPP penjualan kasir per hari dan toko, untuk jurnal Buku Besar. */

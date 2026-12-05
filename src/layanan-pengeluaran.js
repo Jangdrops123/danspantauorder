@@ -165,11 +165,11 @@ async function daftar(db, { bulan = '', kategori = '', status = '', cari = '', k
   const banyak = (await db.prepare('SELECT COUNT(*) AS n FROM perusahaan').get()).n > 1;
   const bln = bulanSah(bulan);
   // Saringan "belum lunas" melihat semua bulan, supaya hutang biaya lama tidak tersembunyi.
-  if (bln && status !== 'terbuka') { syarat.push('p.tanggal ILIKE ?'); nilai.push(`${bln}%`); }
+  if (bln && status !== 'terbuka') { syarat.push('p.tanggal ILIKE ? ESCAPE \'\''); nilai.push(`${bln}%`); }
   const idK = parseInt(kategori, 10) || 0;
   if (idK) { syarat.push('p.kategori_id = ?'); nilai.push(idK); }
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
-  if (kata) { syarat.push('(p.nomor ILIKE ? OR p.keterangan ILIKE ? OR p.penerima ILIKE ?)'); nilai.push(`%${kata}%`, `%${kata}%`, `%${kata}%`); }
+  if (kata) { syarat.push('(p.nomor ILIKE ? ESCAPE \'\' OR p.keterangan ILIKE ? ESCAPE \'\' OR p.penerima ILIKE ? ESCAPE \'\')'); nilai.push(`%${kata}%`, `%${kata}%`, `%${kata}%`); }
   const semua = (await db.prepare(`SELECT p.id, p.nomor, p.tanggal, p.jatuh_tempo, p.jumlah, p.ppn, p.keterangan, p.penerima, p.batal, p.kategori_id, p.rutin_id, p.dibuat_oleh,
       k.nama AS kategori, ${SQL_DIBAYAR} AS dibayar, ${bagi.sqlPersen('pengeluaran', 'p', perusahaan)} AS persen,
       (SELECT COUNT(*) FROM lampiran l WHERE l.jenis = 'pengeluaran' AND l.ref_id = p.id) AS lampiran
@@ -218,7 +218,7 @@ async function totalBulan(db, bulan, { pkp = false, perusahaan = 0 } = {}) {
   const jumlah = `ROUND((SUM((p.jumlah${pkp ? ' - p.ppn' : ''}) * ${bagi.sqlPersen('pengeluaran', 'p', perusahaan)} / 100.0))::numeric)`;
   const perKategori = await db.prepare(`SELECT k.nama, ${jumlah} AS jumlah
     FROM pengeluaran p JOIN biaya_kategori k ON k.id = p.kategori_id
-    WHERE p.batal = 0 AND p.tanggal ILIKE ? GROUP BY k.id HAVING ${jumlah} <> 0 ORDER BY jumlah DESC, k.id`).all(`${bulan}%`);
+    WHERE p.batal = 0 AND p.tanggal ILIKE ? ESCAPE '' GROUP BY k.id HAVING ${jumlah} <> 0 ORDER BY jumlah DESC, k.id`).all(`${bulan}%`);
   return { total: perKategori.reduce((s, k) => s + k.jumlah, 0), perKategori };
 }
 
@@ -262,7 +262,7 @@ async function simpanRutin(db, id, isian) {
 async function rutinBelumDicatat(db, bulan = hariIni().slice(0, 7), perusahaan = 0) {
   const belum = [];
   for (const r of await daftarRutin(db, perusahaan)) {
-    if (r.aktif && !await db.prepare('SELECT 1 AS x FROM pengeluaran WHERE rutin_id = ? AND batal = 0 AND tanggal ILIKE ?').get(r.id, `${bulan}%`)) belum.push(r);
+    if (r.aktif && !await db.prepare('SELECT 1 AS x FROM pengeluaran WHERE rutin_id = ? AND batal = 0 AND tanggal ILIKE ? ESCAPE \'\'').get(r.id, `${bulan}%`)) belum.push(r);
   }
   return belum.map((r) => ({ ...r, tanggal: `${bulan}-${String(r.tanggal_hari).padStart(2, '0')}` }));
 }

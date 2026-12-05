@@ -68,7 +68,7 @@ async function daftar(db, { cari = '', denganGaji = true, perusahaan = 0 } = {})
   const ikut = bagi.sqlIkut('karyawan', 'k', perusahaan);
   const hasil = [];
   for (const k of await db.prepare(`SELECT k.*, (SELECT p.username FROM pengguna p WHERE p.id = k.pengguna_id) AS akun
-    FROM karyawan k WHERE (? = '' OR k.nama ILIKE ? OR k.nip ILIKE ? OR k.jabatan ILIKE ?) ${ikut ? `AND ${ikut}` : ''} ORDER BY k.aktif DESC, k.nama`)
+    FROM karyawan k WHERE (? = '' OR k.nama ILIKE ? ESCAPE '' OR k.nip ILIKE ? ESCAPE '' OR k.jabatan ILIKE ? ESCAPE '') ${ikut ? `AND ${ikut}` : ''} ORDER BY k.aktif DESC, k.nama`)
     .all(kata, `%${kata}%`, `%${kata}%`, `%${kata}%`)) {
     const b = await bagi.ambil(db, 'karyawan', k.id);
     hasil.push({ ...k, bagi: b, untuk: bagi.tulis(b) });
@@ -83,7 +83,8 @@ async function pilihan(db, perusahaan = 0) {
 }
 
 async function nipBerikut(db) {
-  const terakhir = await db.prepare("SELECT nip FROM karyawan WHERE nip ~ '^K[0-9]' ORDER BY CAST(substr(nip, 2) AS bigint) DESC LIMIT 1").get();
+  // Urut menurut awalan angka sesudah K (seperti CAST di SQLite); 'K01A' tidak boleh menggagalkan query.
+  const terakhir = await db.prepare("SELECT nip FROM karyawan WHERE nip ~ '^K[0-9]' ORDER BY CAST(substring(nip from '^K([0-9]{1,18})') AS bigint) DESC LIMIT 1").get();
   return `K${String((terakhir ? parseInt(terakhir.nip.slice(1), 10) || 0 : 0) + 1).padStart(3, '0')}`;
 }
 

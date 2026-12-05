@@ -101,7 +101,7 @@ const SQL_LAIN = `(SELECT string_agg((l2.kode)::text, ', ' ORDER BY l2.kode) FRO
 /** Barang beserta lokasinya (untuk halaman Lokasi & Rak). */
 async function barangDenganLokasi(db, { cari = '', lokasi = '', perusahaan: idP = 0 } = {}) {
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
-  const syarat = ['b.aktif = 1', "(? = '' OR b.kode ILIKE ? OR b.nama ILIKE ?)"];
+  const syarat = ['b.aktif = 1', "(? = '' OR b.kode ILIKE ? ESCAPE '' OR b.nama ILIKE ? ESCAPE '')"];
   const nilai = [kata, `%${kata}%`, `%${kata}%`];
   if (parseInt(idP, 10) > 0) { syarat.push('b.perusahaan_id = ?'); nilai.push(parseInt(idP, 10)); }
   if (lokasi === 'kosong') syarat.push('b.lokasi_id IS NULL');

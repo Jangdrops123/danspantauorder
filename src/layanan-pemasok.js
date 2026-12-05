@@ -32,7 +32,7 @@ async function daftar(db, { cari = '' } = {}) {
         WHERE po.pemasok_id = p.id AND po.status NOT IN ('draf', 'batal')) AS total_beli,
       (SELECT COALESCE(SUM(t.jumlah), 0) FROM tagihan t WHERE t.pemasok_id = p.id AND t.batal = 0)
         - (SELECT COALESCE(SUM(b.jumlah), 0) FROM tagihan_bayar b JOIN tagihan t ON t.id = b.tagihan_id WHERE t.pemasok_id = p.id AND t.batal = 0) AS hutang
-    FROM pemasok p WHERE (? = '' OR p.nama ILIKE ? OR p.kontak ILIKE ? OR p.telepon ILIKE ?)
+    FROM pemasok p WHERE (? = '' OR p.nama ILIKE ? ESCAPE '' OR p.kontak ILIKE ? ESCAPE '' OR p.telepon ILIKE ? ESCAPE '')
     ORDER BY p.aktif DESC, p.nama`).all(kata, `%${kata}%`, `%${kata}%`, `%${kata}%`);
 }
 

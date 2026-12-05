@@ -16,7 +16,7 @@ async function rekap(db, tahun, { perusahaan = 0 } = {}) {
   const thn = /^\d{4}$/.test(String(tahun || '')) ? String(tahun) : hariIni().slice(0, 4);
   const pajak = await ambilPajak(db, idP);
   const omzetBulan = new Map((await db.prepare(`SELECT substr(cair_pada, 1, 7) AS bulan, COALESCE(SUM(total), 0) AS omzet, COUNT(*) AS pesanan
-    FROM orders WHERE status = 'selesai' AND cair_pada ILIKE ? ${lingkup} GROUP BY bulan`).all(`${thn}%`)).map((r) => [r.bulan, r]));
+    FROM orders WHERE status = 'selesai' AND cair_pada ILIKE ? ESCAPE '' ${lingkup} GROUP BY bulan`).all(`${thn}%`)).map((r) => [r.bulan, r]));
   let kumulatif = 0;
   const bulanIni = hariIni().slice(0, 7);
   const masa = [];
@@ -38,7 +38,7 @@ async function rekap(db, tahun, { perusahaan = 0 } = {}) {
   // Setoran pajak yang sudah dicatat sebagai pengeluaran kategori "Pajak & perizinan".
   // Per perusahaan: setoran yang dibagi hanya dihitung porsinya.
   const setoran = (await db.prepare(`SELECT p.id, p.nomor, p.tanggal, p.keterangan, ROUND((p.jumlah * ${persen} / 100.0)::numeric) AS jumlah FROM pengeluaran p JOIN biaya_kategori k ON k.id = p.kategori_id
-    WHERE p.batal = 0 AND k.nama = ? AND p.tanggal ILIKE ? ORDER BY p.tanggal, p.id`).all(KATEGORI_PAJAK, `${thn}%`)).filter((x) => x.jumlah !== 0);
+    WHERE p.batal = 0 AND k.nama = ? AND p.tanggal ILIKE ? ESCAPE '' ORDER BY p.tanggal, p.id`).all(KATEGORI_PAJAK, `${thn}%`)).filter((x) => x.jumlah !== 0);
   const dataP = idP ? await db.prepare('SELECT id, nama, npwp FROM perusahaan WHERE id = ?').get(idP) : null;
   const tahunAda = (await db.prepare("SELECT DISTINCT substr(cair_pada, 1, 4) AS t FROM orders WHERE cair_pada IS NOT NULL ORDER BY t DESC").all()).map((r) => r.t);
   if (!tahunAda.includes(hariIni().slice(0, 4))) tahunAda.unshift(hariIni().slice(0, 4));

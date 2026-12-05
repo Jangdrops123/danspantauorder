@@ -105,7 +105,7 @@ async function daftarVideo(db, { cari = '', jenis = '', halaman = 1, perHalaman 
   if (JENIS.includes(jenis)) { syarat.push('v.jenis = ?'); nilai.push(jenis); }
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
   if (kata) {
-    syarat.push('(o.resi ILIKE ? OR o.no_pesanan ILIKE ? OR v.nama_file ILIKE ?)');
+    syarat.push('(o.resi ILIKE ? ESCAPE \'\' OR o.no_pesanan ILIKE ? ESCAPE \'\' OR v.nama_file ILIKE ? ESCAPE \'\')');
     nilai.push(`%${kata}%`, `%${kata}%`, `%${kata}%`);
   }
   const di = syarat.length ? `WHERE ${syarat.join(' AND ')}` : '';

@@ -11,7 +11,7 @@ async function daftar(db, { cari = '' } = {}) {
   const hp = /^[\d\s+().-]+$/.test(kata) ? angkaHp(kata) : ''; // cari HP hanya bila yang diketik berupa nomor
   return db.prepare(`SELECT p.*, COUNT(j.id) AS transaksi, COALESCE(SUM(j.total), 0) AS total, substr(MAX(j.waktu), 1, 16) AS terakhir
     FROM pelanggan p LEFT JOIN pos_jual j ON j.pelanggan_id = p.id AND j.batal_pada IS NULL
-    WHERE (? = '' OR p.nama ILIKE ? OR (? <> '' AND p.hp ILIKE ?)) GROUP BY p.id ORDER BY p.aktif DESC, p.nama`)
+    WHERE (? = '' OR p.nama ILIKE ? ESCAPE '' OR (? <> '' AND p.hp ILIKE ? ESCAPE '')) GROUP BY p.id ORDER BY p.aktif DESC, p.nama`)
     .all(kata, `%${kata}%`, hp, `%${hp}%`);
 }
 

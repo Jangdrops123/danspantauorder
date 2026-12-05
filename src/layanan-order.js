@@ -124,8 +124,8 @@ async function daftarOrder(db, { status = '', marketplace = '', toko = '', cari 
   const kata = String(cari || '').trim();
   if (kata) {
     const pola = `%${kata.replace(/[%_]/g, '')}%`;
-    syarat.push(`(o.no_pesanan ILIKE ? OR o.resi ILIKE ? OR o.pembeli ILIKE ? OR o.penerima ILIKE ?
-      OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND (i.nama_produk ILIKE ? OR i.variasi ILIKE ? OR i.sku ILIKE ?)))`);
+    syarat.push(`(o.no_pesanan ILIKE ? ESCAPE '' OR o.resi ILIKE ? ESCAPE '' OR o.pembeli ILIKE ? ESCAPE '' OR o.penerima ILIKE ? ESCAPE ''
+      OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND (i.nama_produk ILIKE ? ESCAPE '' OR i.variasi ILIKE ? ESCAPE '' OR i.sku ILIKE ? ESCAPE '')))`);
     nilai.push(pola, pola, pola, pola, pola, pola, pola);
   }
 
