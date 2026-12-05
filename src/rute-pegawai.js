@@ -145,6 +145,12 @@ function pasangRutePegawai(r, db, khususAdmin, butuh) {
   r.get('/kinerja', butuh('kinerja'), (req, res) => res.json(karyawan.kinerja(db, { dari: q(req, 'dari'), sampai: q(req, 'sampai') })));
 
   // ---------- Rekonsiliasi Bank ----------
+  // Rekening dan baris bank perusahaan lain diperlakukan seperti tidak ada (sama dengan menu Kas & Bank).
+  const akunSaya = (req, akun) => { if (!kas.akunTerlihat(db, akun, req.lingkup)) throw new Error('Akun kas / bank tidak ditemukan.'); return akun; };
+  const barisSaya = (req, res, next) => {
+    const b = db.prepare('SELECT akun_id FROM bank_baris WHERE id = ?').get(id(req));
+    return b && kas.akunTerlihat(db, b.akun_id, req.lingkup) ? next() : res.status(404).json({ pesan: 'Baris mutasi bank tidak ditemukan.' });
+  };
   r.get('/rekonsiliasi', butuh('rekonsiliasi'), (req, res) => {
     const akun = kas.daftarAkun(db, { lingkup: req.lingkup }).filter((a) => a.aktif).map((a) => ({ id: a.id, nama: a.nama, saldo: a.saldo }));
     const diminta = parseInt(q(req, 'akun'), 10) || 0;
@@ -153,14 +159,14 @@ function pasangRutePegawai(r, db, khususAdmin, butuh) {
   });
   r.post('/rekonsiliasi/unggah', butuh('rekonsiliasi'), unggahFile.single('file'), (req, res) => {
     if (!req.file) return res.status(400).json({ pesan: 'Pilih file mutasi rekeningnya dulu.' });
-    res.json(tx(() => rekon.unggah(db, req.body.akun, req.file.buffer, oleh(req))));
+    res.json(tx(() => rekon.unggah(db, akunSaya(req, req.body.akun), req.file.buffer, oleh(req))));
   });
-  r.post('/rekonsiliasi/otomatis', butuh('rekonsiliasi'), (req, res) => res.json({ cocok: tx(() => rekon.cocokkanOtomatis(db, kas.ambilAkun(db, req.body.akun).id)) }));
-  r.post('/rekonsiliasi/kosongkan', khususAdmin, (req, res) => res.json({ dihapus: rekon.kosongkan(db, req.body.akun, req.body.bulan) }));
-  r.post('/rekonsiliasi/:id/cocok', butuh('rekonsiliasi'), (req, res) => res.json({ ok: rekon.cocokkan(db, id(req), req.body.mutasi_id) }));
-  r.post('/rekonsiliasi/:id/lepas', butuh('rekonsiliasi'), (req, res) => res.json({ ok: rekon.lepas(db, id(req)) }));
-  r.post('/rekonsiliasi/:id/abaikan', butuh('rekonsiliasi'), (req, res) => res.json({ ok: rekon.abaikan(db, id(req), !!req.body.ya) }));
-  r.post('/rekonsiliasi/:id/catat', butuh('rekonsiliasi'), (req, res) => res.json({ id: tx(() => rekon.catatDariBank(db, id(req), { ...req.body, untuk: kosong(req.body.untuk) ? undefined : bagi.rapikan(db, req.body.untuk, { boleh: req.bolehP }) }, oleh(req), { lingkup: req.lingkup })) }));
+  r.post('/rekonsiliasi/otomatis', butuh('rekonsiliasi'), (req, res) => res.json({ cocok: tx(() => rekon.cocokkanOtomatis(db, kas.ambilAkun(db, akunSaya(req, req.body.akun)).id)) }));
+  r.post('/rekonsiliasi/kosongkan', khususAdmin, (req, res) => res.json({ dihapus: rekon.kosongkan(db, akunSaya(req, req.body.akun), req.body.bulan) }));
+  r.post('/rekonsiliasi/:id/cocok', butuh('rekonsiliasi'), barisSaya, (req, res) => res.json({ ok: rekon.cocokkan(db, id(req), req.body.mutasi_id) }));
+  r.post('/rekonsiliasi/:id/lepas', butuh('rekonsiliasi'), barisSaya, (req, res) => res.json({ ok: rekon.lepas(db, id(req)) }));
+  r.post('/rekonsiliasi/:id/abaikan', butuh('rekonsiliasi'), barisSaya, (req, res) => res.json({ ok: rekon.abaikan(db, id(req), !!req.body.ya) }));
+  r.post('/rekonsiliasi/:id/catat', butuh('rekonsiliasi'), barisSaya, (req, res) => res.json({ id: tx(() => rekon.catatDariBank(db, id(req), { ...req.body, untuk: kosong(req.body.untuk) ? undefined : bagi.rapikan(db, req.body.untuk, { boleh: req.bolehP }) }, oleh(req), { lingkup: req.lingkup })) }));
 }
 
 module.exports = { pasangRutePegawai };

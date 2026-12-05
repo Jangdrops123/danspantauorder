@@ -44,6 +44,8 @@ function pasangRutePos(r, db, khususAdmin, butuh) {
   });
   r.get('/pos/jual/:id', butuh('kasir', 'kasir-laporan'), (req, res) => {
     const f = pos.detailJual(db, id(req), { denganHpp: bolehModal(req) });
+    // Faktur perusahaan lain diperlakukan seperti tidak ada.
+    if (req.lingkup !== 0 && f.perusahaan_id !== req.lingkup) return res.status(404).json({ pesan: 'Penjualan tidak ditemukan.' });
     // Kasir hanya boleh membuka fakturnya sendiri pada giliran yang sedang berjalan.
     if (!(req.izin === null || req.izin.includes('kasir-laporan'))) {
       const j = pos.jagaAktif(db, req.pengguna.id);
