@@ -34,7 +34,7 @@ test('unik dan kunci asing ikut', () => {
 
 test('klausaUrut pg pakai urutan byte dan NULL di depan', () => {
   assert.strictEqual(s.klausaUrut(['token'], { token: 'text' }, 'pg'), 'ORDER BY "token" COLLATE "C" NULLS FIRST');
-  assert.strictEqual(s.klausaUrut(['token'], { token: 'text' }, 'sqlite'), 'ORDER BY "token"');
+  assert.strictEqual(s.klausaUrut(['token'], { token: 'text' }, 'sqlite'), 'ORDER BY "token" COLLATE BINARY');
 });
 
 test('samaSel', () => {
@@ -52,4 +52,23 @@ test('cekTipe menemukan teks di kolom angka', () => {
   const { db } = dbUji();
   db.exec("INSERT INTO unggahan (jenis, baris, pada) VALUES ('x', 'abc', '2026-12-05')");
   assert.deepStrictEqual(s.cekTipe(db, 'unggahan'), [{ kolom: 'baris', jumlah: 1 }]);
+});
+
+test('urutan sqlite abaikan NOCASE kolom', () => {
+  const { db } = dbUji();
+  // sku unik tanpa beda huruf per perusahaan, jadi huruf besar/kecil yang sama ada di perusahaan berbeda
+  for (const [k, p] of [['b', 1], ['A', 1], ['a', 2], ['B', 2]]) db.prepare("INSERT INTO sku_tunggu (sku, perusahaan_id, data, pada) VALUES (?, ?, '{}', 'x')").run(k, p);
+  const jenis = { sku: 'text', perusahaan_id: 'bigint' };
+  const urut = db.prepare('SELECT sku FROM sku_tunggu ' + s.klausaUrut(['sku'], jenis, 'sqlite')).all().map((r) => r.sku);
+  assert.deepStrictEqual(urut, ['A', 'B', 'a', 'b']);
+});
+
+test('nomor urut ID ikut sqlite_sequence, bukan hanya MAX(id)', () => {
+  const { db } = dbUji();
+  const tambah = () => db.prepare("INSERT INTO unggahan (jenis, pada) VALUES ('x', 'x')").run().lastInsertRowid;
+  tambah(); const akhir = tambah();
+  db.prepare('DELETE FROM unggahan WHERE id = ?').run(akhir);
+  assert.strictEqual(s.nomorAkhir(db, 'unggahan'), Number(akhir));
+  db.exec('DELETE FROM unggahan');
+  assert.strictEqual(s.nomorAkhir(db, 'unggahan'), Number(akhir));
 });

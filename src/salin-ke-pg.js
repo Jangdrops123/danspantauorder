@@ -59,9 +59,20 @@ const kolomUrut = (db, tabel) => {
   return pk.length ? pk : kolom(db, tabel).map((k) => k.name);
 };
 
-/** Urutan yang sama di dua sisi: PostgreSQL diminta urut byte (seperti BINARY SQLite) dan NULL di depan. */
+/** Urutan yang sama di dua sisi: urut byte (SQLite BINARY = PostgreSQL "C", mengabaikan NOCASE kolom) dan NULL di depan. */
 function klausaUrut(nama, jenis, sisi) {
-  return 'ORDER BY ' + nama.map((n) => (sisi === 'pg' ? `${q(n)}${jenis[n] === 'text' ? ' COLLATE "C"' : ''} NULLS FIRST` : q(n))).join(', ');
+  return 'ORDER BY ' + nama.map((n) => {
+    if (sisi === 'pg') return `${q(n)}${jenis[n] === 'text' ? ' COLLATE "C"' : ''} NULLS FIRST`;
+    return `${q(n)}${jenis[n] === 'text' ? ' COLLATE BINARY' : ''}`;
+  }).join(', ');
+}
+
+/** ID terakhir yang pernah dipakai: AUTOINCREMENT tidak memakai ulang ID baris yang sudah dihapus. */
+function nomorAkhir(db, tabel) {
+  const max = db.prepare(`SELECT MAX("id") AS n FROM ${q(tabel)}`).get().n || 0;
+  const ada = db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'").get();
+  const seq = ada ? db.prepare('SELECT seq FROM sqlite_sequence WHERE name = ?').get(tabel)?.seq || 0 : 0;
+  return Math.max(max, seq);
 }
 
 const bytes = (v) => v instanceof Uint8Array;
@@ -132,8 +143,8 @@ async function jalankan() {
 
       // 6. Indeks, kunci asing, lalu nomor urut ID melanjutkan ID terakhir.
       for (const t of tabel) for (const perintah of ddlSetelah(src, t)) await client.query(perintah);
-      for (const t of tabel.filter((t) => adaIdentity(src, t)))
-        await client.query(`SELECT setval(pg_get_serial_sequence($1, 'id'), MAX("id")) FROM ${q(t)}`, [q(t)]);
+      for (const t of tabel.filter((t) => adaIdentity(src, t) && nomorAkhir(src, t) > 0))
+        await client.query("SELECT setval(pg_get_serial_sequence($1, 'id'), $2)", [q(t), nomorAkhir(src, t)]);
 
       // 7. Validasi: daftar tabel, jumlah baris, isi per sel.
       const tabelPg = (await client.query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'")).rows.map((r) => r.table_name);
@@ -182,7 +193,7 @@ async function jalankan() {
   }
 }
 
-module.exports = { jalankan, jenisPg, ddlTabel, ddlSetelah, adaIdentity, kolomUrut, klausaUrut, samaSel, cekTipe };
+module.exports = { jalankan, nomorAkhir, jenisPg, ddlTabel, ddlSetelah, adaIdentity, kolomUrut, klausaUrut, samaSel, cekTipe };
 
 if (require.main === module) jalankan().catch((e) => {
   // Gagal konek (mis. ECONNREFUSED) datang sebagai AggregateError tanpa pesan.
