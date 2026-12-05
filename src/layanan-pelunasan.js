@@ -2,6 +2,7 @@
 // Satu tabel dipakai bersama; `jenis` = "pengeluaran" atau "hp", `ref_id` = nomor dokumen asalnya.
 // Kalau `akun_id` diisi, saldo akun Kas & Bank ikut berubah (mutasi bersumber sama dengan `jenis`).
 // Fungsi di sini TIDAK membuka transaksi sendiri: pemanggil yang membungkusnya.
+const { denganKunci } = require('./db');
 const { sekarang, hariIni } = require('./waktu');
 const kas = require('./layanan-kas');
 const { pastikanTerbuka } = require('./kunci-buku');
@@ -74,13 +75,19 @@ async function catat(db, jenis, refId, { tanggal, jumlah, akun_id = null, catata
 }
 
 /** Hapus satu pelunasan yang salah catat; uangnya kembali ke saldo akun. Mengembalikan nomor dokumen asalnya. */
+const INDUK = { pengeluaran: 'pengeluaran', hp: 'hutang_piutang' };
+
 async function hapus(db, id, jenis) {
-  const l = await db.prepare('SELECT * FROM pelunasan WHERE id = ? AND jenis = ?').get(parseInt(id, 10) || 0, jenis);
-  if (!l) throw new Error('Pembayaran tidak ditemukan.');
-  await pastikanTerbuka(db, l.tanggal);
-  await db.prepare('DELETE FROM pelunasan WHERE id = ?').run(l.id);
-  await kas.hapusDariSumber(db, jenis, l.id);
-  return l.ref_id;
+  // Induk dibaca dulu tanpa kunci (pelunasan tidak pindah induk), lalu dikunci dan pelunasannya dibaca ulang.
+  const awal = await db.prepare('SELECT ref_id FROM pelunasan WHERE id = ? AND jenis = ?').get(parseInt(id, 10) || 0, jenis);
+  return denganKunci(db, INDUK[jenis], awal ? awal.ref_id : [], async () => {
+    const l = await db.prepare('SELECT * FROM pelunasan WHERE id = ? AND jenis = ?').get(parseInt(id, 10) || 0, jenis);
+    if (!l) throw new Error('Pembayaran tidak ditemukan.');
+    await pastikanTerbuka(db, l.tanggal);
+    await db.prepare('DELETE FROM pelunasan WHERE id = ?').run(l.id);
+    await kas.hapusDariSumber(db, jenis, l.id);
+    return l.ref_id;
+  });
 }
 
 /** Hapus semua pelunasan satu dokumen (dipakai saat dokumennya dibatalkan). */

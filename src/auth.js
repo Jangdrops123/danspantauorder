@@ -1,5 +1,6 @@
 const crypto = require('node:crypto');
 const { sekarang } = require('./waktu');
+const { denganKunci } = require('./db');
 
 const UMUR_SESI = 30 * 24 * 60 * 60 * 1000; // 30 hari
 const NAMA_KUKI = 'dpo_sesi';
@@ -60,15 +61,17 @@ async function daftarPengguna(db, { denganPengembang = false } = {}) {
 }
 
 async function ubahPengguna(db, id, { nama, sandi, peran, aktif }, idSendiri) {
-  const p = await db.prepare('SELECT * FROM pengguna WHERE id = ?').get(id);
-  if (!p) throw new Error('Pengguna tidak ditemukan.');
-  const d = await periksaIsian(db, { username: p.username, nama: nama ?? p.nama, sandi, peran: peran ?? p.peran }, { sandiWajib: false });
-  const aktifBaru = aktif === undefined ? p.aktif : (aktif ? 1 : 0);
-  if (id === idSendiri && (d.peran !== 'admin' || !aktifBaru)) throw new Error('Tidak bisa menurunkan atau menonaktifkan akun sendiri.');
-  await db.prepare('UPDATE pengguna SET nama = ?, peran = ?, aktif = ?, sandi = ? WHERE id = ?')
-    .run(d.nama, d.peran, aktifBaru, sandi ? acakSandi(sandi) : p.sandi, id);
-  // Ganti sandi / dinonaktifkan -> semua perangkat yang masih masuk dikeluarkan.
-  if (sandi || !aktifBaru) await db.prepare('DELETE FROM sesi WHERE pengguna_id = ?').run(id);
+  return denganKunci(db, 'pengguna', id, async () => {
+    const p = await db.prepare('SELECT * FROM pengguna WHERE id = ?').get(id);
+    if (!p) throw new Error('Pengguna tidak ditemukan.');
+    const d = await periksaIsian(db, { username: p.username, nama: nama ?? p.nama, sandi, peran: peran ?? p.peran }, { sandiWajib: false });
+    const aktifBaru = aktif === undefined ? p.aktif : (aktif ? 1 : 0);
+    if (id === idSendiri && (d.peran !== 'admin' || !aktifBaru)) throw new Error('Tidak bisa menurunkan atau menonaktifkan akun sendiri.');
+    await db.prepare('UPDATE pengguna SET nama = ?, peran = ?, aktif = ?, sandi = ? WHERE id = ?')
+      .run(d.nama, d.peran, aktifBaru, sandi ? acakSandi(sandi) : p.sandi, id);
+    // Ganti sandi / dinonaktifkan -> semua perangkat yang masih masuk dikeluarkan.
+    if (sandi || !aktifBaru) await db.prepare('DELETE FROM sesi WHERE pengguna_id = ?').run(id);
+  });
 }
 
 /**

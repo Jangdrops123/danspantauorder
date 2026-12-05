@@ -2,6 +2,7 @@
 //   HUTANG  = uang yang harus dibayar usaha : tagihan pemasok (otomatis dari menu Tagihan Pemasok),
 //             biaya yang belum dibayar (otomatis dari menu Pengeluaran), dan hutang lain yang dicatat di sini
 //             (pinjaman bank, pinjaman dari pemilik, ...).
+const { kunciBaris, denganKunci } = require('./db');
 //   PIUTANG = uang yang akan diterima usaha : pesanan terkirim yang belum cair (otomatis dari data pesanan),
 //             dan piutang lain yang dicatat di sini (penjualan tempo, kasbon karyawan, ...).
 // Yang dicatat di sini disimpan di tabel hutang_piutang; pelunasannya (boleh dicicil) di tabel pelunasan.
@@ -82,22 +83,24 @@ async function buat(db, isian, oleh = '') {
  * dicatat sebagai pengeluaran kategori "Bunga & biaya pinjaman" dari akun yang sama.
  */
 async function bayar(db, id, isian, oleh = '') {
-  const h = await ambilKepala(db, id);
-  if (h.batal) throw new Error('Catatan ini sudah dibatalkan.');
-  if (h.sisa <= 0) throw new Error('Catatan ini sudah lunas.');
-  const [arah, kategori] = KAS[h.jenis].lunas;
-  let bunga = 0;
-  if (isian.bunga !== undefined && isian.bunga !== null && isian.bunga !== '') {
-    bunga = Math.round(Number(isian.bunga));
-    if (!(bunga >= 0 && bunga <= 1e12)) throw new Error('Bunga harus angka 0 atau lebih.');
-    if (bunga && h.jenis !== 'hutang') throw new Error('Bunga hanya dicatat untuk pembayaran hutang.');
-  }
-  const idLunas = await catatLunas(db, h, isian, oleh, arah, kategori);
-  if (bunga) {
-    const idBunga = await biaya.buat(db, { tanggal: isian.tanggal, kategori_id: await biaya.kategoriBunga(db), keterangan: `Bunga ${h.nomor} · ${h.pihak}`, penerima: h.pihak, jumlah: bunga, akun_id: isian.akun_id, bagi: h.perusahaan_id || undefined }, oleh);
-    await db.prepare('UPDATE pelunasan SET bunga_id = ? WHERE id = ?').run(idBunga, idLunas);
-  }
-  return idLunas;
+  return denganKunci(db, 'hutang_piutang', id, async () => {
+    const h = await ambilKepala(db, id);
+    if (h.batal) throw new Error('Catatan ini sudah dibatalkan.');
+    if (h.sisa <= 0) throw new Error('Catatan ini sudah lunas.');
+    const [arah, kategori] = KAS[h.jenis].lunas;
+    let bunga = 0;
+    if (isian.bunga !== undefined && isian.bunga !== null && isian.bunga !== '') {
+      bunga = Math.round(Number(isian.bunga));
+      if (!(bunga >= 0 && bunga <= 1e12)) throw new Error('Bunga harus angka 0 atau lebih.');
+      if (bunga && h.jenis !== 'hutang') throw new Error('Bunga hanya dicatat untuk pembayaran hutang.');
+    }
+    const idLunas = await catatLunas(db, h, isian, oleh, arah, kategori);
+    if (bunga) {
+      const idBunga = await biaya.buat(db, { tanggal: isian.tanggal, kategori_id: await biaya.kategoriBunga(db), keterangan: `Bunga ${h.nomor} · ${h.pihak}`, penerima: h.pihak, jumlah: bunga, akun_id: isian.akun_id, bagi: h.perusahaan_id || undefined }, oleh);
+      await db.prepare('UPDATE pelunasan SET bunga_id = ? WHERE id = ?').run(idBunga, idLunas);
+    }
+    return idLunas;
+  });
 }
 
 async function catatLunas(db, h, isian, oleh, arah, kategori) {
@@ -110,21 +113,30 @@ async function batalkanBunga(db, bungaId) {
 }
 
 async function hapusBayar(db, bayarId) {
-  const l = await db.prepare("SELECT bunga_id FROM pelunasan WHERE id = ? AND jenis = 'hp'").get(parseInt(bayarId, 10) || 0);
-  const idHp = await lunas.hapus(db, bayarId, 'hp');
-  await batalkanBunga(db, l && l.bunga_id);
-  return idHp;
+  // Induk dan bunganya dibaca dulu tanpa kunci (keduanya ditulis bersama saat bayar), lalu dikunci: hutang_piutang lalu pengeluaran.
+  const awal = await db.prepare("SELECT ref_id, bunga_id FROM pelunasan WHERE id = ? AND jenis = 'hp'").get(parseInt(bayarId, 10) || 0);
+  return denganKunci(db, 'hutang_piutang', awal ? awal.ref_id : [], async () => {
+    await kunciBaris(db, 'pengeluaran', awal && awal.bunga_id ? awal.bunga_id : []);
+    const l = await db.prepare("SELECT bunga_id FROM pelunasan WHERE id = ? AND jenis = 'hp'").get(parseInt(bayarId, 10) || 0);
+    const idHp = await lunas.hapus(db, bayarId, 'hp');
+    await batalkanBunga(db, l && l.bunga_id);
+    return idHp;
+  });
 }
 
 /** Batalkan catatan: semua pelunasan dan mutasi kasnya ikut dihapus. */
 async function batalkan(db, id) {
-  const h = await ambilKepala(db, id);
-  if (h.batal) throw new Error('Catatan ini sudah dibatalkan.');
-  await pastikanTerbuka(db, h.tanggal, h.perusahaan_id);
-  for (const l of await lunas.hapusSemua(db, 'hp', h.id)) await batalkanBunga(db, l.bunga_id);
-  await kas.hapusDariSumber(db, 'hp_awal', h.id);
-  await db.prepare('UPDATE hutang_piutang SET batal = 1 WHERE id = ?').run(h.id);
-  return true;
+  return denganKunci(db, 'hutang_piutang', id, async () => {
+    // Bunga semua pelunasannya ikut dibatalkan: dikunci sekaligus (id menaik) sesudah hutang_piutang.
+    await kunciBaris(db, 'pengeluaran', (await db.prepare("SELECT bunga_id FROM pelunasan WHERE jenis = 'hp' AND ref_id = ? AND bunga_id IS NOT NULL").all(parseInt(id, 10) || 0)).map((l) => l.bunga_id));
+    const h = await ambilKepala(db, id);
+    if (h.batal) throw new Error('Catatan ini sudah dibatalkan.');
+    await pastikanTerbuka(db, h.tanggal, h.perusahaan_id);
+    for (const l of await lunas.hapusSemua(db, 'hp', h.id)) await batalkanBunga(db, l.bunga_id);
+    await kas.hapusDariSumber(db, 'hp_awal', h.id);
+    await db.prepare('UPDATE hutang_piutang SET batal = 1 WHERE id = ?').run(h.id);
+    return true;
+  });
 }
 
 async function daftar(db, { jenis = '', status = 'terbuka', cari = '', kini = hariIni(), perusahaan = 0 } = {}) {

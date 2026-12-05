@@ -16,6 +16,7 @@
 //     perusahaan (4150) dengan HPP-nya sendiri (5150); untungnya milik perusahaan yang punya barang.
 //   - Persediaan di buku TIDAK otomatis sama dengan nilai stok gudang (stok awal, barang datang tanpa tagihan,
 //     selisih opname). Selisihnya ditampilkan di Neraca dan diselesaikan dengan jurnal manual.
+const { denganKunci } = require('./db');
 const { sekarang, hariIni } = require('./waktu');
 const { nomorBerikut } = require('./penomoran');
 const { ambilPajak } = require('./pajak');
@@ -418,12 +419,14 @@ async function buatJurnal(db, isian, oleh = '') {
 }
 
 async function batalkanJurnal(db, id) {
-  const j = await db.prepare('SELECT * FROM jurnal WHERE id = ?').get(parseInt(id, 10) || 0);
-  if (!j) throw new Error('Jurnal tidak ditemukan.');
-  if (j.batal) throw new Error('Jurnal ini sudah dibatalkan.');
-  await pastikanTerbuka(db, j.tanggal, j.perusahaan_id);
-  await db.prepare('UPDATE jurnal SET batal = 1 WHERE id = ?').run(j.id);
-  return true;
+  return denganKunci(db, 'jurnal', id, async () => {
+    const j = await db.prepare('SELECT * FROM jurnal WHERE id = ?').get(parseInt(id, 10) || 0);
+    if (!j) throw new Error('Jurnal tidak ditemukan.');
+    if (j.batal) throw new Error('Jurnal ini sudah dibatalkan.');
+    await pastikanTerbuka(db, j.tanggal, j.perusahaan_id);
+    await db.prepare('UPDATE jurnal SET batal = 1 WHERE id = ?').run(j.id);
+    return true;
+  });
 }
 
 module.exports = { KELOMPOK, SUMBER, AKUN_BAKU, akunKas, akunBeban, daftarAkun, simpanAkun, susunJurnal, mutasiAkun, saldoNormal, neracaSaldo, daftarJurnal, bukuBesar, buatJurnal, batalkanJurnal };

@@ -3,6 +3,7 @@
 //   - Dibayar langsung -> saldo Kas & Bank berkurang. Belum dibayar -> sisanya menjadi hutang biaya.
 //   - Biaya rutin = pola biaya bulanan (sewa, internet); tiap bulan tinggal dikonfirmasi, tidak dicatat sendiri.
 // Fungsi yang mengubah data TIDAK membuka transaksi sendiri: pemanggil yang membungkusnya.
+const { denganKunci } = require('./db');
 const { sekarang, hariIni } = require('./waktu');
 const { nomorBerikut } = require('./penomoran');
 const lunas = require('./layanan-pelunasan');
@@ -112,39 +113,45 @@ async function buat(db, isian, oleh = '') {
 
 /** Perbaiki keterangan, kategori, penerima, atau jatuh tempo. Tanggal dan jumlah tidak bisa diubah (batalkan lalu catat ulang). */
 async function ubah(db, id, isian) {
-  const p = await ambilKepala(db, id);
-  if (p.batal) throw new Error('Pengeluaran ini sudah dibatalkan.');
-  await pastikanTerbuka(db, p.tanggal);
-  const k = await ambilKategori(db, isian.kategori_id ?? p.kategori_id, { harusAktif: Number(isian.kategori_id) !== p.kategori_id && isian.kategori_id !== undefined });
-  const keterangan = isian.keterangan === undefined ? p.keterangan : teks(isian.keterangan, 200);
-  if (keterangan.length < 2) throw new Error('Keterangan tidak boleh kosong.');
-  let jatuhTempo = p.jatuh_tempo;
-  if (isian.jatuh_tempo !== undefined && p.sisa > 0) {
-    jatuhTempo = tanggalSah(isian.jatuh_tempo, false) || p.tanggal;
-    if (jatuhTempo < p.tanggal) throw new Error('Jatuh tempo tidak boleh sebelum tanggal biaya.');
-  }
-  await db.prepare('UPDATE pengeluaran SET kategori_id = ?, keterangan = ?, penerima = ?, jatuh_tempo = ? WHERE id = ?')
-    .run(k.id, keterangan, isian.penerima === undefined ? p.penerima : teks(isian.penerima, 80), jatuhTempo, p.id);
-  return p.id;
+  return denganKunci(db, 'pengeluaran', id, async () => {
+    const p = await ambilKepala(db, id);
+    if (p.batal) throw new Error('Pengeluaran ini sudah dibatalkan.');
+    await pastikanTerbuka(db, p.tanggal);
+    const k = await ambilKategori(db, isian.kategori_id ?? p.kategori_id, { harusAktif: Number(isian.kategori_id) !== p.kategori_id && isian.kategori_id !== undefined });
+    const keterangan = isian.keterangan === undefined ? p.keterangan : teks(isian.keterangan, 200);
+    if (keterangan.length < 2) throw new Error('Keterangan tidak boleh kosong.');
+    let jatuhTempo = p.jatuh_tempo;
+    if (isian.jatuh_tempo !== undefined && p.sisa > 0) {
+      jatuhTempo = tanggalSah(isian.jatuh_tempo, false) || p.tanggal;
+      if (jatuhTempo < p.tanggal) throw new Error('Jatuh tempo tidak boleh sebelum tanggal biaya.');
+    }
+    await db.prepare('UPDATE pengeluaran SET kategori_id = ?, keterangan = ?, penerima = ?, jatuh_tempo = ? WHERE id = ?')
+      .run(k.id, keterangan, isian.penerima === undefined ? p.penerima : teks(isian.penerima, 80), jatuhTempo, p.id);
+    return p.id;
+  });
 }
 
 async function bayar(db, id, isian, oleh = '') {
-  const p = await ambilKepala(db, id);
-  if (p.batal) throw new Error('Pengeluaran ini sudah dibatalkan.');
-  if (p.sisa <= 0) throw new Error('Pengeluaran ini sudah lunas.');
-  return lunas.catat(db, 'pengeluaran', p.id, isian, oleh, { sisa: p.sisa, arah: 'keluar', kategori: 'biaya', keterangan: ketKas(p, p.kategori), untuk: await untukBayar(db, p.id) });
+  return denganKunci(db, 'pengeluaran', id, async () => {
+    const p = await ambilKepala(db, id);
+    if (p.batal) throw new Error('Pengeluaran ini sudah dibatalkan.');
+    if (p.sisa <= 0) throw new Error('Pengeluaran ini sudah lunas.');
+    return lunas.catat(db, 'pengeluaran', p.id, isian, oleh, { sisa: p.sisa, arah: 'keluar', kategori: 'biaya', keterangan: ketKas(p, p.kategori), untuk: await untukBayar(db, p.id) });
+  });
 }
 
 const hapusBayar = async (db, bayarId) => lunas.hapus(db, bayarId, 'pengeluaran');
 
 /** Batalkan pengeluaran: pembayarannya ikut dihapus dan uangnya kembali ke saldo akun. */
 async function batalkan(db, id) {
-  const p = await ambilKepala(db, id);
-  if (p.batal) throw new Error('Pengeluaran ini sudah dibatalkan.');
-  await pastikanTerbuka(db, p.tanggal, p.bagi);
-  await lunas.hapusSemua(db, 'pengeluaran', p.id);
-  await db.prepare('UPDATE pengeluaran SET batal = 1 WHERE id = ?').run(p.id);
-  return true;
+  return denganKunci(db, 'pengeluaran', id, async () => {
+    const p = await ambilKepala(db, id);
+    if (p.batal) throw new Error('Pengeluaran ini sudah dibatalkan.');
+    await pastikanTerbuka(db, p.tanggal, p.bagi);
+    await lunas.hapusSemua(db, 'pengeluaran', p.id);
+    await db.prepare('UPDATE pengeluaran SET batal = 1 WHERE id = ?').run(p.id);
+    return true;
+  });
 }
 
 /** Semua pengeluaran yang masih punya sisa (hutang biaya), untuk menu Hutang & Piutang. */

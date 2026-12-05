@@ -90,7 +90,6 @@ async function simpanVideo(db, folder, { orderId, jenis, tipe, aliran, durasi = 
     if (e && e.code && e.code !== '40P01' && e.code !== '55P03') throw new Error('Rekaman gagal disimpan di server.');
     throw e;
   }
-
 }
 
 async function videoOrder(db, orderId) {

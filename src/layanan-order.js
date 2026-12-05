@@ -86,7 +86,6 @@ async function simpanOrder(db, hasil, { oleh = '', namaFile = '', toko = null, c
         await hapusItem.run(id);
         diperbarui++;
       }
-
       for (const it of o.items) await tambahItem.run(id, it.nama_produk, it.variasi, it.sku, it.jumlah, it.harga);
       await segarkanStatus(db, id);
     }

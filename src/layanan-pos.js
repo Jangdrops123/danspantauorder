@@ -208,7 +208,6 @@ async function batalJual(db, id, { alasan = '' }, oleh = '') {
     if ((await ambilJaga(db, j.jaga_id)).tutup_pada) throw new Error('Giliran jaganya sudah ditutup, jadi penjualan ini tidak bisa dibatalkan dari kasir. Catat pengembaliannya lewat admin.');
     const sebab = teks(alasan, 200);
     if (sebab.length < 3) throw new Error('Tulis alasan pembatalan.');
-
     for (const k of await db.prepare('SELECT barang_id, jumlah FROM pos_keluar WHERE jual_id = ?').all(j.id)) {
       await stok.catatMutasi(db, k.barang_id, k.jumlah, 'batal_pos', `${j.nomor} dibatalkan: ${sebab}`, oleh);
     }

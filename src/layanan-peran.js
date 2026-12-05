@@ -5,6 +5,7 @@
 // Peran "admin" selalu boleh semuanya dan tidak bisa diubah atau dihapus,
 // supaya aplikasi tidak pernah terkunci tanpa admin.
 
+const { denganKunci } = require('./db');
 const POLA_IZIN = /^[a-z0-9][a-z0-9/-]{0,59}$/;
 
 function rapikanIzin(izin) {
@@ -74,12 +75,14 @@ async function ubahPeran(db, id, { nama, izin }) {
 }
 
 async function hapusPeran(db, id) {
-  const p = await db.prepare('SELECT * FROM peran WHERE id = ?').get(id);
-  if (!p) throw new Error('Peran tidak ditemukan.');
-  if (p.tetap) throw new Error('Peran Admin tidak bisa dihapus.');
-  const dipakai = (await db.prepare('SELECT COUNT(*) AS n FROM pengguna WHERE peran = ?').get(p.kunci)).n;
-  if (dipakai) throw new Error(`Peran ini masih dipakai ${dipakai} akun. Pindahkan dulu akun itu ke peran lain.`);
-  await db.prepare('DELETE FROM peran WHERE id = ?').run(id);
+  return denganKunci(db, 'peran', id, async () => {
+    const p = await db.prepare('SELECT * FROM peran WHERE id = ?').get(id);
+    if (!p) throw new Error('Peran tidak ditemukan.');
+    if (p.tetap) throw new Error('Peran Admin tidak bisa dihapus.');
+    const dipakai = (await db.prepare('SELECT COUNT(*) AS n FROM pengguna WHERE peran = ?').get(p.kunci)).n;
+    if (dipakai) throw new Error(`Peran ini masih dipakai ${dipakai} akun. Pindahkan dulu akun itu ke peran lain.`);
+    await db.prepare('DELETE FROM peran WHERE id = ?').run(id);
+  });
 }
 
 module.exports = { daftarPeran, adaPeran, izinUntuk, boleh, bolehModal, buatPeran, ubahPeran, hapusPeran };

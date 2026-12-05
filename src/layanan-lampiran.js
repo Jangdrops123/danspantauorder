@@ -6,7 +6,6 @@ const { sekarang } = require('./waktu');
 const { jenisGambar } = require('./layanan-profil');
 const { denganKunci } = require('./db');
 
-
 const LAMPIRAN_MAKS = 5;
 const UKURAN_MAKS = 5 * 1024 * 1024;
 const JENIS_DOK = ['tagihan', 'pengeluaran']; // dokumen yang boleh diberi lampiran
