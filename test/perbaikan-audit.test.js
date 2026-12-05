@@ -75,3 +75,21 @@ test('/unggahan/:jenis meneruskan galat ke Express (promise ditolak, bukan dibua
     await assert.rejects(async () => await handler({ izin: null, params: { jenis: 'order' } }, res, () => {}), /gagal uji/);
   } finally { order.riwayatUnggahan = asli; }
 });
+
+test('tarikDiLatar tidak bisa berjalan dua kali bersamaan', async () => {
+  const desty = require('../src/layanan-desty');
+  const { simpanPengaturan } = require('../src/db');
+  const { db } = dbUji();
+  await simpanPengaturan(db, 'desty_kunci', 'kunci-uji');
+  let lepas; const gerbang = new Promise((_, tolak) => { lepas = tolak; });
+  const opsi = { ambil: () => gerbang, jedaMs: 0 }; // fetch tiruan yang menunggu sampai dilepas
+  const [a, b] = await Promise.all([desty.tarikDiLatar(db, opsi), desty.tarikDiLatar(db, opsi)]); // tanpa-await: dua panggilan sengaja serentak, Promise.all menunggunya
+  assert.deepStrictEqual([a.mulai, b.mulai], [true, false]);
+  assert.strictEqual(b.sibuk, true);
+  lepas(new Error('selesai uji'));
+  while ((await desty.ambilSambungan(db)).berjalan) await new Promise((r) => setTimeout(r, 5));
+  // tanpa kunci: galat dilempar dan tanda dilepas lagi
+  await simpanPengaturan(db, 'desty_kunci', '');
+  await assert.rejects(async () => await desty.tarikDiLatar(db, opsi), /kunci/);
+  assert.strictEqual((await desty.ambilSambungan(db)).berjalan, false);
+});

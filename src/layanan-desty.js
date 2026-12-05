@@ -266,9 +266,14 @@ const SIMPAN_TIAP = 50; // pesanan disimpan per 50 rincian, supaya langsung terl
  * @param {object} opsi ambil = fetch; jedaMs = jeda antar-rincian; batasRincian = jatah rincian per giliran
  */
 // Jeda 1 detik antar-rincian = paling banyak sekitar 60 permintaan per menit ke Desty.
-async function tarik(db, { ambil = fetch, jedaMs = 1000, batasRincian = 400, kini = Date.now() } = {}) {
+async function tarik(db, opsi = {}) {
   if (sedangJalan) return { sibuk: true };
   sedangJalan = true;
+  return jalankanTarik(db, opsi);
+}
+
+// Tanda sedangJalan sudah dipasang pemanggil; dilepas di finally.
+async function jalankanTarik(db, { ambil = fetch, jedaMs = 1000, batasRincian = 400, kini = Date.now() } = {}) {
   kemajuan = { tahap: 'daftar', selesai: 0, dari: 0, baru: 0, diperbarui: 0 };
   const hasil = { mulai: sekarang(), dilihat: 0, baru: 0, diperbarui: 0, sama: 0, dilewatiMarketplace: 0, menungguToko: 0, tertunda: 0, gagal: 0, tokoBaru: 0, selesai: true, pesan: '' };
   await s(db, 'terakhir_coba', hasil.mulai);
@@ -445,8 +450,11 @@ async function prosesKabar(db, { ambil = fetch, jedaMs = 1000, batas = 100 } = {
  */
 async function tarikDiLatar(db, opsi = {}) {
   if (sedangJalan) return { mulai: false, sibuk: true };
-  if (!await p(db, 'kunci')) throw new Error('Belum ada kunci akses Desty.');
-  tarik(db, opsi).catch((e) => console.error('Tarik Desty gagal:', e.message));
+  sedangJalan = true; // dipasang sebelum await pertama, supaya panggilan kedua tidak ikut lolos
+  try {
+    if (!await p(db, 'kunci')) throw new Error('Belum ada kunci akses Desty.');
+  } catch (e) { sedangJalan = false; throw e; }
+  jalankanTarik(db, opsi).catch((e) => console.error('Tarik Desty gagal:', e.message));
   return { mulai: true, sibuk: false };
 }
 

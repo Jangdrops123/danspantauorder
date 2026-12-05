@@ -1,5 +1,6 @@
 // Alat bantu uji: database kosong di memori (sudah berisi "Perusahaan Utama"), dan pembuat file Excel.
 const XLSX = require('xlsx');
+process.env.DETEKTOR_AWAIT = '1'; // harus sebelum src/db dimuat dipakai
 const { bukaDb } = require('../src/db');
 
 // Query yang lupa ditunggu, dari semua dbUji() di file tes ini. Tiap file tes berjalan di prosesnya sendiri, jadi

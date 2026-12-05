@@ -50,3 +50,11 @@ test('query tanpa await terdeteksi', async () => {
   assert.strictEqual(db.lupaAwait.length, 1);
   db.lupaAwait.length = 0; // dikosongkan agar pemeriksaan saat exit tidak menggagalkan file ini
 });
+
+test('detektor dibatasi 100 catatan', async () => {
+  const { db } = dbUji();
+  for (let i = 0; i < 150; i++) db.prepare('SELECT 1').get();
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(db.lupaAwait.length, 100);
+  db.lupaAwait.length = 0;
+});

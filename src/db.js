@@ -1106,10 +1106,12 @@ function bungkusAsync(mentah, siap) {
   let periksa = [];
   const janji = (kerja) => {
     const p = new Janji((ok) => ok(kerja())); // galat SQL menjadi penolakan
+    if (process.env.DETEKTOR_AWAIT !== '1') return p; // detektor hanya untuk uji: stack per query itu mahal
     p.asal = new Error('Query tanpa await').stack;
     if (!periksa.length) {
       setImmediate(() => {
         for (const q of periksa) if (!q.dipakai) { console.error('Query tanpa await', q.asal); lupaAwait.push(q.asal); }
+        if (lupaAwait.length > 100) lupaAwait.splice(0, lupaAwait.length - 100); // paling baru yang disimpan
         periksa = [];
       });
     }
