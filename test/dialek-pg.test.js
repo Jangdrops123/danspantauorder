@@ -29,3 +29,21 @@ test('NIP otomatis tetap jalan walau ada NIP K berakhiran huruf (CAST awalan ang
   await karyawan.simpan(db, 0, { nama: 'Budi' });
   assert.strictEqual((await db.prepare("SELECT nip FROM karyawan WHERE nama = 'Budi'").get()).nip, 'K002');
 });
+
+// Potongan SQL lingkup harus boolean (PostgreSQL menolak angka di posisi WHERE/AND).
+test('akun kas: lingkup semua (0) dan tanpa akses (-1)', async () => {
+  const kas = require('../src/layanan-kas');
+  const { db, idP } = await dbUji();
+  await db.prepare("INSERT INTO kas_akun (nama, jenis, perusahaan_id, dibuat) VALUES ('Kas Toko', 'kas', ?, '2026-12-01')").run(idP);
+  assert.deepStrictEqual((await kas.daftarAkun(db, { lingkup: 0 })).map((a) => a.nama), ['Kas Toko']);
+  assert.deepStrictEqual(await kas.daftarAkun(db, { lingkup: -1 }), []);
+});
+
+test('pesanan: lingkup tanpa akses (-1) lewat sqlLingkup dan syaratLingkup', async () => {
+  const order = require('../src/layanan-order');
+  const { db } = await dbUji();
+  await db.prepare("INSERT INTO orders (marketplace, no_pesanan, status, dibuat, diubah) VALUES ('shopee', 'N1', 'masuk', '2026-12-01', '2026-12-01')").run();
+  assert.strictEqual((await order.ringkasan(db, 0)).status.masuk, 1);
+  assert.strictEqual((await order.ringkasan(db, -1)).status.masuk, 0); // sqlLingkup
+  assert.strictEqual((await order.daftarOrder(db, { lingkup: -1 })).baris.length, 0); // syaratLingkup
+});

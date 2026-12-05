@@ -180,7 +180,7 @@ async function lingkupUntuk(db, pengguna, diminta) {
 function sqlLingkup(lingkup) {
   const n = parseInt(lingkup, 10) || 0;
   if (n === 0) return '';
-  if (n < 0) return ' AND 0';
+  if (n < 0) return ' AND FALSE';
   return ` AND ${syaratLingkup(n)}`;
 }
 
@@ -188,7 +188,7 @@ function sqlLingkup(lingkup) {
 function syaratLingkup(lingkup, awalan = '') {
   const n = parseInt(lingkup, 10) || 0;
   if (n === 0) return '';
-  if (n < 0) return '0';
+  if (n < 0) return 'FALSE';
   // Pesanan lama yang tidak punya toko dianggap milik perusahaan pertama, supaya tidak hilang dari semua tampilan.
   return `(${awalan}toko_id IN (SELECT id FROM toko WHERE perusahaan_id = ${n}) OR (${awalan}toko_id IS NULL AND ${n} = (SELECT MIN(id) FROM perusahaan)))`;
 }

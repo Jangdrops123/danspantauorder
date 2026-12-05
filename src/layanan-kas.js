@@ -59,8 +59,8 @@ const namaP = async (db, id) => (await db.prepare('SELECT nama FROM perusahaan W
 /** Syarat SQL: akun ber-alias `alias` terlihat oleh lingkup (akun perusahaannya sendiri dan akun bersama). */
 function sqlAkunTerlihat(alias, lingkup) {
   const n = parseInt(lingkup, 10) || 0;
-  if (n === 0) return '1';
-  if (n < 0) return '0';
+  if (n === 0) return 'TRUE';
+  if (n < 0) return 'FALSE';
   return `(${alias}.bersama = 1 OR ${alias}.perusahaan_id = ${n})`;
 }
 const akunTerlihat = async (db, akunId, lingkup) => !!await db.prepare(`SELECT 1 AS x FROM kas_akun a WHERE a.id = ? AND ${sqlAkunTerlihat('a', lingkup)}`).get(parseInt(akunId, 10) || 0);
