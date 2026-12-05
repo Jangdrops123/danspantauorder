@@ -148,3 +148,13 @@ test('akses laporan mengikuti izin menu asal', () => {
   assert.ok(!JSON.stringify(panggil('/laporan/:jenis', ['laporan', 'kasir-laporan'], { jenis: 'kasir' }).json).includes('HPP'));
   assert.ok(JSON.stringify(panggil('/laporan/:jenis', null, { jenis: 'kasir' }).json).includes('HPP')); // admin
 });
+
+test('excel menyebut perusahaan dan rincian terpotong', () => {
+  const XLSX = require('xlsx');
+  const { db, idP } = dbUji();
+  const t = toko(db, 'T', idP); pesanan(db, t, 1); pesanan(db, t, 2); pesanan(db, t, 3);
+  const buku = XLSX.read(lap.bukuExcel(lap.laporan(db, 'marketplace', { ...HARI, batas: 2 }), { perusahaan: 'PT Uji' }));
+  const teks = XLSX.utils.sheet_to_csv(buku.Sheets.Ringkasan);
+  assert.match(teks, /PT Uji/);
+  assert.match(teks, /Rincian terpotong: 2 dari 3 baris/);
+});

@@ -127,7 +127,8 @@ function buatRute(db, { folderVideo, folderLogo, folderFoto, folderLampiran, fol
     req.izin = peran.izinUntuk(db, req.pengguna.peran);
     // Perusahaan yang sedang dipilih di atas layar (0 = semua, hanya direktur / admin). Permintaan ke perusahaan
     // yang bukan haknya diganti perusahaan miliknya sendiri.
-    req.akses = perusahaan.lingkupUntuk(db, req.pengguna, req.headers['x-perusahaan']);
+    // Unduhan lewat tautan biasa (Excel) tidak bisa membawa header, jadi perusahaannya boleh lewat ?perusahaan= (tetap diperiksa haknya).
+    req.akses = perusahaan.lingkupUntuk(db, req.pengguna, req.headers['x-perusahaan'] || req.query.perusahaan);
     req.lingkup = req.akses.aktif;
     // Perusahaan yang boleh dipakai akun ini saat mencatat (null = semua).
     req.bolehP = req.akses.semua ? null : req.akses.daftar.map((p) => p.id);

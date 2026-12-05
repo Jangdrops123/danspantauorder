@@ -119,9 +119,10 @@ function laporan(db, jenis, { dari, sampai, perusahaan = 0, denganHpp = false, b
   return { jenis, judul: JENIS[jenis].judul, periode: { dari, sampai }, dicetak: sekarang(), ...isi, terpotong: isi.total_baris > isi.baris.length };
 }
 
-/** Excel dua lembar: "Ringkasan" (judul, periode, ringkasan, rekap) dan "Rincian" (semua baris laporan). */
-function bukuExcel(lap) {
-  const ringkas = [[lap.judul], [`Periode ${lap.periode.dari} s/d ${lap.periode.sampai}`], [`Dibuat ${lap.dicetak}`], [], ...lap.ringkasan.map((r) => [r.label, r.nilai])];
+/** Excel dua lembar: "Ringkasan" (judul, perusahaan, periode, ringkasan, rekap) dan "Rincian" (semua baris laporan). */
+function bukuExcel(lap, { perusahaan = 'Semua perusahaan' } = {}) {
+  const ringkas = [[lap.judul], [perusahaan], [`Periode ${lap.periode.dari} s/d ${lap.periode.sampai}`], [`Dibuat ${lap.dicetak}`], [], ...lap.ringkasan.map((r) => [r.label, r.nilai])];
+  if (lap.terpotong) ringkas.push([`Rincian terpotong: ${lap.baris.length} dari ${lap.total_baris} baris (perkecil periodenya untuk rincian lengkap)`]);
   if (lap.rekap) ringkas.push([], [lap.rekap.judul], lap.rekap.kolom.map((x) => x.judul), ...lap.rekap.baris);
   const rinci = [lap.kolom.map((x) => x.judul), ...lap.baris.map((b) => lap.kolom.map((x) => b[x.kunci] ?? ''))];
   const buku = XLSX.utils.book_new();

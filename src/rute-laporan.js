@@ -15,7 +15,8 @@ function pasangRuteLaporan(r, db) {
     const l = ambil(req, 20000);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="Laporan-${l.jenis}-${l.periode.dari}_${l.periode.sampai}.xlsx"`);
-    res.send(lap.bukuExcel(l));
+    const p = req.lingkup > 0 ? db.prepare('SELECT nama FROM perusahaan WHERE id = ?').get(req.lingkup) : null;
+    res.send(lap.bukuExcel(l, { perusahaan: p ? p.nama : 'Semua perusahaan' }));
   });
 }
 

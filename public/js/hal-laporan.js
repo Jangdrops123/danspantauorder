@@ -33,7 +33,7 @@ function htmlLaporan(l, cetak = false) {
     ${l.rekap && l.rekap.baris.length ? `<h3>${esc(l.rekap.judul)}</h3>${tabel(l.rekap.kolom, l.rekap.baris)}` : ''}
     <h3>Rincian (${l.total_baris})</h3>
     ${l.baris.length ? tabel(l.kolom, l.baris) : '<p class="redup">Tidak ada data di periode ini.</p>'}
-    ${l.terpotong ? `<p class="redup kecil-teks">Menampilkan ${l.baris.length} dari ${l.total_baris} baris. Excel memuat semua baris.</p>` : ''}`;
+    ${l.terpotong ? `<p class="redup kecil-teks">Menampilkan ${l.baris.length} dari ${l.total_baris} baris. Excel memuat ${l.total_baris > 20000 ? 'hingga 20.000' : 'semua'} baris.</p>` : ''}`;
 }
 
 HAL.laporan = {
@@ -58,7 +58,7 @@ HAL.laporan = {
     const dari = document.getElementById('dari-laporan');
     const sampai = document.getElementById('sampai-laporan');
     const galat = document.getElementById('galat-laporan');
-    const kueri = () => new URLSearchParams({ dari: st.dari, sampai: st.sampai });
+    const kueri = () => new URLSearchParams({ dari: st.dari, sampai: st.sampai, ...(perusahaanCetak() ? { perusahaan: perusahaanCetak() } : {}) });
     const judulCetak = () => `Laporan ${data.judul}`;
     const namaBerkas = (ext) => `Laporan-${data.jenis}-${data.periode.dari}_${data.periode.sampai}.${ext}`;
 
