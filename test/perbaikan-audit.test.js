@@ -62,3 +62,16 @@ test('unduh foto berhenti begitu lewat 1,5 MB walau server tidak memberi ukuran'
   const kecil = async () => ({ ok: true, headers: new Map(), body: [Buffer.from('ab'), Buffer.from('cd')] });
   assert.strictEqual(String(await unduhFoto(kecil, 'https://cdn.contoh.com/b.jpg')), 'abcd');
 });
+
+test('/unggahan/:jenis meneruskan galat ke Express (promise ditolak, bukan dibuang)', async () => {
+  const order = require('../src/layanan-order');
+  const asli = order.riwayatUnggahan;
+  order.riwayatUnggahan = async () => { throw new Error('gagal uji'); };
+  try {
+    const { db } = dbUji();
+    const router = await require('../src/rute').buatRute(db);
+    const handler = router.stack.find((l) => l.route?.path === '/unggahan/:jenis').route.stack[0].handle;
+    const res = { status() { return res; }, json() { return res; } };
+    await assert.rejects(async () => await handler({ izin: null, params: { jenis: 'order' } }, res, () => {}), /gagal uji/);
+  } finally { order.riwayatUnggahan = asli; }
+});

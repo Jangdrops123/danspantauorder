@@ -233,7 +233,7 @@ function buatRute(db, { folderVideo, folderLogo, folderFoto, folderLampiran, fol
 
   r.get('/unggahan/:jenis', (req, res, next) => {
     const jenis = req.params.jenis === 'pencairan' ? 'pencairan' : 'order';
-    butuh(jenis === 'pencairan' ? 'pencairan' : 'unggah')(req, res, async () => res.json(await order.riwayatUnggahan(db, jenis)));
+    return butuh(jenis === 'pencairan' ? 'pencairan' : 'unggah')(req, res, async () => res.json(await order.riwayatUnggahan(db, jenis)));
   });
 
   // ---------- Pesanan ----------
