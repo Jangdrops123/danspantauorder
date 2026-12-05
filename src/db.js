@@ -724,6 +724,15 @@ CREATE TABLE IF NOT EXISTS pos_jual (
   batal_pada TEXT, batal_oleh TEXT, batal_alasan TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_pos_jual_jaga ON pos_jual(jaga_id);
+-- Kasir > Pelanggan: satu daftar untuk semua toko; tidak dihapus, hanya dinonaktifkan. hp = angka saja ('' = kosong).
+CREATE TABLE IF NOT EXISTS pelanggan (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  nama TEXT NOT NULL,
+  hp TEXT NOT NULL DEFAULT '',
+  catatan TEXT NOT NULL DEFAULT '',
+  aktif INTEGER NOT NULL DEFAULT 1,
+  dibuat TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_pos_jual_waktu ON pos_jual(waktu);
 CREATE TABLE IF NOT EXISTS pos_jual_item (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -902,6 +911,7 @@ function bukaDb(lokasi) {
   tambahKolom(db, 'orders', 'toko_id', 'INTEGER');
   tambahKolom(db, 'unggahan', 'toko', 'TEXT');
   tambahKolom(db, 'mutasi_stok', 'modal', 'REAL'); // harga beli per pcs saat barang masuk (atau HPP saat keluar manual)
+  tambahKolom(db, 'pos_jual', 'pelanggan_id', 'INTEGER'); // pelanggan terdaftar (kosong = umum / nama lama diketik bebas)
   tambahKolom(db, 'pos_jual_item', 'harga_master', 'REAL'); // harga jual di master data saat itu; beda dari `harga` = harga diubah kasir
   tambahKolom(db, 'mutasi_stok', 'biaya', 'INTEGER NOT NULL DEFAULT 0'); // 1 = barang keluar manual yang nilainya dicatat sebagai biaya
   tambahKolom(db, 'barang', 'lokasi_id', 'INTEGER'); // lokasi / rak utama barang
@@ -1066,6 +1076,14 @@ function bukaDb(lokasi) {
       if (Array.isArray(izin) && izin.some((k) => ['stok', 'opname', 'retur'].includes(k))) db.prepare('UPDATE peran SET izin = ? WHERE id = ?').run(JSON.stringify([...new Set([...izin, 'laporan'])]), p.id);
     }
     db.prepare("INSERT INTO pengaturan (kunci, nilai) VALUES ('migrasi_izin_laporan_2', '1')").run();
+  }
+  // Menu baru Kasir > Pelanggan: peran yang sudah memakai kasir ikut mendapatkannya.
+  if (!db.prepare("SELECT 1 AS x FROM pengaturan WHERE kunci = 'migrasi_izin_pelanggan'").get()) {
+    for (const p of db.prepare('SELECT id, izin FROM peran').all()) {
+      let izin; try { izin = JSON.parse(p.izin); } catch (e) { continue; }
+      if (Array.isArray(izin) && izin.some((k) => ['kasir', 'kasir-laporan'].includes(k))) db.prepare('UPDATE peran SET izin = ? WHERE id = ?').run(JSON.stringify([...new Set([...izin, 'pelanggan'])]), p.id);
+    }
+    db.prepare("INSERT INTO pengaturan (kunci, nilai) VALUES ('migrasi_izin_pelanggan', '1')").run();
   }
   return db;
 }

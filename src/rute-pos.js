@@ -1,5 +1,6 @@
 const pos = require('./layanan-pos');
 const auth = require('./auth');
+const pelanggan = require('./layanan-pelanggan');
 
 /**
  * Alamat API POS toko offline. Menu "Kasir" untuk berjualan; menu "Laporan Kasir" untuk melihat semua
@@ -60,6 +61,11 @@ function pasangRutePos(r, db, khususAdmin, butuh) {
     const f = pos.batalJual(db, id(req), { alasan: req.body.alasan }, `${req.pengguna.nama} (disetujui ${pengelola.nama})`);
     return res.json({ faktur: f, jaga: pos.jagaAktif(db, req.pengguna.id) });
   });
+
+  // Kasir > Pelanggan. Kasir juga boleh mencari & menambah dari layar kasir; ubah / nonaktifkan hanya menu Pelanggan.
+  r.get('/pelanggan', butuh('pelanggan', 'kasir'), (req, res) => res.json(pelanggan.daftar(db, { cari: String(req.query.cari || '') })));
+  r.post('/pelanggan', butuh('pelanggan', 'kasir'), (req, res) => res.json({ id: pelanggan.simpan(db, 0, req.body) }));
+  r.post('/pelanggan/:id', butuh('pelanggan'), (req, res) => res.json({ id: pelanggan.simpan(db, id(req), req.body) }));
 
   // Laporan kasir: semua giliran jaga dan penjualan pada rentang tanggal.
   r.get('/pos/laporan', butuh('kasir-laporan'), (req, res) => {

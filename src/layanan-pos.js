@@ -11,6 +11,7 @@ const { transaksi } = require('./db');
 const { sekarang, hariIni, syaratTanggal } = require('./waktu');
 const stok = require('./layanan-stok');
 const kas = require('./layanan-kas');
+const pelanggan = require('./layanan-pelanggan');
 const { nomorBerikut } = require('./penomoran');
 const { syaratLingkup } = require('./layanan-perusahaan');
 
@@ -148,11 +149,12 @@ function jual(db, jagaId, isian, pengguna) {
     akunId = a.id;
   }
 
+  const plg = pelanggan.untukJual(db, isian.pelanggan_id);
   return transaksi(db, () => {
     const tanggal = hariIni();
     const nomor = nomorBerikut(db, 'kasir', tanggal, { dalamTransaksi: true });
-    const idJual = Number(db.prepare(`INSERT INTO pos_jual (nomor, jaga_id, toko_id, waktu, kasir, pelanggan, catatan, total, total_qty, hpp, cara_bayar, akun_id, dibayar, kembali)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`).run(nomor, jaga.id, toko.id, sekarang(), pengguna.nama, teks(isian.pelanggan, 80), teks(isian.catatan, 200),
+    const idJual = Number(db.prepare(`INSERT INTO pos_jual (nomor, jaga_id, toko_id, waktu, kasir, pelanggan, pelanggan_id, catatan, total, total_qty, hpp, cara_bayar, akun_id, dibayar, kembali)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`).run(nomor, jaga.id, toko.id, sekarang(), pengguna.nama, plg ? plg.nama : teks(isian.pelanggan, 80), plg ? plg.id : null, teks(isian.catatan, 200),
       total, totalQty, isian.cara_bayar, akunId, dibayar, dibayar - total).lastInsertRowid);
 
     const tambahItem = db.prepare('INSERT INTO pos_jual_item (jual_id, barang_id, kode, nama, satuan, jumlah, harga, harga_master, hpp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
