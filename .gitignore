@@ -1,0 +1,7 @@
+# Data produksi (database pelanggan, sesi login, video, foto) tidak boleh masuk git.
+data/
+*.db
+*.db-shm
+*.db-wal
+node_modules/
+laporan/
