@@ -1,7 +1,7 @@
 // Database aplikasi (PostgreSQL). Skema di src/skema.sql; lapisan koneksi dan transaksi di src/db-pg.js.
 const fs = require('node:fs');
 const path = require('node:path');
-const { bukaPool, transaksi, titikSimpan, kunciBaris, denganKunci, PESAN_SIBUK } = require('./db-pg');
+const { bukaPool, transaksi, titikSimpan, kunciBaris, denganKunci, PESAN_SIBUK, PESAN_UNIK } = require('./db-pg');
 
 const SKEMA = fs.readFileSync(path.join(__dirname, 'skema.sql'), 'utf8');
 
@@ -114,10 +114,18 @@ async function nilaiPengaturan(db, kunci) {
   return r ? r.nilai : (BAWAAN[kunci] ?? '');
 }
 
+/** Pengaturan yang dibaca, diubah, lalu ditulis ulang: barisnya dikunci (urut kunci) selama `kerja`. Barisnya selalu ada (BAWAAN). */
+async function denganKunciPengaturan(db, kunci, kerja) {
+  return transaksi(db, async () => {
+    await db.prepare('SELECT kunci FROM pengaturan WHERE kunci = ANY(?::text[]) ORDER BY kunci FOR UPDATE').all([].concat(kunci));
+    return await kerja();
+  });
+}
+
 async function simpanPengaturan(db, kunci, nilai) {
   if (!(kunci in BAWAAN)) throw new Error('Pengaturan tidak dikenal.');
   await db.prepare('INSERT INTO pengaturan (kunci, nilai) VALUES (?, ?) ON CONFLICT(kunci) DO UPDATE SET nilai = excluded.nilai')
     .run(kunci, String(nilai));
 }
 
-module.exports = { bukaDb, transaksi, titikSimpan, kunciBaris, denganKunci, PESAN_SIBUK, ambilPengaturan, simpanPengaturan, nilaiPengaturan, DAFTAR_TEMA };
+module.exports = { bukaDb, transaksi, titikSimpan, kunciBaris, denganKunci, denganKunciPengaturan, PESAN_SIBUK, PESAN_UNIK, ambilPengaturan, simpanPengaturan, nilaiPengaturan, DAFTAR_TEMA };

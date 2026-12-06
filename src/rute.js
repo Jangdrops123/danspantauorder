@@ -3,7 +3,7 @@ const path = require('node:path');
 const express = require('express');
 const multer = require('multer');
 const auth = require('./auth');
-const { ambilPengaturan, simpanPengaturan, DAFTAR_TEMA, PESAN_SIBUK } = require('./db');
+const { ambilPengaturan, simpanPengaturan, DAFTAR_TEMA, PESAN_SIBUK, PESAN_UNIK } = require('./db');
 const { bacaOrder } = require('./parser-order');
 const { bacaPencairan } = require('./parser-pencairan');
 const order = require('./layanan-order');
@@ -412,6 +412,8 @@ function penanganGalat(err, req, res, next) {
   if (err && err.type && err.status >= 400 && err.status < 500) return res.status(err.status).json({ pesan: 'Isi permintaan tidak bisa dibaca.' });
   // Deadlock atau menunggu kunci terlalu lama: baris sedang dipakai transaksi lain.
   if (err && (err.code === '40P01' || err.code === '55P03')) return res.status(409).json({ pesan: PESAN_SIBUK });
+  // Kalah balapan "cek belum dipakai lalu sisip": pesannya sudah diganti db-pg dengan pesan pengecekan biasa.
+  if (err && err.code === '23505' && PESAN_UNIK[err.constraint]) return res.status(400).json({ pesan: err.message });
   if (err && err.name === 'Error' && !err.code) return res.status(400).json({ pesan: err.message });
   console.error(err);
   res.status(500).json({ pesan: 'Terjadi kesalahan di server.' });

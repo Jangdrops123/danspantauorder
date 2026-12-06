@@ -5,7 +5,7 @@
 // Aplikasi ini tidak mengubah apa pun di Desty: tidak menerima pesanan, tidak mengatur
 // pengiriman, tidak mengubah stok. Upload Order dari file tetap ada sebagai cadangan.
 const crypto = require('node:crypto');
-const { simpanPengaturan, nilaiPengaturan } = require('./db');
+const { simpanPengaturan, nilaiPengaturan, denganKunciPengaturan } = require('./db');
 const { sekarang } = require('./waktu');
 const { NAMA_MP, namaMp } = require('./marketplace');
 const klien = require('./desty-klien');
@@ -231,8 +231,10 @@ async function kenaliToko(db, platform, storeId, nama) {
   const ada = await db.prepare('SELECT toko_id FROM desty_toko WHERE platform = ? AND store_id = ?').get(platform, storeId);
   if (ada) return ada.toko_id;
   const sama = await db.prepare('SELECT id FROM toko WHERE marketplace = ? AND lower(nama) = lower(?) AND aktif = 1').get(platform, nama);
-  await db.prepare('INSERT INTO desty_toko (platform, store_id, nama, toko_id, dilihat) VALUES (?, ?, ?, ?, ?)')
+  const r = await db.prepare('INSERT INTO desty_toko (platform, store_id, nama, toko_id, dilihat) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING')
     .run(platform, storeId, nama, sama ? sama.id : null, sekarang());
+  // Tarikan lain baru saja mencatat toko ini: pakai pasangannya.
+  if (!r.changes) return (await db.prepare('SELECT toko_id FROM desty_toko WHERE platform = ? AND store_id = ?').get(platform, storeId)).toko_id;
   return sama ? sama.id : null;
 }
 
@@ -421,8 +423,10 @@ async function kabarSah(db, kepala = {}, kini = Date.now()) {
 
 async function terimaKabar(db, kepala = {}, badan = {}, kini = Date.now()) {
   if (!await kabarSah(db, kepala, kini)) return { sah: false, antre: false };
-  await s(db, 'kait_terakhir', sekarang());
-  await s(db, 'kait_jumlah', (parseInt(await p(db, 'kait_jumlah'), 10) || 0) + 1);
+  await denganKunciPengaturan(db, ['desty_kait_jumlah', 'desty_kait_terakhir'], async () => {
+    await s(db, 'kait_terakhir', sekarang());
+    await s(db, 'kait_jumlah', (parseInt(await p(db, 'kait_jumlah'), 10) || 0) + 1); // dibaca di bawah kunci: kabar serentak tidak hilang hitungan
+  });
   const id = badan && typeof badan.orderId === 'string' ? badan.orderId.trim() : (badan && Number.isFinite(badan.orderId) ? String(badan.orderId) : '');
   // Sambungan dimatikan admin: kabar tetap dijawab "diterima" supaya Desty tidak mengulang-ulang, tapi tidak diproses.
   if (!id || id.length > 80 || await p(db, 'aktif') !== '1') return { sah: true, antre: false };
@@ -489,4 +493,4 @@ async function peringatan(db, kini = Date.now()) {
   return daftar;
 }
 
-module.exports = { ambilSambungan, simpanSambungan, ajukan, pakaiAkses, ambilKunci, putuskan, pasangkanToko, tarik, tarikBilaWaktunya, peringatan, terimaKabar, kabarSah, prosesKabar, tarikDiLatar, JALUR_KAIT };
+module.exports = { ambilSambungan, simpanSambungan, ajukan, pakaiAkses, ambilKunci, putuskan, pasangkanToko, tarik, tarikBilaWaktunya, peringatan, terimaKabar, kabarSah, prosesKabar, tarikDiLatar, kenaliToko, JALUR_KAIT };

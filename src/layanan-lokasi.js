@@ -30,7 +30,9 @@ async function pastikanLokasi(db, kode) {
   const k = rapikanKode(kode);
   const ada = await db.prepare('SELECT id FROM lokasi WHERE kode = ?').get(k);
   if (ada) return ada.id;
-  return Number((await db.prepare('INSERT INTO lokasi (kode, nama, dibuat) VALUES (?, ?, ?)').run(k, '', sekarang())).lastInsertRowid);
+  const r = await db.prepare('INSERT INTO lokasi (kode, nama, dibuat) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').run(k, '', sekarang());
+  if (r.changes) return Number(r.lastInsertRowid);
+  return (await db.prepare('SELECT id FROM lokasi WHERE kode = ?').get(k)).id; // baru dibuat transaksi lain
 }
 
 async function buatLokasi(db, { kode, nama = '' }) {
@@ -52,8 +54,8 @@ async function buatBerurutan(db, { awalan = '', dari, sampai, digit = 2 }) {
   for (let i = a; i <= b; i++) {
     const kode = rapikanKode(`${awalan}${String(i).padStart(d, '0')}`);
     if (await db.prepare('SELECT 1 AS x FROM lokasi WHERE kode = ?').get(kode)) continue;
-    await db.prepare('INSERT INTO lokasi (kode, nama, dibuat) VALUES (?, ?, ?)').run(kode, '', sekarang());
-    baru++;
+    // Dibuat pengguna lain bersamaan: ikut dilewati.
+    baru += (await db.prepare('INSERT INTO lokasi (kode, nama, dibuat) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').run(kode, '', sekarang())).changes;
   }
   return { baru, dilewati: b - a + 1 - baru };
 }

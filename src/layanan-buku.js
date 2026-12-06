@@ -106,7 +106,9 @@ async function simpanAkun(db, isian) {
     const dipakai = await db.prepare('SELECT 1 AS x FROM jurnal_baris WHERE akun = ?').get(kode);
     if (dipakai && sudah.kelompok !== isian.kelompok) throw new Error('Kelompok akun yang sudah dipakai di jurnal tidak bisa diganti.');
     await db.prepare('UPDATE akun_buku SET nama = ?, kelompok = ?, aktif = ? WHERE kode = ?').run(nama, isian.kelompok, isian.aktif === undefined ? sudah.aktif : (isian.aktif ? 1 : 0), kode);
-  } else await db.prepare('INSERT INTO akun_buku (kode, nama, kelompok) VALUES (?, ?, ?)').run(kode, nama, isian.kelompok);
+  } else if (!(await db.prepare('INSERT INTO akun_buku (kode, nama, kelompok) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').run(kode, nama, isian.kelompok)).changes) {
+    return await simpanAkun(db, isian); // kode yang sama baru ditambahkan pengguna lain: ulangi, kini lewat cabang ubah
+  }
   return kode;
 }
 

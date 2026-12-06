@@ -25,7 +25,7 @@ const bulanSah = (b) => (/^\d{4}-(0[1-9]|1[0-2])$/.test(String(b || '')) ? Strin
 /** Isi kategori bawaan sekali saja, saat tabelnya masih kosong. Dipanggil dari bukaDb. */
 async function siapkanKategori(db) {
   if (await db.prepare('SELECT 1 AS x FROM biaya_kategori LIMIT 1').get()) return;
-  const isi = db.prepare('INSERT INTO biaya_kategori (nama) VALUES (?)');
+  const isi = db.prepare('INSERT INTO biaya_kategori (nama) VALUES (?) ON CONFLICT DO NOTHING'); // dua proses mulai bersamaan
   for (const n of KATEGORI_AWAL) await isi.run(n);
 }
 
@@ -209,7 +209,11 @@ async function daftar(db, { bulan = '', kategori = '', status = '', cari = '', k
 /** Kategori dengan nama tertentu (dipakai menu lain yang mencatat biaya otomatis); dibuat kalau belum ada, diaktifkan lagi kalau nonaktif. */
 async function kategoriBernama(db, nama) {
   const k = await db.prepare('SELECT * FROM biaya_kategori WHERE nama = ?').get(nama);
-  if (!k) return Number((await db.prepare('INSERT INTO biaya_kategori (nama) VALUES (?)').run(nama)).lastInsertRowid);
+  if (!k) {
+    const r = await db.prepare('INSERT INTO biaya_kategori (nama) VALUES (?) ON CONFLICT DO NOTHING').run(nama);
+    if (r.changes) return Number(r.lastInsertRowid);
+    return (await db.prepare('SELECT id FROM biaya_kategori WHERE nama = ?').get(nama)).id; // baru dibuat transaksi lain (aktif)
+  }
   if (!k.aktif) await db.prepare('UPDATE biaya_kategori SET aktif = 1 WHERE id = ?').run(k.id);
   return k.id;
 }

@@ -153,3 +153,95 @@ test('pemanggilan dengan argumen pertama db di-await di rute, server, alat, dan 
   const temuan = sumber.flatMap((f) => periksaDb(fs.readFileSync(f, 'utf8'), path.relative(akar, f).replaceAll('\\', '/')));
   assert.deepStrictEqual(temuan, []);
 });
+
+// Tugas 6: di dalam transaksi tidak boleh ada I/O ke luar database (fetch, kirim Telegram, tulis/hapus berkas).
+// Blok = argumen panggilan transaksi( / titikSimpan( / denganKunci( sampai kurung tutupnya. Yang ditandai: I/O langsung di
+// blok itu, atau panggilan (lewat require, seperti pemeriksa di atas) ke fungsi tingkat atas yang melakukan I/O, langsung
+// maupun lewat fungsi lain. shortcut: fungsi = baris dari definisinya di kolom 0 sampai `}` di kolom 0; kurung di dalam
+// teks/regex yang tidak seimbang bisa menggeser ujung blok. Cukup untuk gaya kode ini; ganti parser bila mulai salah.
+const POLA_IO = /(?<![\w$.])fetch\(|\b(?:kirim\w*Telegram|kirimAntrean|panggilTelegram)\(|\b(?:fs|require\('node:fs'\))\.(?:writeFile|appendFile|unlink|rm|rmdir|rename|copyFile|mkdir|createWriteStream)(?:Sync)?\(/;
+const POLA_FUNGSI = /^(?:async\s+)?function\s*\*?\s*([\w$]+)\s*\(|^(?:const|let)\s+([\w$]+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[\w$]+)\s*=>/;
+const tanpaKomentar = (t) => t.split('\n').map((b) => (/^\s*(\/\/|\*|\/\*)/.test(b) ? '' : b)).join('\n'); // nomor baris tetap
+
+function fungsiAtas(teks) {
+  const hasil = new Map();
+  let nama = null; let isi = [];
+  const tutup = () => { if (nama) hasil.set(nama, isi.join('\n')); nama = null; isi = []; };
+  for (const b of teks.split('\n')) {
+    const m = POLA_FUNGSI.exec(b);
+    if (m) { tutup(); nama = m[1] || m[2]; }
+    if (nama) isi.push(b);
+    if (/^\}/.test(b)) tutup();
+  }
+  tutup();
+  return hasil;
+}
+
+function panggilan(teks, modul) { // [file, nama] tiap panggilan yang terselesaikan
+  const hasil = [];
+  for (const m of teks.matchAll(/(?<![\w$.])(?:([\w$]+)\.)?([\w$]+)\(/g)) {
+    const [, penerima, n] = m;
+    if (penerima) { if (modul.alias.has(penerima)) hasil.push([modul.alias.get(penerima), n]); } else if (modul.impor.has(n)) hasil.push(modul.impor.get(n)); else hasil.push([null, n]);
+  }
+  return hasil;
+}
+
+/** Peta file -> Set nama fungsi tingkat atas yang (langsung atau tidak) melakukan I/O ke luar database. */
+function petaIo(berkas, peta) {
+  const fungsi = new Map([...berkas].map(([f, t]) => [f, fungsiAtas(tanpaKomentar(t))]));
+  const io = new Map([...fungsi].map(([f, fs2]) => [f, new Set([...fs2].filter(([, isi]) => POLA_IO.test(isi)).map(([n]) => n))]));
+  for (let berubah = true; berubah;) {
+    berubah = false;
+    for (const [f, fs2] of fungsi) {
+      for (const [n, isi] of fs2) {
+        if (io.get(f).has(n)) continue;
+        if (panggilan(isi, peta.get(f)).some(([g, m]) => io.get(g || f)?.has(m))) { io.get(f).add(n); berubah = true; }
+      }
+    }
+  }
+  return io;
+}
+
+function blokTransaksi(teks) {
+  const hasil = [];
+  for (const m of teks.matchAll(/(?<![\w$.])(?:transaksi|titikSimpan|denganKunci)\(/g)) {
+    if (/\bfunction\s*$/.test(teks.slice(Math.max(0, m.index - 20), m.index))) continue; // definisi
+    let d = 1; let j = m.index + m[0].length;
+    for (; j < teks.length && d > 0; j++) d += teks[j] === '(' ? 1 : teks[j] === ')' ? -1 : 0;
+    hasil.push({ baris: teks.slice(0, m.index).split('\n').length, isi: teks.slice(m.index + m[0].length, j) });
+  }
+  return hasil;
+}
+
+function periksaIo(namaFile, berkas, peta = petaModul(berkas), io = petaIo(berkas, peta)) {
+  const teks = tanpaKomentar(berkas.get(namaFile));
+  const temuan = [];
+  for (const { baris, isi } of blokTransaksi(teks)) {
+    const langsung = POLA_IO.exec(isi);
+    const lewat = panggilan(isi, peta.get(namaFile)).find(([g, n]) => io.get(g || namaFile)?.has(n));
+    if (langsung || lewat) temuan.push(`${namaFile}:${baris} ${langsung ? langsung[0] : lewat[1]}`);
+  }
+  return temuan;
+}
+
+test('pemeriksa I/O: kasus internal', () => {
+  const satu = (t) => periksaIo('src/x.js', new Map([['src/x.js', t]]));
+  assert.deepStrictEqual(satu("async function f(db){ await transaksi(db, async () => { fs.writeFileSync('a', b); }); }"), ['src/x.js:1 fs.writeFileSync(']);
+  assert.deepStrictEqual(satu('async function f(db){ await titikSimpan(db, "s", async () => await fetch(u)); }'), ['src/x.js:1 fetch(']);
+  assert.deepStrictEqual(satu('async function f(db){ await transaksi(db, async () => 1);\n  fs.unlinkSync(a);\n}'), []);
+  // lewat fungsi di file lain, dua tingkat
+  const berkas = new Map([
+    ['src/t.js', 'async function kirimTelegram(db, s) {\n  return 1;\n}\nasync function lapor(db) {\n  await kirimTelegram(db, 1);\n}'],
+    ['src/r.js', "const t = require('./t');\nasync function f(db){\n  await transaksi(db, async () => {\n    await t.lapor(db);\n  });\n}"],
+  ]);
+  assert.deepStrictEqual(periksaIo('src/r.js', berkas), ['src/r.js:3 lapor']);
+});
+
+test('tidak ada await keluar di dalam transaksi', () => {
+  const sumber = [...daftarJs(path.join(akar, 'src')), path.join(akar, 'server.js')];
+  const rel = (f) => path.relative(akar, f).replaceAll('\\', '/');
+  const berkas = new Map(sumber.map((f) => [rel(f), fs.readFileSync(f, 'utf8')]));
+  const peta = petaModul(berkas);
+  const io = petaIo(berkas, peta);
+  assert.deepStrictEqual([...berkas.keys()].flatMap((f) => periksaIo(f, berkas, peta, io)), []);
+});

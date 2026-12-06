@@ -2,7 +2,7 @@
 // Seorang karyawan bisa ditautkan ke akun masuk aplikasi (pengguna_id): dengan itu ia bisa absen sendiri,
 // mengajukan cuti / lembur / kasbon, dan melihat slip gajinya sendiri.
 const { sekarang, hariIni } = require('./waktu');
-const { nilaiPengaturan, simpanPengaturan } = require('./db');
+const { nilaiPengaturan, simpanPengaturan, transaksi, kunciBaris } = require('./db');
 
 const STATUS = { tetap: 'Tetap', kontrak: 'Kontrak', harian: 'Harian / lepas', magang: 'Magang' };
 // Status PTKP: TK = tidak kawin, K = kawin; angka = jumlah tanggungan (maksimal 3).
@@ -90,6 +90,9 @@ async function nipBerikut(db) {
 
 /** Tambah (id kosong) atau ubah karyawan. */
 async function simpan(db, id, isian) {
+  return transaksi(db, async () => await simpanDalam(db, id, isian));
+}
+async function simpanDalam(db, id, isian) {
   const idK = parseInt(id, 10) || 0;
   const lama = idK ? await ambil(db, idK) : null;
   const nama = teks(isian.nama, 80);
@@ -107,6 +110,7 @@ async function simpan(db, id, isian) {
   if (!(jatah >= 0 && jatah <= 60)) throw new Error('Jatah cuti setahun harus 0 sampai 60 hari.');
   let penggunaId = isian.pengguna_id === undefined ? (lama ? lama.pengguna_id : null) : (parseInt(isian.pengguna_id, 10) || null);
   if (penggunaId) {
+    await kunciBaris(db, 'pengguna', penggunaId); // induk alami: satu akun masuk hanya untuk satu karyawan
     if (!await db.prepare('SELECT 1 AS x FROM pengguna WHERE id = ?').get(penggunaId)) throw new Error('Akun masuk itu tidak ditemukan.');
     if (await db.prepare('SELECT 1 AS x FROM karyawan WHERE pengguna_id = ? AND id <> ?').get(penggunaId, idK)) throw new Error('Akun masuk itu sudah ditautkan ke karyawan lain.');
   } else penggunaId = null;

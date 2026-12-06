@@ -6,7 +6,7 @@
 // Memakai folder data (DATA_DIR) dan database (PGDATABASE_APLIKASI) yang sama dengan aplikasinya.
 const fs = require('node:fs');
 const path = require('node:path');
-const { bukaDb, transaksi } = require('./db');
+const { bukaDb } = require('./db');
 const info = require('./layanan-info');
 
 const folderData = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
@@ -29,7 +29,7 @@ const folderData = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
     if (!penulis) throw new Error('Belum ada akun pengembang. Jalankan dulu: pengembang <username>');
     if (await db.prepare('SELECT 1 AS x FROM info WHERE judul = ?').get(a)) throw new Error('Info dengan judul itu sudah ada (tidak dibuat dua kali).');
     const lampiran = c ? { buf: fs.readFileSync(c), nama: path.basename(c) } : null;
-    const id = await transaksi(db, async () => await info.simpan(db, folderLampiran, 0, { judul: a, isi: fs.readFileSync(b, 'utf8'), terbit: true }, lampiran, penulis));
+    const id = await info.simpan(db, folderLampiran, 0, { judul: a, isi: fs.readFileSync(b, 'utf8'), terbit: true }, lampiran, penulis); // membuka transaksinya sendiri; berkas di luar transaksi
     console.log(`Info nomor ${id} terbit${lampiran ? ' dengan lampiran' : ''}.`);
   } else if (perintah === 'daftar') {
     console.log('Pengembang:', (await db.prepare('SELECT username FROM pengguna WHERE pengembang = 1').all()).map((p) => p.username).join(', ') || '(belum ada)');

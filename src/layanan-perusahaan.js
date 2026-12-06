@@ -7,6 +7,7 @@
 //       n  = perusahaan bernomor n
 //       -1 = akun ini belum diberi perusahaan mana pun (tidak melihat data perusahaan apa pun)
 const { sekarang } = require('./waktu');
+const { transaksi, kunciBaris } = require('./db');
 
 const teks = require('./teks');
 
@@ -35,7 +36,14 @@ async function buat(db, { nama }) {
 }
 
 /** Ubah nama, status, dan profil (alamat, telepon, email, NPWP) untuk dokumen cetak dan pajak. */
-async function ubah(db, id, { nama, aktif, alamat, telepon, email, npwp }) {
+async function ubah(db, id, isian) {
+  return transaksi(db, async () => {
+    // "Minimal satu perusahaan aktif": baris ini dan semua yang aktif dikunci sekaligus (id naik) sebelum dihitung.
+    await kunciBaris(db, 'perusahaan', (await db.prepare('SELECT id FROM perusahaan WHERE aktif = 1 OR id = ?').all(parseInt(id, 10) || 0)).map((r) => r.id));
+    return await ubahTerkunci(db, id, isian);
+  });
+}
+async function ubahTerkunci(db, id, { nama, aktif, alamat, telepon, email, npwp }) {
   const p = await ambil(db, id);
   const isi = (v, lama, maks) => (v === undefined ? lama : (String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, maks) || null));
   const n = nama === undefined ? p.nama : await rapikanNama(db, nama, p.id);

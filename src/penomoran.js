@@ -4,7 +4,7 @@
 // Kode yang bisa dipakai di dalam format:
 //   {NOMOR}  nomor urut (wajib ada)        {TAHUN} 2026     {TH} 26
 //   {BULAN}  11                            {ROMAWI} XI
-const { simpanPengaturan, nilaiPengaturan } = require('./db');
+const { simpanPengaturan, nilaiPengaturan, denganKunciPengaturan } = require('./db');
 const { hariIni } = require('./waktu');
 
 const JENIS = {
@@ -53,15 +53,17 @@ async function ambilAturan(db) {
 
 async function simpanAturan(db, jenis, isian) {
   if (!JENIS[jenis]) throw new Error('Jenis dokumen tidak dikenal.');
-  const semua = await ambilAturan(db);
   const bersih = periksa(isian);
-  const simpan = {};
-  for (const k of Object.keys(JENIS)) {
-    const a = k === jenis ? bersih : semua[k];
-    simpan[k] = { format: a.format, digit: a.digit, reset: a.reset };
-  }
-  await simpanPengaturan(db, 'nomor_aturan', JSON.stringify(simpan));
-  return ambilAturan(db);
+  return denganKunciPengaturan(db, 'nomor_aturan', async () => {
+    const semua = await ambilAturan(db); // dibaca di bawah kunci: jenis lain yang baru disimpan pengguna lain tidak tertimpa
+    const simpan = {};
+    for (const k of Object.keys(JENIS)) {
+      const a = k === jenis ? bersih : semua[k];
+      simpan[k] = { format: a.format, digit: a.digit, reset: a.reset };
+    }
+    await simpanPengaturan(db, 'nomor_aturan', JSON.stringify(simpan));
+    return await ambilAturan(db);
+  });
 }
 
 /** Periode penghitung: nomor urut mulai lagi dari 1 saat periodenya berganti. */

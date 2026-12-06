@@ -39,17 +39,17 @@ Penomoran di semua baris = "ditangani Task 2"; kolom kunci menyebut `nomor_dokum
 | auth.js:keluar | POST /keluar (rute.js:116) | — | — | tidak | tidak | tidak perlu kunci: hapus sesi sendiri |
 | db.js:bukaDb | awal server | skema/data awal | — | sendiri | tidak | tidak perlu kunci: hanya saat mulai, satu proses |
 | db.js:simpanPengaturan | POST /pengaturan (rute.js:384) dan banyak pembantu | — | — | tidak | tidak | tidak perlu kunci: upsert ON CONFLICT satu kunci tanpa baca; pemanggil baca-ubah-tulis JSON dicatat sendiri |
-| kunci-buku.js:aturTutup | POST /buku-besar/tutup (rute-buku.js:45) | — (menimpa tanggal tutup) | `perusahaan` id (atau baris `pengaturan` `buku_tutup_sampai`) FOR UPDATE. `pastikanTerbuka` dipanggil di tengah alur; bila Task 6 memberinya FOR SHARE, kunci itu harus naik ke awal alur (tingkat dokumen); bila tidak, balapan diterima | tidak | tidak | 6 |
-| lapor.js:simpanTopik | POST /sambungan/telegram/topik (rute-lanjutan.js:34) | JSON `telegram_topik`/`telegram_lapor_mati` dibaca, diubah, ditulis ulang | baris `pengaturan` kunci itu FOR UPDATE | tidak | tidak | 6 |
+| kunci-buku.js:aturTutup | POST /buku-besar/tutup (rute-buku.js:45) | — (menimpa tanggal tutup) | tanpa kunci (menimpa, tidak membaca-memutuskan). Task 6: `pastikanTerbuka` **tidak** diberi FOR SHARE, jadi balapan dengan dokumen yang dibuat bersamaan diterima (laporan Task 6) | tidak | tidak | 6 |
+| lapor.js:simpanTopik | POST /sambungan/telegram/topik (rute-lanjutan.js:34) | JSON `telegram_topik`/`telegram_lapor_mati` dibaca, diubah, ditulis ulang | baris `pengaturan` `telegram_lapor_mati`, `telegram_topik` FOR UPDATE (`denganKunciPengaturan`) | sendiri | tidak | 6 |
 | telegram.js:simpanSambungan | POST /sambungan/telegram (rute-lanjutan.js:49) | — | — | tidak | tidak | tidak perlu kunci: tulis per kunci pengaturan |
 | penomoran.js:nomorBerikut | lihat Pembantu | `nomor_dokumen.terakhir` | `nomor_dokumen` | pemanggil/tidak | tidak | tidak perlu kunci di Task 3–6: ditangani Task 2 |
-| penomoran.js:simpanAturan | POST /penomoran/:jenis (rute-lanjutan.js:18) | JSON `nomor_aturan` dibaca utuh lalu ditulis ulang | baris `pengaturan` `nomor_aturan` FOR UPDATE | tidak | tidak | 6 |
-| pajak.js:simpanPajak | POST /pajak (rute-lanjutan.js:27) | JSON `perusahaan.pajak` dibaca-ubah-tulis | `perusahaan` id | tidak | tidak | 6 |
+| penomoran.js:simpanAturan | POST /penomoran/:jenis (rute-lanjutan.js:18) | JSON `nomor_aturan` dibaca utuh lalu ditulis ulang | baris `pengaturan` `nomor_aturan` FOR UPDATE (`denganKunciPengaturan`) | sendiri | tidak | 6 |
+| pajak.js:simpanPajak | POST /pajak (rute-lanjutan.js:27) | JSON `perusahaan.pajak` dibaca-ubah-tulis | `perusahaan` id (cabang per perusahaan, `denganKunci`); cabang bawaan menulis kunci terpisah tanpa membaca, tanpa kunci | sendiri | tidak | 6 |
 | riwayat.js:catat | res.on('finish') semua rute | — | — | tidak | tidak | tidak perlu kunci: sisip log polos |
 | layanan-antar.js:bayar | POST /antar-perusahaan/bayar (rute-antar.js:20) | hutang bersih antar perusahaan (transfer_stok + kas_bagi + minusBersama) | `perusahaan` dua baris ↑ → `kas_akun` dua baris ↑ | sendiri (cek hutang di luar tx) | tidak | 4 |
 | layanan-bagi.js:simpan | dipanggil saat dokumen induk disimpan (pengeluaran, hutang-piutang, kas, karyawan) | — (hapus lalu sisip ulang bagian) | ikut kunci dokumen induk | pemanggil | tidak | tidak perlu kunci: ditulis di bawah kunci dokumen induknya |
-| layanan-bagi.js:simpanPola | POST /bagi/pola, POST /bagi/pola/:id (rute-antar.js:29-30) | nama pola belum ada | UNIQUE `pola_bagi(nama)` citext + 23505 | tidak | tidak | 6 |
-| layanan-buku.js:simpanAkun | POST /buku-besar/akun (rute-buku.js:43) | kode akun belum ada | PK `akun_buku(kode)` + 23505 | tidak | tidak | 6 |
+| layanan-bagi.js:simpanPola | POST /bagi/pola, POST /bagi/pola/:id (rute-antar.js:29-30) | nama pola belum ada | UNIQUE `pola_bagi(nama)` citext + 23505 → `PESAN_UNIK` | tidak | tidak | 6 |
+| layanan-buku.js:simpanAkun | POST /buku-besar/akun (rute-buku.js:43) | kode akun belum ada | PK `akun_buku(kode)` + `ON CONFLICT DO NOTHING`; kalah balapan = ulangi lewat cabang ubah (sama dengan urutan berurutan) | tidak | tidak | 6 |
 | layanan-buku.js:buatJurnal | POST /buku-besar/jurnal (rute-buku.js:36) | keseimbangan baris jurnal sendiri | `nomor_dokumen` (Task 2) | rute | tidak | tidak perlu kunci: hanya memeriksa masukannya sendiri; nomor ditangani Task 2 |
 | layanan-buku.js:batalkanJurnal | POST /buku-besar/jurnal/:id/batal (rute-buku.js:37) | `batal` jurnal | `jurnal` id | tidak | tidak | 5 |
 | layanan-desty-produk.js:lengkapi | produkDesty.tarikDiLatar ← POST /sambungan/desty/produk (rute-desty.js:7) | — (menimpa data dari Desty) | — | sendiri (per halaman, layanan-desty-produk.js:167) | tidak | tidak perlu kunci: menimpa data sumber luar |
@@ -59,10 +59,10 @@ Penomoran di semua baris = "ditangani Task 2"; kolom kunci menyebut `nomor_dokum
 | layanan-desty-retur.js:tarikRetur | desty.js:331 (alur tarik: server.js berkala, POST /sambungan/desty/tarik rute-desty.js:23) | — (upsert data Desty) | — | tidak (fetch di luar tx) | tidak | tidak perlu kunci: upsert; fetch sudah di luar tx |
 | layanan-desty.js:simpanSambungan | POST /sambungan/desty (rute-desty.js:12) | — | — | tidak | tidak | tidak perlu kunci: tulis per kunci pengaturan |
 | layanan-desty.js:putuskan | POST /sambungan/desty/putuskan (rute-desty.js:21) | — | — | tidak | tidak | tidak perlu kunci: kosongkan pengaturan + antrean |
-| layanan-desty.js:kenaliToko | desty.ambilDanSimpan (layanan-desty.js:308, :393) | toko Desty belum ada | PK `desty_toko(platform, store_id)` + ON CONFLICT/23505 | tidak | tidak | 6 |
+| layanan-desty.js:kenaliToko | desty.ambilDanSimpan (layanan-desty.js:308, :393) | toko Desty belum ada | PK `desty_toko(platform, store_id)` + `ON CONFLICT DO NOTHING` lalu baca ulang | tidak | tidak | 6 |
 | layanan-desty.js:pasangkanToko | POST /sambungan/desty/toko (rute-desty.js:22) | toko aplikasi aktif & marketplace cocok | — | tidak | tidak | tidak perlu kunci: memeriksa data master yang jarang berubah, penimpaan terakhir sah |
 | layanan-desty.js:ambilDanSimpan | layanan-desty.js:326 (tarik: server.js berkala, POST /sambungan/desty/tarik), :442 (prosesKabar ← POST /kait/desty rute.js:54) | — | lewat order.simpanOrder | per toko (simpanOrder) | tidak (fetch di luar tx) | tidak perlu kunci: kunci ada di order.simpanOrder |
-| layanan-desty.js:terimaKabar | POST /kait/desty (rute.js:54) | `kait_jumlah` dibaca lalu +1 | baris `pengaturan` FOR UPDATE (atau `UPDATE … SET x = x + 1`) | tidak | tidak | 6 |
+| layanan-desty.js:terimaKabar | POST /kait/desty (rute.js:54) | `kait_jumlah` dibaca lalu +1 | baris `pengaturan` `desty_kait_jumlah`, `desty_kait_terakhir` FOR UPDATE (`denganKunciPengaturan`, transaksi sendiri) | sendiri | tidak | 6 |
 | layanan-foto-barang.js:simpanFoto | POST /stok/barang/:id/foto (rute-stok.js:41), unduhFotoSusulan sesudah tx (rute-stok.js:48, rute-impor.js:68), master.simpanZipFoto | — | — | tidak | fs di luar tx | tidak perlu kunci: tulis berkas lalu satu UPDATE |
 | layanan-foto-barang.js:hapusFoto | POST /stok/barang/:id/foto/hapus (rute-stok.js:42) | — | — | tidak | fs di luar tx | tidak perlu kunci: hapus berkas + UPDATE |
 | layanan-foto-rijek.js:simpanFoto | POST /rijek/:id/foto (rute-gudang.js:146) | jumlah foto < 4 | `rijek` id | tidak | fs (bila dibungkus tx, berkas harus ditulis di luar) | 5 |
@@ -72,7 +72,7 @@ Penomoran di semua baris = "ditangani Task 2"; kolom kunci menyebut `nomor_dokum
 | layanan-gaji.js:putuskanKasbon | POST /kasbon/:id/putuskan (rute-pegawai.js:123) | status kasbon | `kasbon_ajuan` id → `nomor_dokumen` (hutang_piutang baru) | rute | tidak | 5 |
 | layanan-gaji.js:batalkanAjuanKasbon | POST /kasbon/:id/batal (rute-pegawai.js:124) | status kasbon | `kasbon_ajuan` id | tidak | tidak | 5 |
 | layanan-gaji.js:tulisSlip | gaji.siapkanPeriode/ubahSlip | — | ikut `gaji_periode` | pemanggil | tidak | tidak perlu kunci: upsert di bawah kunci periode |
-| layanan-gaji.js:siapkanPeriode | POST /penggajian (rute-pegawai.js:140) | periode bulan itu belum ada | UNIQUE `gaji_periode(bulan)` + 23505 (baca ulang yang ada) | rute | tidak | 6 |
+| layanan-gaji.js:siapkanPeriode | POST /penggajian (rute-pegawai.js:140) | periode bulan itu belum ada | UNIQUE `gaji_periode(bulan)` + `ON CONFLICT DO NOTHING`, baca id, lalu `gaji_periode` id FOR UPDATE dan baca ulang status | rute | tidak | 6 |
 | layanan-gaji.js:ubahSlip | POST /penggajian/slip/:id (rute-pegawai.js:138) | status periode draf | `gaji_periode` id | rute | tidak | 5 |
 | layanan-gaji.js:hapusDraf | POST /penggajian/:id/hapus (rute-pegawai.js:144) | status draf | `gaji_periode` id | rute | tidak | 5 |
 | layanan-gaji.js:finalkan | POST /penggajian/:id/final (rute-pegawai.js:142) | status periode, sisa kasbon | `gaji_periode` → `hutang_piutang` ↑ (semua kasbon berjalan, dikunci sebelum siapkanPeriode menghitung potongan; Task 5) → `nomor_dokumen` (pengeluaran gaji baru) | rute | tidak | 5 |
@@ -93,9 +93,9 @@ Penomoran di semua baris = "ditangani Task 2"; kolom kunci menyebut `nomor_dokum
 | layanan-impor.js:proses | POST /impor/:jenis/simpan (rute-impor.js:74; /periksa :73 = simulasi, dibatalkan) | barang: modal/stok lewat master.simpanBarang/simpanBundle per baris; pengeluaran/hutang-piutang/kas: `sudahAda` lalu sisip | barang/bundle: semua id barang yang sudah ada untuk kode di berkas diselesaikan dulu, dikunci `barang` ↑ satu kueri, lalu loop baris (barang baru tidak perlu kunci). `sudahAda` tanpa UNIQUE: balapan diterima | sendiri (satu tx + savepoint per baris) | tidak (unduh foto sesudah tx, rute-impor.js:68) | 3 |
 | layanan-info.js:aturPengembang | alat-info.js:24 | — | — | tidak | tidak | tidak perlu kunci: tulis per pengguna |
 | layanan-info.js:tandaiDibaca | POST /info/baca (rute-info.js:21) | — | — | tidak | tidak | tidak perlu kunci: ON CONFLICT DO NOTHING |
-| layanan-info.js:simpan | POST /info, POST /info/:id (rute-info.js:31-32), alat-info.js:32 terbit | — | — | rute | **ya: fs.writeFileSync (tulisLampiran), fs.unlinkSync (hapusFile)** | 6 |
+| layanan-info.js:simpan | POST /info, POST /info/:id (rute-info.js:31-32), alat-info.js:32 terbit | — | — | sendiri (rute/alat tidak lagi membungkus) | Task 6: berkas baru ditulis sebelum transaksi (dibuang bila gagal), berkas lama dihapus sesudah commit | 6 |
 | layanan-info.js:hapus | POST /info/:id/hapus (rute-info.js:33) | — | — | tidak | fs di luar tx | tidak perlu kunci: hapus baris + berkas |
-| layanan-karyawan.js:simpan | POST /karyawan, POST /karyawan/:id (rute-pegawai.js:63-64) | NIP unik; NIP otomatis = terbesar + 1; pengguna_id belum ditautkan karyawan lain | UNIQUE `karyawan(nip)` + 23505; tautan pengguna: `pengguna` id (induk alami) | rute | tidak | 6 |
+| layanan-karyawan.js:simpan | POST /karyawan, POST /karyawan/:id (rute-pegawai.js:63-64) | NIP unik; NIP otomatis = terbesar + 1; pengguna_id belum ditautkan karyawan lain | UNIQUE `karyawan(nip)` + 23505 → `PESAN_UNIK`; tautan pengguna: `pengguna` id (induk alami) | sendiri (titik simpan di bawah rute) | tidak | 6 |
 | layanan-karyawan.js:simpanAturan | POST /karyawan/aturan (rute-pegawai.js:62) | — | — | tidak | tidak | tidak perlu kunci: tulis per kunci pengaturan |
 | layanan-kas.js:simpanAwal | kas.simpanAkun | — | ikut `kas_akun` | pemanggil | tidak | tidak perlu kunci: di bawah kunci akun |
 | layanan-kas.js:simpanAkun | POST /kas/akun, POST /kas/akun/:id (rute-kas.js:26-27) | nama unik; saldo_awal/pemilik boleh diubah hanya bila belum ada mutasi | `kas_akun` id; UNIQUE `kas_akun(nama)` + 23505 | rute | tidak | 4 |
@@ -106,9 +106,9 @@ Penomoran di semua baris = "ditangani Task 2"; kolom kunci menyebut `nomor_dokum
 | layanan-kas.js:hapusDariSumber | pembatalan dokumen | — | ikut kunci dokumen | pemanggil | tidak | tidak perlu kunci: di bawah kunci dokumen pemanggil |
 | layanan-lampiran.js:simpan | POST /pengeluaran/:id/lampiran (rute-biaya.js:50), POST /tagihan/:id/lampiran (rute-pembelian.js:85) | jumlah lampiran < batas | dokumen induk (`pengeluaran`/`tagihan`) id | tidak | fs (bila dibungkus tx, berkas harus ditulis di luar) | 5 |
 | layanan-lampiran.js:hapus | POST /lampiran/:id/hapus (rute-pembelian.js:108) | — | — | tidak | fs di luar tx | tidak perlu kunci: hapus satu lampiran |
-| layanan-lokasi.js:pastikanLokasi | lokasi.aturDariBaris | kode lokasi belum ada | UNIQUE `lokasi(kode)` citext + ON CONFLICT | pemanggil | tidak | 6 |
+| layanan-lokasi.js:pastikanLokasi | lokasi.aturDariBaris | kode lokasi belum ada | UNIQUE `lokasi(kode)` citext + `ON CONFLICT DO NOTHING` lalu baca ulang | pemanggil | tidak | 6 |
 | layanan-lokasi.js:buatLokasi | POST /lokasi (rute-gudang.js:57) | kode belum ada | UNIQUE `lokasi(kode)` + 23505 | tidak | tidak | 6 |
-| layanan-lokasi.js:buatBerurutan | POST /lokasi/berurutan (rute-gudang.js:58) | kode belum ada | UNIQUE `lokasi(kode)` + 23505 | rute | tidak | 6 |
+| layanan-lokasi.js:buatBerurutan | POST /lokasi/berurutan (rute-gudang.js:58) | kode belum ada | UNIQUE `lokasi(kode)` + `ON CONFLICT DO NOTHING` (yang dibuat bersamaan ikut dilewati, bukan galat) | rute | tidak | 6 |
 | layanan-lokasi.js:ubahLokasi | POST /lokasi/:id (rute-gudang.js:61) | kode baru belum ada | UNIQUE `lokasi(kode)` + 23505 | tidak | tidak | 6 |
 | layanan-lokasi.js:hapusLokasi | POST /lokasi/:id/hapus (rute-gudang.js:62) | dipakai n barang | `lokasi` id | tidak | tidak | 5 |
 | layanan-lokasi.js:aturLokasiBarang | POST /lokasi/barang/:id (rute-gudang.js:59) | — | — | rute | tidak | tidak perlu kunci: menimpa relasi barang-lokasi |
@@ -137,20 +137,20 @@ Penomoran di semua baris = "ditangani Task 2"; kolom kunci menyebut `nomor_dokum
 | layanan-pengajuan.js:buat | POST /pengajuan (rute-pembelian.js:42) | — (rapikanBarang → pastikanBarang) | `nomor_dokumen` (Task 2) | sendiri (dua tx) | tidak | tidak perlu kunci: dokumen baru; keunikan barang di stok.pastikanBarang |
 | layanan-pengajuan.js:putuskan | POST /pengajuan/:id/putuskan (rute-pembelian.js:43) | status | `pengajuan` id | tidak | tidak | 5 |
 | layanan-pengajuan.js:batalkan | POST /pengajuan/:id/batal (rute-pembelian.js:44) | status | `pengajuan` id | tidak | tidak | 5 |
-| layanan-pengeluaran.js:siapkanKategori | db.js:87 (awal), layanan-pengeluaran.js:271 | kategori bawaan ada? | UNIQUE `biaya_kategori(nama)` + ON CONFLICT | tidak | tidak | 6 |
+| layanan-pengeluaran.js:siapkanKategori | db.js:87 (awal), layanan-pengeluaran.js:271 | kategori bawaan ada? | UNIQUE `biaya_kategori(nama)` + `ON CONFLICT DO NOTHING` | tidak | tidak | 6 |
 | layanan-pengeluaran.js:simpanKategori | POST /pengeluaran/kategori, POST /pengeluaran/kategori/:id (rute-biaya.js:35-36) | nama belum ada | UNIQUE `biaya_kategori(nama)` citext + 23505 | tidak | tidak | 6 |
 | layanan-pengeluaran.js:buat | POST /pengeluaran (rute-biaya.js:43), gaji.finalkan, hutang-piutang.bayar (bunga), impor | — | `nomor_dokumen` (Task 2) | rute/pemanggil | tidak | tidak perlu kunci: dokumen baru, nomor Task 2 |
 | layanan-pengeluaran.js:ubah | POST /pengeluaran/:id (rute-biaya.js:44) | status/dibayar | `pengeluaran` id | tidak | tidak | 5 |
 | layanan-pengeluaran.js:bayar | POST /pengeluaran/:id/bayar (rute-biaya.js:45) | `sisa` | `pengeluaran` id | rute | tidak | 5 |
 | layanan-pengeluaran.js:hapusBayar | POST /pengeluaran/bayar/:id/hapus (rute-biaya.js:40) | pelunasan ada | baca `pelunasan.ref_id` tanpa kunci → `pengeluaran` id → baca ulang | rute | tidak | 5 |
 | layanan-pengeluaran.js:batalkan | POST /pengeluaran/:id/batal (rute-biaya.js:46), hp.batalkanBunga, gaji.bukaLagi | `batal` | `pengeluaran` id | rute/pemanggil | tidak | 5 |
-| layanan-pengeluaran.js:kategoriBernama | gaji.finalkan (layanan-gaji.js:241), layanan-pengeluaran.js:209/271 | kategori bernama ada? | UNIQUE `biaya_kategori(nama)` + 23505/ON CONFLICT | pemanggil | tidak | 6 |
+| layanan-pengeluaran.js:kategoriBernama | gaji.finalkan (layanan-gaji.js:241), layanan-pengeluaran.js:209/271 | kategori bernama ada? | UNIQUE `biaya_kategori(nama)` + `ON CONFLICT DO NOTHING` lalu baca ulang | pemanggil | tidak | 6 |
 | layanan-pengeluaran.js:simpanRutin | POST /pengeluaran/rutin, POST /pengeluaran/rutin/:id (rute-biaya.js:38-39) | — | — | rute | tidak | tidak perlu kunci: menimpa daftar rutin |
 | layanan-peran.js:buatPeran | POST /peran (rute-admin.js:41) | nama belum ada (lower) | tanpa UNIQUE nama dan tanpa induk alami: balapan diterima (laporan Task 6) | tidak | tidak | 6 |
-| layanan-peran.js:ubahPeran | POST /peran/:id (rute-admin.js:45) | nama belum ada | `peran` id (baris sendiri); nama: balapan diterima | tidak | tidak | 6 |
+| layanan-peran.js:ubahPeran | POST /peran/:id (rute-admin.js:45) | nama belum ada | `peran` id (baris sendiri, `denganKunci`); nama: balapan diterima | sendiri | tidak | 6 |
 | layanan-peran.js:hapusPeran | POST /peran/:id/hapus (rute-admin.js:49) | dipakai pengguna? | `peran` id. Catatan Task 5: `pengguna.peran` bukan FK dan buat/ubahPengguna tidak mengunci `peran`, jadi hapus peran bersamaan dengan memberi peran itu ke akun masih bisa balapan (diterima) | tidak | tidak | 5 |
 | layanan-perusahaan.js:buat | POST /perusahaan (rute.js:355) | nama belum ada | UNIQUE `perusahaan(nama)` citext + 23505 | tidak | tidak | 6 |
-| layanan-perusahaan.js:ubah | POST /perusahaan/:id (rute.js:356) | nama; minimal satu perusahaan aktif | `perusahaan` aktif ↑ (satu kueri) + UNIQUE nama + 23505 | tidak | tidak | 6 |
+| layanan-perusahaan.js:ubah | POST /perusahaan/:id (rute.js:356) | nama; minimal satu perusahaan aktif | `perusahaan` aktif + baris sendiri ↑ (satu kueri) + UNIQUE nama + 23505 → `PESAN_UNIK` | sendiri | tidak | 6 |
 | layanan-perusahaan.js:simpanLogo | POST /perusahaan/:id/logo (rute.js:367) | — | — | tidak | fs di luar tx | tidak perlu kunci: tulis berkas + UPDATE |
 | layanan-perusahaan.js:hapusLogo | POST /perusahaan/:id/logo/hapus (rute.js:368) | — | — | tidak | fs di luar tx | tidak perlu kunci |
 | layanan-perusahaan.js:aturAkses | POST /pengguna (rute.js:369, tx), POST /pengguna/:id/perusahaan (rute.js:349) | — | — | rute / tidak | tidak | tidak perlu kunci: hapus+sisip akses milik satu pengguna |
@@ -191,7 +191,7 @@ Penomoran di semua baris = "ditangani Task 2"; kolom kunci menyebut `nomor_dokum
 | layanan-scan.js:kurirAmbil | POST /scan/kurir-ambil (rute.js:281) | status banyak order | `orders` ↑ (seluruh himpunan sebelum loop) | sendiri | tidak | 5 |
 | layanan-scan.js:catatRetur | POST /retur/:id (rute.js:295) | status retur | `orders` id → `nomor_dokumen` | sendiri | tidak | 5 |
 | layanan-scan.js:batalRetur | POST /retur/:id/batal (rute.js:303) | status retur | `orders` id | sendiri | tidak | 5 |
-| layanan-stok.js:pastikanBarang | rapikanBarang (pengajuan/po/retur-beli), terima.simpanDraf, transfer.barangPenerima, desty-produk | barang (kode, perusahaan) ada? | UNIQUE `barang(kode, perusahaan_id)` + 23505 (baca ulang). `perusahaan_id` NULL tidak terlindungi: balapan diterima | pemanggil | tidak | 6 |
+| layanan-stok.js:pastikanBarang | rapikanBarang (pengajuan/po/retur-beli), terima.simpanDraf, transfer.barangPenerima, desty-produk | barang (kode, perusahaan) ada? | UNIQUE `barang(kode, perusahaan_id)` + `ON CONFLICT DO NOTHING` lalu baca ulang. `perusahaan_id` NULL tidak terlindungi: balapan diterima | pemanggil | tidak | 6 |
 | layanan-stok.js:barangPesanan | stok.sinkronStokOrder (layanan-stok.js:138) | isi orders | ikut `orders` | pemanggil | tidak | tidak perlu kunci: di bawah kunci order pemanggil |
 | layanan-stok.js:kemasanPesanan | stok.sinkronStokOrder (layanan-stok.js:140) | `kemasan_dicatat` | ikut `orders` | pemanggil | tidak | tidak perlu kunci: di bawah kunci order pemanggil |
 | layanan-stok.js:sinkronStokOrder | lihat Pembantu | mutasi milik order | `orders` id | pemanggil | tidak | 5 |
@@ -260,7 +260,7 @@ Tanpa UNIQUE (keputusan: tidak ada UNIQUE baru):
 
 | Fungsi | Luar DB | Transaksi | Catatan |
 |---|---|---|---|
-| layanan-info.js:simpan | `fs.writeFileSync` (tulisLampiran), `fs.unlinkSync` (hapusFile) | rute-info.js:31-32 (POST /info, /info/:id); alat-info.js:32 terbit | Satu-satunya temuan. Pindahkan tulis/hapus berkas ke sesudah commit (Task 6). |
+| layanan-info.js:simpan | `fs.writeFileSync` (tulisLampiran), `fs.unlinkSync` (hapusFile) | rute-info.js:31-32 (POST /info, /info/:id); alat-info.js:32 terbit | Satu-satunya temuan. **Selesai (Task 6):** berkas baru ditulis sebelum transaksi dan dibuang bila gagal; berkas lama dihapus sesudah commit; `info.simpan` membuka transaksinya sendiri. Dijaga pemeriksa statis `tidak ada await keluar di dalam transaksi` (test/await-lengkap.test.js). |
 
 Diperiksa dan **bersih**: kirimTelegram (hanya dari kirimAntrean/laporan harian/rute uji rute-lanjutan.js:40/50/54, tak pernah di tx); `lapor()` hanya mengantre di memori; fetch Desty (ambilDanSimpan, tarikRetur, produk) di luar tx; master.ambilDariDesty dan impor menunda foto ke unduhFotoSusulan sesudah tx (rute-stok.js:48, rute-impor.js:68); rijek /hapus membersihkan foto sesudah tx; foto-barang, foto-rijek, lampiran, video, logo tidak dibungkus tx. Bila Task 5 membungkus foto-rijek.simpanFoto / lampiran.simpan / video.simpanVideo dalam tx untuk kunci hitungan, tulisan berkas harus tetap di luar tx.
 

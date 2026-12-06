@@ -65,13 +65,16 @@ async function buatPeran(db, { nama, izin = [] }) {
 }
 
 async function ubahPeran(db, id, { nama, izin }) {
-  const p = await db.prepare('SELECT * FROM peran WHERE id = ?').get(id);
-  if (!p) throw new Error('Peran tidak ditemukan.');
-  if (p.tetap) throw new Error('Peran Admin selalu boleh membuka semua menu dan tidak bisa diubah.');
-  const n = nama === undefined ? p.nama : rapikanNama(nama);
-  if (await db.prepare('SELECT 1 AS x FROM peran WHERE lower(nama) = lower(?::text) AND id <> ?').get(n, id)) throw new Error(`Peran "${n}" sudah ada.`);
-  await db.prepare('UPDATE peran SET nama = ?, izin = ? WHERE id = ?')
-    .run(n, izin === undefined ? p.izin : JSON.stringify(rapikanIzin(izin)), id);
+  // Isian yang tidak dikirim diambil dari baris lama: dibaca di bawah kunci barisnya supaya ubahan lain tidak tertimpa.
+  return denganKunci(db, 'peran', id, async () => {
+    const p = await db.prepare('SELECT * FROM peran WHERE id = ?').get(id);
+    if (!p) throw new Error('Peran tidak ditemukan.');
+    if (p.tetap) throw new Error('Peran Admin selalu boleh membuka semua menu dan tidak bisa diubah.');
+    const n = nama === undefined ? p.nama : rapikanNama(nama);
+    if (await db.prepare('SELECT 1 AS x FROM peran WHERE lower(nama) = lower(?::text) AND id <> ?').get(n, id)) throw new Error(`Peran "${n}" sudah ada.`);
+    await db.prepare('UPDATE peran SET nama = ?, izin = ? WHERE id = ?')
+      .run(n, izin === undefined ? p.izin : JSON.stringify(rapikanIzin(izin)), id);
+  });
 }
 
 async function hapusPeran(db, id) {

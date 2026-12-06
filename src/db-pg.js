@@ -1,6 +1,7 @@
 // Lapisan database PostgreSQL: antarmuka sama dengan src/db.js (prepare().get/all/run, exec), tetapi async sungguhan.
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { Pool, types } = require('pg');
+const { NAMA_MP } = require('./marketplace');
 
 // int8 dan numeric kembali sebagai angka (seperti SQLite), boolean sebagai 1/0.
 const tipe = {
@@ -57,7 +58,7 @@ async function bukaPool({ database, schema } = {}) {
   const aktif = process.env.DETEKTOR_AWAIT === '1'; // dibaca sekali; stack per query itu mahal
   let periksa = [];
   const janji = (kerja) => {
-    const p = new Janji((ok) => ok(kerja().catch(sibukBilaPenuh)));
+    const p = new Janji((ok) => ok(kerja().catch(rapikanGalat)));
     if (!aktif) return p;
     p.asal = new Error('Query tanpa await').stack;
     if (!periksa.length) {
@@ -99,16 +100,47 @@ async function bukaPool({ database, schema } = {}) {
 
 const PESAN_SIBUK = 'Data sedang dipakai pengguna lain, silakan coba lagi.';
 
-// Pool penuh sampai connectionTimeoutMillis: galat pg tanpa kode; diberi kode lock_timeout supaya keluar sebagai 409.
-function sibukBilaPenuh(e) {
+/**
+ * Pelanggaran UNIQUE (23505) pada alur "cek belum dipakai lalu sisip" yang kalah balapan: pesannya sama dengan pesan
+ * pengecekannya. Kunci = nama constraint; fungsi menerima nilai kunci dari `detail` galat ({ kolom: nilai }).
+ */
+const PESAN_UNIK = {
+  pengguna_username_key: () => 'Username itu sudah dipakai.',
+  kas_akun_nama_key: (k) => `Akun "${k.nama}" sudah ada.`,
+  biaya_kategori_nama_key: (k) => `Kategori "${k.nama}" sudah ada.`,
+  perusahaan_nama_key: (k) => `Perusahaan "${k.nama}" sudah ada.`,
+  karyawan_nip_key: (k) => `Nomor karyawan ${k.nip} sudah dipakai.`,
+  lokasi_kode_key: (k) => `Lokasi "${k.kode}" sudah ada.`,
+  toko_marketplace_nama_key: (k) => `Toko ${NAMA_MP[k.marketplace]} bernama "${k.nama}" sudah ada.`,
+  pemasok_nama_key: (k) => `Pemasok "${k.nama}" sudah ada.`,
+  pola_bagi_nama_key: (k) => `Pembagian "${k.nama}" sudah ada.`,
+};
+
+/** `detail` 23505 berbentuk "Key (a, b)=(x, y) already exists." (teks di luar kurung mengikuti bahasa server). */
+function nilaiKunci(detail) {
+  const m = /\(([^)]*)\)=\((.*)\)/s.exec(detail || '');
+  if (!m) return null;
+  const kolom = m[1].split(', '), nilai = m[2].split(', ');
+  // kolom terakhir (nama) boleh memuat ", ": sisanya digabung lagi
+  return Object.fromEntries(kolom.map((k, i) => [k, i < kolom.length - 1 ? nilai[i] : nilai.slice(i).join(', ')]));
+}
+
+function rapikanGalat(e) {
+  // Pool penuh sampai connectionTimeoutMillis: galat pg tanpa kode; diberi kode lock_timeout supaya keluar sebagai 409.
   if (e && !e.code && /timeout exceeded when trying to connect/.test(e.message)) e.code = '55P03';
+  // Database tidak terjangkau / koneksi putus: tanpa kode akan dianggap galat isian (400); diberi kode koneksi supaya 500.
+  if (e && !e.code && /^Connection terminated/.test(e.message)) e.code = '08006';
+  const k = e && e.code === '23505' && PESAN_UNIK[e.constraint] && nilaiKunci(e.detail);
+  if (k) e.message = PESAN_UNIK[e.constraint](k); // kode dan constraint tetap
   throw e;
 }
 
 /** Kunci baris `ids` di `tabel` (FOR UPDATE) sampai transaksi selesai. Urut id naik supaya dua pengunci tidak saling tunggu. */
 async function kunciBaris(db, tabel, ids) {
   if (!/^[a-z_]+$/.test(tabel)) throw new Error(`Nama tabel tidak valid: ${tabel}`);
-  if (!db._als.getStore()) throw new Error('kunciBaris harus di dalam transaksi');
+  const t = db._als.getStore();
+  if (!t || t.selesai) throw new Error('kunciBaris harus di dalam transaksi');
+  if (ids == null) throw new Error('kunciBaris: ids wajib diisi (pakai [] bila memang tidak ada yang dikunci).');
   const daftar = [].concat(ids);
   if (!daftar.length) return;
   await db.prepare(`SELECT id FROM ${tabel} WHERE id = ANY(?::bigint[]) ORDER BY id FOR UPDATE`).all(daftar);
@@ -125,17 +157,17 @@ async function denganKunci(db, tabel, ids, kerja) {
 async function transaksi(db, kerja) {
   const dalam = db._als.getStore();
   if (dalam) return titikSimpan(db, `sp_${++dalam.n}`, kerja);
-  const client = await db._pool.connect().catch(sibukBilaPenuh);
+  const client = await db._pool.connect().catch(rapikanGalat);
   const toko = { client, n: 0, selesai: false };
   let rusak; // bila BEGIN atau ROLLBACK gagal, client dibuang (release(galat)) supaya tidak kembali ke pool dalam keadaan tak menentu
   const abaikan = () => {}; // putus saat dipegang: ditangani lewat galat query berikutnya; dilepas lagi di finally
   client.on('error', abaikan);
   try {
-    try { await client.query('BEGIN'); } catch (e) { rusak = e; throw e; }
+    try { await client.query('BEGIN'); } catch (e) { rusak = e; rapikanGalat(e); }
     let hasil;
     try {
       hasil = await db._als.run(toko, kerja);
-      await client.query('COMMIT');
+      await client.query('COMMIT').catch(rapikanGalat);
     } catch (e) {
       try { await client.query('ROLLBACK'); } catch (e2) { rusak = e2; }
       throw e; // galat asli, bukan galat rollback
@@ -169,4 +201,4 @@ async function titikSimpan(db, nama, kerja) {
   }
 }
 
-module.exports = { bukaPool, cekNamaDb, terjemah, transaksi, titikSimpan, kunciBaris, denganKunci, PESAN_SIBUK };
+module.exports = { bukaPool, cekNamaDb, terjemah, transaksi, titikSimpan, kunciBaris, denganKunci, PESAN_SIBUK, PESAN_UNIK };

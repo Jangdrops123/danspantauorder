@@ -167,9 +167,13 @@ async function ambilPeriode(db, id) {
 /** Buat periode gaji satu bulan, atau hitung ulang drafnya (bonus, potongan lain, dan catatan dipertahankan). */
 async function siapkanPeriode(db, bulan, oleh = '') {
   const bln = bulanSah(bulan);
-  let p = await db.prepare('SELECT * FROM gaji_periode WHERE bulan = ?').get(bln);
-  if (p && p.status !== 'draf') throw new Error(`Gaji ${namaBulan(bln)} sudah difinalkan.`);
-  if (!p) p = await ambilPeriode(db, (await db.prepare('INSERT INTO gaji_periode (bulan, dibuat_oleh, dibuat) VALUES (?, ?, ?)').run(bln, oleh, sekarang())).lastInsertRowid);
+  // Periode dibuat bila belum ada (dibuat bersamaan oleh pengguna lain: pakai yang itu), lalu dikunci dan dibaca ulang.
+  await db.prepare('INSERT INTO gaji_periode (bulan, dibuat_oleh, dibuat) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').run(bln, oleh, sekarang());
+  const { id } = await db.prepare('SELECT id FROM gaji_periode WHERE bulan = ?').get(bln);
+  return denganKunci(db, 'gaji_periode', id, async () => await hitungPeriode(db, await ambilPeriode(db, id), bln));
+}
+async function hitungPeriode(db, p, bln) {
+  if (p.status !== 'draf') throw new Error(`Gaji ${namaBulan(bln)} sudah difinalkan.`);
   // Yang digaji: sudah masuk sebelum bulan itu berakhir, dan belum keluar sebelum bulan itu mulai.
   const orang = await db.prepare("SELECT * FROM karyawan WHERE tanggal_masuk <= ? AND (tanggal_keluar IS NULL OR tanggal_keluar >= ?) AND (aktif = 1 OR tanggal_keluar IS NOT NULL)").all(akhirBulan(bln), `${bln}-01`);
   if (!orang.length) throw new Error('Belum ada karyawan yang bisa digaji pada bulan itu.');

@@ -2,7 +2,7 @@
 // Ini alat hitung sederhana untuk perkiraan, BUKAN pengganti konsultan pajak.
 // Dua perusahaan: tiap perusahaan boleh punya pengaturan pajak SENDIRI (status menjalankan pajak, PKP, tarif),
 // disimpan di perusahaan.pajak. Perusahaan yang belum punya pengaturan sendiri memakai pengaturan BAWAAN.
-const { simpanPengaturan, nilaiPengaturan } = require('./db');
+const { simpanPengaturan, nilaiPengaturan, denganKunci } = require('./db');
 
 async function bawaan(db) {
   const angka = async (kunci, nilaiBawaan) => {
@@ -49,9 +49,10 @@ function persen(nilai, nama) {
  */
 async function simpanPajak(db, isian, idPerusahaan = 0) {
   const idP = parseInt(idPerusahaan, 10) || 0;
-  if (idP) {
+  // JSON pajak perusahaan dibaca-ubah-tulis di bawah kunci baris perusahaannya.
+  if (idP) return denganKunci(db, 'perusahaan', idP, async () => {
     if (!await db.prepare('SELECT 1 AS x FROM perusahaan WHERE id = ?').get(idP)) throw new Error('Perusahaan tidak ditemukan.');
-    if (isian.ikut_bawaan === true) { await db.prepare('UPDATE perusahaan SET pajak = NULL WHERE id = ?').run(idP); return ambilPajak(db, idP); }
+    if (isian.ikut_bawaan === true) { await db.prepare('UPDATE perusahaan SET pajak = NULL WHERE id = ?').run(idP); return await ambilPajak(db, idP); }
     const kini = await ambilPajak(db, idP);
     const baru = { aktif: kini.aktif, pkp: kini.pkp, ppn: kini.ppn, harga_termasuk: kini.harga_termasuk, pph_final: kini.pph_final };
     if (isian.aktif !== undefined) baru.aktif = !!isian.aktif; else if (isian.pkp) baru.aktif = true; // usaha PKP pasti sudah menjalankan pajak
@@ -60,8 +61,8 @@ async function simpanPajak(db, isian, idPerusahaan = 0) {
     if (isian.ppn !== undefined) baru.ppn = persen(isian.ppn, 'Tarif PPN');
     if (isian.pph_final !== undefined) baru.pph_final = persen(isian.pph_final, 'Tarif PPh final');
     await db.prepare('UPDATE perusahaan SET pajak = ? WHERE id = ?').run(JSON.stringify(baru), idP);
-    return ambilPajak(db, idP);
-  }
+    return await ambilPajak(db, idP);
+  });
   if (isian.aktif !== undefined) await simpanPengaturan(db, 'pajak_aktif', isian.aktif ? '1' : '0');
   // Usaha PKP pasti sudah menjalankan pajak.
   else if (isian.pkp) await simpanPengaturan(db, 'pajak_aktif', '1');

@@ -30,8 +30,10 @@ async function pastikanBarang(db, kode, idPerusahaan) {
   const ada = await db.prepare('SELECT id, dihapus_pada FROM barang WHERE kode = ? AND perusahaan_id IS NOT DISTINCT FROM ?').get(kode, p);
   if (ada && ada.dihapus_pada) throw new Error(`Barang "${kode}" sudah dihapus. Daftarkan ulang lewat Stok Barang kalau masih dipakai.`);
   if (ada) return ada.id;
-  const r = await db.prepare('INSERT INTO barang (kode, nama, dibuat, perusahaan_id) VALUES (?, ?, ?, ?)').run(kode, kode, sekarang(), p);
-  return Number(r.lastInsertRowid);
+  const r = await db.prepare('INSERT INTO barang (kode, nama, dibuat, perusahaan_id) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING').run(kode, kode, sekarang(), p);
+  if (r.changes) return Number(r.lastInsertRowid);
+  // Transaksi lain baru saja membuat barang yang sama (UNIQUE kode + perusahaan): pakai barang itu.
+  return (await db.prepare('SELECT id FROM barang WHERE kode = ? AND perusahaan_id IS NOT DISTINCT FROM ?').get(kode, p)).id;
 }
 
 /** Cari barang lewat kodenya di satu perusahaan (tanpa membuatnya). Barang yang sudah dihapus (lunak) dianggap tidak ada. */
