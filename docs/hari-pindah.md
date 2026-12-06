@@ -1,7 +1,8 @@
 # Runbook Hari Pindah: SQLite → PostgreSQL
 
 Langkah untuk pemilik. Jalankan di PowerShell, dari folder proyek `C:\Users\dansc\dans-pantau-order`.
-Semua perintah PostgreSQL di bawah memakai `"C:\Program Files\PostgreSQL\18\bin\..."`.
+Semua perintah PostgreSQL di bawah memakai `"C:\Program Files\PostgreSQL\18\bin\..."` dan pengguna `postgres`;
+ganti `-U postgres` bila nama pengguna PostgreSQL Anda (PGUSER di `.env`) berbeda.
 
 Pegangan utama: **file SQLite produksi tidak pernah diubah**. Alat pindah hanya membacanya (lewat backup `VACUUM INTO`),
 jadi selama aplikasi belum dibuka untuk pengguna di PostgreSQL, kembali ke versi lama selalu aman.
