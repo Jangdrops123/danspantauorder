@@ -223,8 +223,7 @@ async function catatRetur(db, id, { kondisi, catatan = '' }, oleh = '') {
 async function batalRetur(db, id) {
   return transaksi(db, async () => {
     await kunciBaris(db, 'orders', parseInt(id, 10) || []);
-    const r = await db.prepare(`UPDATE orders SET retur_diterima_pada = NULL
-, retur_kondisi = NULL, retur_catatan = NULL, retur_oleh = NULL
+    const r = await db.prepare(`UPDATE orders SET retur_diterima_pada = NULL, retur_kondisi = NULL, retur_catatan = NULL, retur_oleh = NULL
       WHERE id = ? AND retur_diterima_pada IS NOT NULL`).run(id);
     if (!r.changes) return false;
     // Kalau order ini bukan retur menurut marketplace, tanggal "retur sejak" ikut dihapus.

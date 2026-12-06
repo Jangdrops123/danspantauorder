@@ -74,9 +74,9 @@ async function catat(db, jenis, refId, { tanggal, jumlah, akun_id = null, catata
   return id;
 }
 
-/** Hapus satu pelunasan yang salah catat; uangnya kembali ke saldo akun. Mengembalikan nomor dokumen asalnya. */
 const INDUK = { pengeluaran: 'pengeluaran', hp: 'hutang_piutang' };
 
+/** Hapus satu pelunasan yang salah catat; uangnya kembali ke saldo akun. Mengembalikan nomor dokumen asalnya. */
 async function hapus(db, id, jenis) {
   // Induk dibaca dulu tanpa kunci (pelunasan tidak pindah induk), lalu dikunci dan pelunasannya dibaca ulang.
   const awal = await db.prepare('SELECT ref_id FROM pelunasan WHERE id = ? AND jenis = ?').get(parseInt(id, 10) || 0, jenis);

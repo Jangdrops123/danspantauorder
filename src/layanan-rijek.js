@@ -153,15 +153,21 @@ async function tindak(db, id, { status, catatan = '', jumlah, hasil }, oleh = ''
     uang = Math.round(Number(hasil));
     if (!(uang >= 0)) throw new Error('Uang hasil jual tidak boleh minus.');
   }
-  const r = await ambil(db, id);
-  if (r.status !== 'baru') throw new Error('Catatan ini sudah ditindaklanjuti.');
-  const n = jumlah === undefined || jumlah === null || jumlah === '' ? r.jumlah : Number(jumlah);
-  if (!Number.isInteger(n) || n <= 0 || n > r.jumlah) throw new Error(`Jumlah harus 1 sampai ${r.jumlah}.`);
-  const nomorSisa = n < r.jumlah ? await nomorBerikut(db, 'rijek', hariIni()) : null;
+  // Cek yang sama dijalankan dua kali: di luar hanya supaya nomor sisa tidak terbuang (nomor diambil di luar tx),
+  // lalu di bawah kunci atas baris yang dibaca ulang; yang dipakai hanya hasil bacaan di bawah kunci.
+  const periksa = (r) => {
+    if (r.status !== 'baru') throw new Error('Catatan ini sudah ditindaklanjuti.');
+    const n = jumlah === undefined || jumlah === null || jumlah === '' ? r.jumlah : Number(jumlah);
+    if (!Number.isInteger(n) || n <= 0 || n > r.jumlah) throw new Error(`Jumlah harus 1 sampai ${r.jumlah}.`);
+    return n;
+  };
+  const awal = await ambil(db, id);
+  const nomorAwal = periksa(awal) < awal.jumlah ? await nomorBerikut(db, 'rijek', hariIni()) : null;
   return transaksi(db, async () => {
-    // Status dibaca ulang di bawah kunci: cek di luar hanya supaya nomor sisa tidak terbuang (nomor tetap diambil di luar tx).
-    await kunciBaris(db, 'rijek', r.id);
-    if ((await ambil(db, id)).status !== 'baru') throw new Error('Catatan ini sudah ditindaklanjuti.');
+    await kunciBaris(db, 'rijek', awal.id);
+    const r = await ambil(db, id);
+    const n = periksa(r);
+    const nomorSisa = n < r.jumlah ? nomorAwal || await nomorBerikut(db, 'rijek', hariIni()) : null;
     if (nomorSisa) {
       await db.prepare(`INSERT INTO rijek (nomor, tanggal, barang_id, jumlah, sumber, order_id, referensi, alasan, nilai, status, dibuat_oleh, dibuat)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'baru', ?, ?)`).run(nomorSisa, r.tanggal, r.barang_id, r.jumlah - n, r.sumber, r.order_id, r.referensi, r.alasan, r.nilai, r.dibuat_oleh, sekarang());

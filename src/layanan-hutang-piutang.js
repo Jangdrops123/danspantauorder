@@ -2,11 +2,11 @@
 //   HUTANG  = uang yang harus dibayar usaha : tagihan pemasok (otomatis dari menu Tagihan Pemasok),
 //             biaya yang belum dibayar (otomatis dari menu Pengeluaran), dan hutang lain yang dicatat di sini
 //             (pinjaman bank, pinjaman dari pemilik, ...).
-const { kunciBaris, denganKunci } = require('./db');
 //   PIUTANG = uang yang akan diterima usaha : pesanan terkirim yang belum cair (otomatis dari data pesanan),
 //             dan piutang lain yang dicatat di sini (penjualan tempo, kasbon karyawan, ...).
 // Yang dicatat di sini disimpan di tabel hutang_piutang; pelunasannya (boleh dicicil) di tabel pelunasan.
 // Fungsi yang mengubah data TIDAK membuka transaksi sendiri: pemanggil yang membungkusnya.
+const { kunciBaris, denganKunci } = require('./db');
 const { sekarang, hariIni } = require('./waktu');
 const { nomorBerikut } = require('./penomoran');
 const lunas = require('./layanan-pelunasan');

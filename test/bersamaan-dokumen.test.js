@@ -99,3 +99,33 @@ test('dua unggahan order baru yang sama', T, async () => {
   assert.strictEqual((await db.prepare('SELECT COUNT(*) AS n FROM order_items').get()).n, 1);
   assert.ok(tertahan);
 });
+
+test('tindak lanjut rijek memakai jumlah yang dibaca di bawah kunci', T, async () => {
+  const { db, idP } = await dbUji();
+  const rijek = require('../src/layanan-rijek');
+  const barang = Number((await db.prepare("INSERT INTO barang (kode, nama, dibuat, perusahaan_id) VALUES ('B1', 'B1', '2026-12-07', ?)").run(idP)).lastInsertRowid);
+  await stok.catatMutasi(db, barang, 5, 'masuk', 'stok awal', 'uji');
+  const r = await rijek.catat(db, { barang_id: barang, jumlah: 5, sumber: 'gudang', alasan: 'pecah' }, 'uji');
+  // A: tindak sebagian (5 -> 2, sisa 3 jadi catatan baru) lalu dibatalkan lagi; catatan kembali "baru" dengan jumlah 2.
+  const a = async () => { await rijek.tindak(db, r, { status: 'dibuang', jumlah: 2 }, 'uji'); await rijek.batalTindak(db, r, 'uji'); };
+  const b = async () => await rijek.tindak(db, r, { status: 'dibuang', jumlah: 4 }, 'uji');
+  const { hasil: [ha, hb], tertahan } = await bersamaan(db, a, b);
+  assert.strictEqual(ha.status, 'fulfilled');
+  assert.strictEqual(hb.status, 'rejected');
+  assert.strictEqual(hb.reason.message, 'Jumlah harus 1 sampai 2.');
+  assert.strictEqual((await db.prepare('SELECT COALESCE(SUM(jumlah), 0) AS n FROM rijek WHERE barang_id = ?').get(barang)).n, 5);
+  assert.ok(tertahan);
+});
+
+test('harga yang diubah bersamaan diperiksa ulang saat posting', T, async () => {
+  const { db, idP } = await dbUji();
+  const { idPo, id, barang } = await drafTerima(db, idP);
+  const ubah = async () => await terima.simpanDraf(db, id, { po_id: idPo, tanggal: '2026-12-04', items: [{ kode: 'A', jumlah: 10, harga: 1500 }] }, 'uji', { bolehHarga: true });
+  const posting = async () => await terima.posting(db, id, 'uji', { bolehHarga: false });
+  const { hasil: [a, b], tertahan } = await bersamaan(db, ubah, posting);
+  assert.strictEqual(a.status, 'fulfilled');
+  assert.strictEqual(b.status, 'rejected');
+  assert.strictEqual(b.reason.message, 'Harga beli 1 barang di dokumen ini berbeda dari harga sebelumnya. Dokumen ini harus diposting oleh akun yang boleh melihat harga.');
+  assert.strictEqual((await stok.ambilBarang(db, barang)).stok, 0);
+  assert.ok(tertahan);
+});

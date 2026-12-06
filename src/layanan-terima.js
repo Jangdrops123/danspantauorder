@@ -190,17 +190,24 @@ async function idBarangDokumen(db, id) {
  * Akun yang tidak boleh melihat harga (`bolehHarga` = false) tidak bisa menyetujui perubahan harga.
  */
 async function posting(db, id, oleh = '', { setujuHarga = true, bolehHarga = true } = {}) {
-  const t = await ambilKepala(db, id);
-  if (t.status !== 'draf') throw new Error('Dokumen ini sudah diposting atau dibatalkan.');
-  const beda = await bedaHarga(db, id);
-  if (beda.length && !bolehHarga) throw new Error(`Harga beli ${beda.length} barang di dokumen ini berbeda dari harga sebelumnya. Dokumen ini harus diposting oleh akun yang boleh melihat harga.`);
-  if (beda.length && !setujuHarga) return { perluSetuju: true, beda };
-  const nomor = await nomorBerikut(db, 'penerimaan', t.tanggal);
+  // Cek yang sama dijalankan dua kali: di luar hanya supaya nomor tidak terbuang (nomor diambil di luar tx),
+  // lalu di bawah kunci atas dokumen dan harga yang dibaca ulang; yang dipakai hanya hasil bacaan di bawah kunci.
+  const periksa = async (t) => {
+    if (t.status !== 'draf') throw new Error('Dokumen ini sudah diposting atau dibatalkan.');
+    const beda = await bedaHarga(db, id);
+    if (beda.length && !bolehHarga) throw new Error(`Harga beli ${beda.length} barang di dokumen ini berbeda dari harga sebelumnya. Dokumen ini harus diposting oleh akun yang boleh melihat harga.`);
+    return beda;
+  };
+  const awal = await ambilKepala(db, id);
+  const bedaAwal = await periksa(awal);
+  if (bedaAwal.length && !setujuHarga) return { perluSetuju: true, beda: bedaAwal };
+  const nomor = await nomorBerikut(db, 'penerimaan', awal.tanggal);
   return transaksi(db, async () => {
-    // Status dibaca ulang di bawah kunci: cek di luar hanya supaya nomor tidak terbuang (nomor tetap diambil di luar tx).
-    const { status, po_id: idPo } = await kunciDokumen(db, id);
-    if (status !== 'draf') throw new Error('Dokumen ini sudah diposting atau dibatalkan.');
-    await kunciBaris(db, 'barang', await idBarangDokumen(db, id));
+    const t = await kunciDokumen(db, id);
+    await kunciBaris(db, 'barang', await idBarangDokumen(db, id)); // harga pembanding (HPP, harga beli terakhir) dibaca di bawah kunci
+    const beda = await periksa(t);
+    if (beda.length && !setujuHarga) return { perluSetuju: true, beda };
+    const idPo = t.po_id;
     const keterangan = [nomor, t.pemasok || SUMBER[t.sumber]].filter(Boolean).join(' · ');
     const catatSebelum = db.prepare('UPDATE terima_item SET modal_sebelum = ?, harga_terakhir_sebelum = ? WHERE id = ?');
     const catatSesudah = db.prepare('UPDATE terima_item SET modal_sesudah = ? WHERE id = ?');
