@@ -57,21 +57,46 @@ async function uraiBarang(db, idBarang) {
  * kecuali `hidup` = true.
  */
 async function kebutuhanOrder(db, orderId, { hidup = false } = {}) {
+  return (await kebutuhanBanyak(db, [Number(orderId)], { hidup })).get(Number(orderId)); // id bisa datang sebagai teks dari rute
+}
+
+/**
+ * kebutuhanOrder untuk banyak pesanan sekaligus: Map id pesanan -> Map id barang -> jumlah. Isinya sama dengan
+ * memanggil kebutuhanOrder satu per satu, tetapi jumlah query tidak bertambah per pesanan (PostgreSQL: tiap query
+ * satu perjalanan jaringan). Barang dan isi bundle yang sama hanya dicari sekali.
+ */
+async function kebutuhanBanyak(db, orderIds, { hidup = false } = {}) {
+  const hasil = new Map(orderIds.map((id) => [id, new Map()]));
+  if (!orderIds.length) return hasil;
+  let sisa = orderIds;
   if (!hidup) {
-    const potret = await db.prepare('SELECT barang_id, jumlah FROM kebutuhan_pesanan WHERE order_id = ?').all(orderId);
-    if (potret.length) return new Map(potret.map((r) => [r.barang_id, r.jumlah]));
+    const adaPotret = new Set();
+    for (const r of await db.prepare('SELECT order_id, barang_id, jumlah FROM kebutuhan_pesanan WHERE order_id = ANY(?::bigint[])').all(orderIds)) {
+      hasil.get(r.order_id).set(r.barang_id, r.jumlah);
+      adaPotret.add(r.order_id);
+    }
+    sisa = orderIds.filter((id) => !adaPotret.has(id));
   }
-  const butuh = new Map();
-  const p = await perusahaan.milikPesanan(db, orderId); // barangnya diambil dari stok perusahaan pemilik pesanan
-  for (const it of await db.prepare('SELECT sku, jumlah FROM order_items WHERE order_id = ?').all(orderId)) {
+  if (!sisa.length) return hasil;
+  // barangnya diambil dari stok perusahaan pemilik pesanan (sama dengan perusahaan.milikPesanan)
+  const utama = await perusahaan.utama(db);
+  const pemilik = new Map((await db.prepare('SELECT o.id, t.perusahaan_id AS p FROM orders o LEFT JOIN toko t ON t.id = o.toko_id WHERE o.id = ANY(?::bigint[])').all(sisa)).map((r) => [r.id, r.p || utama]));
+  const barangDari = new Map();
+  const uraian = new Map();
+  for (const it of await db.prepare('SELECT order_id, sku, jumlah FROM order_items WHERE order_id = ANY(?::bigint[]) ORDER BY order_id, id').all(sisa)) {
+    const p = pemilik.get(it.order_id) || utama;
+    const butuh = hasil.get(it.order_id);
     for (const kode of pecahSku(it.sku)) {
       // SKU yang belum didaftarkan Admin tidak dibuat otomatis (scan Ambil Barang menolak pesanan seperti ini).
-      const baris = await cariBarang(db, kode, p);
+      const kunci = `${p}|${kode}`;
+      if (!barangDari.has(kunci)) barangDari.set(kunci, await cariBarang(db, kode, p));
+      const baris = barangDari.get(kunci);
       if (!baris || baris.dihapus_pada) continue;
-      for (const [idFisik, n] of await uraiBarang(db, baris.id)) butuh.set(idFisik, (butuh.get(idFisik) || 0) + it.jumlah * n);
+      if (!uraian.has(baris.id)) uraian.set(baris.id, await uraiBarang(db, baris.id));
+      for (const [idFisik, n] of uraian.get(baris.id)) butuh.set(idFisik, (butuh.get(idFisik) || 0) + it.jumlah * n);
     }
   }
-  return butuh;
+  return hasil;
 }
 
 /** Tanda isi pesanan (SKU dan jumlahnya). Kalau isi pesanan berubah, tandanya berubah dan catatan barangnya dibuat ulang. */
@@ -108,10 +133,11 @@ async function barangPesanan(db, orderId, sudahKeluar) {
 /** Dus / kemasan untuk sekumpulan barang menurut pengaturan SEKARANG: Map id dus -> jumlah (satu dus per barang). */
 async function kemasanUntuk(db, butuh) {
   const dus = new Map();
-  const cari = db.prepare('SELECT kemasan_id FROM barang WHERE id = ?');
+  if (!butuh.size) return dus;
+  const kemasan = new Map((await db.prepare('SELECT id, kemasan_id FROM barang WHERE id = ANY(?::bigint[])').all([...butuh.keys()])).map((b) => [b.id, b.kemasan_id]));
   for (const [idBarang, n] of butuh) {
-    const b = await cari.get(idBarang);
-    if (b && b.kemasan_id) dus.set(b.kemasan_id, (dus.get(b.kemasan_id) || 0) + n);
+    const k = kemasan.get(idBarang);
+    if (k) dus.set(k, (dus.get(k) || 0) + n);
   }
   return dus;
 }
@@ -199,9 +225,11 @@ async function skuBelumTerdaftar(db, orderId) {
 async function daftarTunggu(db, idP = 0) {
   const lingkup = parseInt(idP, 10) || 0;
   const peta = new Map();
+  const terdaftar = new Map(); // "p|sku" -> sudah jadi barang aktif; SKU yang sama dicari sekali
   const tambah = async (sku, p, dariPesanan) => {
-    const b = await cariBarang(db, sku, p);
-    if (b && !b.dihapus_pada) return;
+    const k = `${p}|${sku}`;
+    if (!terdaftar.has(k)) { const b = await cariBarang(db, sku, p); terdaftar.set(k, !!(b && !b.dihapus_pada)); }
+    if (terdaftar.get(k)) return;
     const kunci = `${p}|${sku.toLowerCase()}`;
     if (!peta.has(kunci)) peta.set(kunci, { sku, perusahaan_id: p, jumlah_pesanan: 0, pesanan: false, ada_data_desty: false });
     const t = peta.get(kunci);
@@ -222,11 +250,12 @@ async function daftarTunggu(db, idP = 0) {
 async function daftarStok(db, { cari = '', denganModal = false, perusahaan: idP = 0 } = {}) {
   // Berapa yang dibutuhkan orderan masuk yang barangnya belum diambil.
   const dibutuhkan = new Map();
-  for (const o of await db.prepare("SELECT id FROM orders WHERE status = 'masuk'").all()) {
-    const butuh = await kebutuhanOrder(db, o.id);
+  const masuk = (await db.prepare("SELECT id FROM orders WHERE status = 'masuk'").all()).map((o) => o.id);
+  for (const butuh of (await kebutuhanBanyak(db, masuk)).values()) {
     for (const [idBarang, n] of butuh) dibutuhkan.set(idBarang, (dibutuhkan.get(idBarang) || 0) + n);
-    for (const [idDus, n] of await kemasanUntuk(db, butuh)) dibutuhkan.set(idDus, (dibutuhkan.get(idDus) || 0) + n);
   }
+  // satu dus per barang, jadi dus dari total kebutuhan = jumlah dus tiap pesanan
+  for (const [idDus, n] of await kemasanUntuk(db, new Map(dibutuhkan))) dibutuhkan.set(idDus, (dibutuhkan.get(idDus) || 0) + n);
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
   const lingkup = parseInt(idP, 10) || 0;
   const baris = await db.prepare(`SELECT b.id, b.kode, b.nama, b.modal, b.harga_beli_terakhir, b.foto, b.stok_min, b.aktif,
