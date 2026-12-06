@@ -20,7 +20,7 @@ const tagihan = require('./layanan-tagihan');
 const master = require('./layanan-master-barang');
 const produk = require('./layanan-produk');
 
-const BARIS_MAKS = 2000;
+const BARIS_MAKS = 1000; // ~18 detik kunci per 1000 baris; harus di bawah lock_timeout 30 detik
 const tanggalSaja = (v) => bacaTanggal(v).slice(0, 10);
 const yaTidak = (v) => /^(ya|y|yes|1|true|benar|ikut)$/i.test(teks(v));
 /** Angka dari sel; tulisan yang sama sekali bukan angka ditolak (bukan diam-diam dianggap 0). */

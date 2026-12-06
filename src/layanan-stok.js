@@ -162,7 +162,8 @@ async function sinkronStokOrder(db, o) {
   const semuaBarang = new Set([...butuh.keys(), ...dus.keys(), ...[...tercatat.keys()].map((k) => Number(k.split('|')[0]))]);
   const tambah = db.prepare('INSERT INTO mutasi_stok (barang_id, jumlah, jenis, slot, order_id, catatan, oleh, pada) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
   const catatan = o.resi || o.no_pesanan;
-  for (const idBarang of semuaBarang) {
+  // urut id naik: tiap INSERT mengambil KEY SHARE pada barang, harus searah dengan penguncian FOR UPDATE di alur lain
+  for (const idBarang of [...semuaBarang].sort((a, b) => a - b)) {
     const jumlah = butuh.get(idBarang) || 0;
     const jumlahDus = dus.get(idBarang) || 0; // barang ini dipakai sebagai dus pesanan ini
     const rencana = { keluar: -(jumlah + jumlahDus) * keluar, kembali: jumlah * kembali + jumlahDus * dusKembali };
