@@ -27,6 +27,8 @@ const lapor = require('../src/lapor');
 const penomoran = require('../src/penomoran');
 const pajak = require('../src/pajak');
 const info = require('../src/layanan-info');
+const hadir = require('../src/layanan-hadir');
+const { hariIni } = require('../src/waktu');
 
 const T = { timeout: 20000 };
 
@@ -39,12 +41,13 @@ function lewatPenangan(err) {
 
 /** A dan B menjalankan hal yang sama bersamaan: satu berhasil, satu ditolak dengan pesan pengecekan biasa (400 lewat penangan). */
 async function satuDitolak(db, kerjaA, kerjaB, pesan) {
-  const { hasil: [a, b] } = await bersamaan(db, kerjaA, kerjaB);
+  const { hasil: [a, b], tertahan } = await bersamaan(db, kerjaA, kerjaB);
   assert.strictEqual(a.status, 'fulfilled');
   assert.strictEqual(b.status, 'rejected');
   assert.strictEqual(b.reason.message, pesan);
   const res = lewatPenangan(b.reason);
   assert.deepStrictEqual([res.kode, res.badan], [400, { pesan }]);
+  return tertahan;
 }
 
 /** A dan B "sisip atau pakai yang ada" bersamaan: keduanya berhasil dengan id yang sama. */
@@ -204,12 +207,21 @@ test('pajak satu perusahaan diubah bersamaan: keduanya tersimpan', T, async () =
   assert.deepStrictEqual([p.ppn, p.pph_final], [12, 1]);
 });
 
-// Kabar datang tanpa transaksi pembungkus (rute /kait/desty), jadi diuji serentak tanpa bersamaan().
-test('tiga puluh kabar Desty serentak dihitung semua', T, async () => {
+test('hitungan kabar Desty dibaca di bawah kunci', T, async () => {
   const { db } = await dbUji();
   await simpanPengaturan(db, 'desty_kunci', 'kunci-uji');
-  await Promise.all(Array.from({ length: 30 }, async () => await desty.terimaKabar(db, { accesstoken: 'kunci-uji' }, {})));
-  assert.strictEqual(await nilaiPengaturan(db, 'desty_kait_jumlah'), '30');
+  // A menulis hitungan dan menahan transaksinya; B harus menunggu lalu membaca nilai A, bukan nilai lama.
+  await bersamaan(db, async () => await simpanPengaturan(db, 'desty_kait_jumlah', '1'), async () => await desty.terimaKabar(db, { accesstoken: 'kunci-uji' }, {}));
+  assert.strictEqual(await nilaiPengaturan(db, 'desty_kait_jumlah'), '2');
+});
+
+test('absen sendiri bersamaan dengan pengelola mengisi absensi: pesan biasa, bukan 23505', T, async () => {
+  const { db, idP } = await dbUji();
+  const k = await karyawan.simpan(db, 0, { nama: 'Budi', tanggal_masuk: '2026-01-01', bagi: idP });
+  // B (absen sendiri) harus menunggu kunci karyawan sampai catatan pengelola tersimpan, lalu membacanya.
+  assert.ok(await satuDitolak(db,
+    async () => await hadir.aturAbsen(db, { karyawan_id: k, tanggal: hariIni(), status: 'hadir', masuk: '07:55' }, 'admin'),
+    async () => await hadir.absenSendiri(db, k, 'masuk'), 'Sudah absen masuk hari ini pukul 07:55.'));
 });
 
 // ---------- PESAN_UNIK dan penangan galat ----------
@@ -221,6 +233,19 @@ test('PESAN_UNIK: nama constraint ada di skema; 23505 lain tetap 500', async () 
   const lain = await db.prepare("INSERT INTO pengaturan (kunci, nilai) VALUES ('tema', 'x')").run().catch((e) => e);
   assert.strictEqual(lain.code, '23505');
   assert.strictEqual(lewatPenangan(lain).kode, 500);
+});
+
+test('23505 dengan detail yang tidak terbaca: 500, teks database tidak bocor', async () => {
+  const { db } = await dbUji();
+  const rusak = () => Promise.reject(Object.assign(new Error('nilai kunci ganda melanggar batasan unik « pengguna_username_key »'), { code: '23505', constraint: 'pengguna_username_key', detail: 'rusak' }));
+  const query = db._pool.query;
+  db._pool.query = rusak;
+  try {
+    const e = await db.prepare('SELECT 1 AS x').get().catch((x) => x);
+    assert.strictEqual(e.code, '23505');
+    const r = lewatPenangan(e);
+    assert.deepStrictEqual([r.kode, r.badan], [500, { pesan: 'Terjadi kesalahan di server.' }]);
+  } finally { db._pool.query = query; }
 });
 
 test('database tidak terjangkau: 500, bukan 400 berbahasa Inggris', async () => {

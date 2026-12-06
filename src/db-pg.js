@@ -131,7 +131,7 @@ function rapikanGalat(e) {
   // Database tidak terjangkau / koneksi putus: tanpa kode akan dianggap galat isian (400); diberi kode koneksi supaya 500.
   if (e && !e.code && /^Connection terminated/.test(e.message)) e.code = '08006';
   const k = e && e.code === '23505' && PESAN_UNIK[e.constraint] && nilaiKunci(e.detail);
-  if (k) e.message = PESAN_UNIK[e.constraint](k); // kode dan constraint tetap
+  if (k) { e.message = PESAN_UNIK[e.constraint](k); e.pesanUnik = true; } // kode dan constraint tetap; detail tak terbaca: tetap 500
   throw e;
 }
 

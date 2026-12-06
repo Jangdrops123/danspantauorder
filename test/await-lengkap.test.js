@@ -155,7 +155,7 @@ test('pemanggilan dengan argumen pertama db di-await di rute, server, alat, dan 
 });
 
 // Tugas 6: di dalam transaksi tidak boleh ada I/O ke luar database (fetch, kirim Telegram, tulis/hapus berkas).
-// Blok = argumen panggilan transaksi( / titikSimpan( / denganKunci( sampai kurung tutupnya. Yang ditandai: I/O langsung di
+// Blok = argumen panggilan transaksi( / titikSimpan( / denganKunci*( / tx( (pembungkus di rute) sampai kurung tutupnya. Yang ditandai: I/O langsung di
 // blok itu, atau panggilan (lewat require, seperti pemeriksa di atas) ke fungsi tingkat atas yang melakukan I/O, langsung
 // maupun lewat fungsi lain. shortcut: fungsi = baris dari definisinya di kolom 0 sampai `}` di kolom 0; kurung di dalam
 // teks/regex yang tidak seimbang bisa menggeser ujung blok. Cukup untuk gaya kode ini; ganti parser bila mulai salah.
@@ -204,7 +204,7 @@ function petaIo(berkas, peta) {
 
 function blokTransaksi(teks) {
   const hasil = [];
-  for (const m of teks.matchAll(/(?<![\w$.])(?:transaksi|titikSimpan|denganKunci)\(/g)) {
+  for (const m of teks.matchAll(/(?<![\w$.])(?:transaksi|titikSimpan|denganKunci\w*|tx)\(/g)) {
     if (/\bfunction\s*$/.test(teks.slice(Math.max(0, m.index - 20), m.index))) continue; // definisi
     let d = 1; let j = m.index + m[0].length;
     for (; j < teks.length && d > 0; j++) d += teks[j] === '(' ? 1 : teks[j] === ')' ? -1 : 0;
@@ -235,6 +235,9 @@ test('pemeriksa I/O: kasus internal', () => {
     ['src/r.js', "const t = require('./t');\nasync function f(db){\n  await transaksi(db, async () => {\n    await t.lapor(db);\n  });\n}"],
   ]);
   assert.deepStrictEqual(periksaIo('src/r.js', berkas), ['src/r.js:3 lapor']);
+  // pembungkus tx( di rute dan keluarga denganKunci*
+  assert.deepStrictEqual(satu("function f(db){\n  const tx = async (k) => await transaksi(db, k);\n  r.post('/a', async () => await tx(async () => fs.rmSync(a)));\n}"), ['src/x.js:3 fs.rmSync(']);
+  assert.deepStrictEqual(satu("async function f(db){ await denganKunciPengaturan(db, 'k', async () => await fetch(u)); }"), ['src/x.js:1 fetch(']);
 });
 
 test('tidak ada await keluar di dalam transaksi', () => {

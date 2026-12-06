@@ -48,6 +48,10 @@ async function absenSendiri(db, karyawanId, arah) {
 /** Pengelola mengisi / membetulkan absensi satu karyawan pada satu tanggal. Status kosong = hapus catatannya. */
 async function aturAbsen(db, { karyawan_id, tanggal, status, masuk = '', pulang = '', catatan = '' }, oleh = '') {
   const k = await karyawan.ambil(db, karyawan_id);
+  // Kunci karyawan seperti absenSendiri: tanpa itu, sisipan keduanya bisa saling tunggu (kunci FK vs baris unik) sampai deadlock.
+  return denganKunci(db, 'karyawan', k.id, async () => await aturAbsenTerkunci(db, k, { tanggal, status, masuk, pulang, catatan }, oleh));
+}
+async function aturAbsenTerkunci(db, k, { tanggal, status, masuk, pulang, catatan }, oleh) {
   const tgl = tanggalSah(tanggal, 'Tanggal');
   if (tgl > hariIni()) throw new Error('Absensi tidak bisa diisi untuk tanggal yang belum terjadi.');
   if (!status) { await db.prepare('DELETE FROM absensi WHERE karyawan_id = ? AND tanggal = ?').run(k.id, tgl); return true; }
