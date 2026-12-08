@@ -8,6 +8,7 @@
 //      Upload ulang file yang sama aman karena data yang sudah ada diperbarui, bukan dibuat dobel.
 // Baris contoh (yang memuat tulisan "(contoh)") dan baris kosong dilewati.
 const XLSX = require('xlsx');
+const { transaksi, titikSimpan, kunciBaris } = require('./db');
 const { bacaFile, teks, angka, tanggal: bacaTanggal, cariJudul, ambil, rapikanJudul } = require('./baca-file');
 const pemasok = require('./layanan-pemasok');
 const karyawan = require('./layanan-karyawan');
@@ -19,13 +20,13 @@ const tagihan = require('./layanan-tagihan');
 const master = require('./layanan-master-barang');
 const produk = require('./layanan-produk');
 
-const BARIS_MAKS = 2000;
+const BARIS_MAKS = 1000; // ~18 detik kunci per 1000 baris; harus di bawah lock_timeout 30 detik
 const tanggalSaja = (v) => bacaTanggal(v).slice(0, 10);
 const yaTidak = (v) => /^(ya|y|yes|1|true|benar|ikut)$/i.test(teks(v));
 /** Angka dari sel; tulisan yang sama sekali bukan angka ditolak (bukan diam-diam dianggap 0). */
 const angkaAman = (v) => { if (teks(v) !== '' && !/[0-9]/.test(teks(v))) throw new Error(`"${teks(v)}" bukan angka.`); return angka(v); };
 const samakan = (v) => teks(v).toLowerCase().replace(/\s+/g, ' ');
-const perusahaanKerja = (db, lingkup) => require('./layanan-perusahaan').kerja(db, lingkup);
+const perusahaanKerja = async (db, lingkup) => require('./layanan-perusahaan').kerja(db, lingkup);
 
 /** Jam "HH:mm" dari sel Excel (bisa berupa tanggal, pecahan hari, atau teks "8.05" / "08:05"). */
 function jam(v) {
@@ -263,8 +264,9 @@ const JENIS = {
       ['min', 'Stok Minimum', false, 5, 100, '', ['stok min', 'min', 'minimum']],
       ['foto_link', 'Link Foto', false, 'https://contoh.com/aulet-cream-40.jpg', '', 'Alamat foto (https://). Diunduh setelah disimpan dan mengganti foto lama.', ['foto', 'url foto', 'link gambar']],
     ],
-    simpan: async (db, b, oleh, lingkup) => await master.simpanBarang(db, b, { perusahaan: await perusahaanKerja(db, lingkup), oleh }),
-    rincian: async (db, b, oleh, lingkup) => await master.simpanRincianSilang(db, b, { perusahaan: await perusahaanKerja(db, lingkup) }),
+    simpan: async (db, b, oleh, lingkup) => master.simpanBarang(db, b, { perusahaan: await perusahaanKerja(db, lingkup), oleh }),
+    idBarang: async (db, baris, lingkup) => master.idBarangLama(db, baris.map((b) => teks(b.isi.kode)), await perusahaanKerja(db, lingkup)),
+    rincian: async (db, b, oleh, lingkup) => master.simpanRincianSilang(db, b, { perusahaan: await perusahaanKerja(db, lingkup) }),
   },
   bundle: {
     nama: 'Bundle (SKU bundle dan barang isinya)', izin: 'stok', khususAdmin: true, menu: '#/stok',
@@ -292,12 +294,13 @@ const JENIS = {
       }
       return [...peta.values()];
     },
-    simpan: async (db, b, oleh, lingkup) => await master.simpanBundle(db, b, { perusahaan: await perusahaanKerja(db, lingkup), oleh }),
+    simpan: async (db, b, oleh, lingkup) => master.simpanBundle(db, b, { perusahaan: await perusahaanKerja(db, lingkup), oleh }),
+    idBarang: async (db, baris, lingkup) => master.idBarangLama(db, baris.map((b) => teks(b.isi.sku)), await perusahaanKerja(db, lingkup)),
   },
   lokasi: {
     nama: 'Lokasi Rak Barang', izin: 'lokasi', menu: '#/lokasi', ket: 'Rak tempat tiap barang disimpan. Barangnya harus sudah terdaftar; rak yang belum ada dibuat otomatis.',
     kolom: [['kode', 'Kode', true, 'Aulet Cream 40', 'Bellina Black 39', 'Nama Barang (SKU).', ['kode barang', 'sku', 'kode sku', 'nama barang (sku)']], ['lokasi', 'Lokasi', true, 'A-01-1', 'A-01-2, B-03-1', 'Kode rak. Beberapa rak dipisah koma; yang pertama rak utama.', ['rak', 'lokasi rak', 'kode lokasi', 'kode rak']]],
-    simpan: async (db, b, oleh, lingkup) => await require('./layanan-lokasi').aturDariBaris(db, b, await perusahaanKerja(db, lingkup)),
+    simpan: async (db, b, oleh, lingkup) => require('./layanan-lokasi').aturDariBaris(db, b, await perusahaanKerja(db, lingkup)),
   },
 };
 
@@ -365,6 +368,8 @@ function bacaBaris(j, buffer) {
   throw new Error(`Judul kolom tidak ditemukan. File harus punya kolom: ${j.kolom.filter((k) => k[2]).map((k) => k[1]).join(', ')}. Pakai file contoh sebagai acuan.`);
 }
 
+const SIMULASI = Symbol('simulasi'); // dilempar di akhir simulasi supaya transaksinya dibatalkan
+
 /**
  * Periksa (simulasi = true) atau simpan isi file. Tiap baris punya savepoint sendiri: baris yang salah dibatalkan
  * dan dilewati, baris lain tetap. Kalau hanya memeriksa, seluruhnya dibatalkan di akhir.
@@ -379,49 +384,49 @@ async function proses(db, kunci, buffer, { simulasi = true, lingkup = 0 } = {}, 
   const rincian = [];
   const pertama = new Map(); // kunci unik -> nomor baris pertama di file
   const tersimpan = []; // baris yang lolos putaran pertama, untuk putaran kedua (rincian)
-  await db.exec('BEGIN');
   let simpan = false;
   try {
-    for (const b of baris) {
-      // Kolom teks dirapikan; kolom lain (tanggal, angka, jam) diserahkan apa adanya ke penyimpannya.
-      const kosong = j.kolom.filter((k) => k[2] && teks(b.isi[k[0]]) === '').map((k) => k[1]);
-      await db.exec('SAVEPOINT satu_baris');
-      try {
-        if (kosong.length) throw new Error(`Kolom wajib kosong: ${kosong.join(', ')}.`);
-        if (j.kunciUnik) {
-          const kunci = samakan(b.isi[j.kunciUnik]);
-          if (pertama.has(kunci)) throw new Error(`SKU ganda di file, baris ${pertama.get(kunci)}.`);
-          pertama.set(kunci, b.baris);
-        }
-        const isi = Object.fromEntries(Object.entries(b.isi).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
-        const h = await j.simpan(db, isi, oleh, lingkup);
-        const r = typeof h === 'string' ? { status: h } : h;
-        hitung[r.status]++;
-        rincian.push({ baris: b.baris, status: r.status, ubah: r.ubah || [], ...(r.susulan ? { id: r.id, susulan: r.susulan } : {}) });
-        tersimpan.push({ baris: b.baris, isi });
-        await db.exec('RELEASE satu_baris');
-      } catch (e) {
-        try { await db.exec('ROLLBACK TO satu_baris'); } catch (er) { /* ignore */ }
-        try { await db.exec('RELEASE satu_baris'); } catch (er) { /* ignore */ }
-        if (e && e.name === 'Error' && !e.code) galat.push({ baris: b.baris, pesan: e.message, isi: j.kolom.slice(0, 3).map((k) => (typeof b.isi[k[0]] === 'object' ? '' : teks(b.isi[k[0]]))).filter(Boolean).join(' · ').slice(0, 80) });
-        else throw e;
-      }
-    }
-    // Putaran kedua: rincian yang menunjuk data lain (dus, isi bundle) setelah semua baris pertama terdaftar.
-    if (j.rincian) {
-      for (const b of tersimpan) {
-        await db.exec('SAVEPOINT satu_rincian');
-        try { await j.rincian(db, b.isi, oleh, lingkup); await db.exec('RELEASE satu_rincian'); } catch (e) {
-          try { await db.exec('ROLLBACK TO satu_rincian'); } catch (er) { /* ignore */ }
-          try { await db.exec('RELEASE satu_rincian'); } catch (er) { /* ignore */ }
-          if (e && e.name === 'Error' && !e.code) galat.push({ baris: b.baris, pesan: `Rincian tidak disimpan: ${e.message}`, isi: teks(b.isi[j.kolom[0][0]]).slice(0, 80) });
+    await transaksi(db, async () => {
+      // Barang lama yang disebut file dikunci sekaligus sebelum loop (barang baru tidak perlu kunci).
+      if (j.idBarang) await kunciBaris(db, 'barang', await j.idBarang(db, baris, lingkup));
+      for (const b of baris) {
+        // Kolom teks dirapikan; kolom lain (tanggal, angka, jam) diserahkan apa adanya ke penyimpannya.
+        const kosong = j.kolom.filter((k) => k[2] && teks(b.isi[k[0]]) === '').map((k) => k[1]);
+        try {
+          await titikSimpan(db, 'satu_baris', async () => {
+            if (kosong.length) throw new Error(`Kolom wajib kosong: ${kosong.join(', ')}.`);
+            if (j.kunciUnik) {
+              const kunci = samakan(b.isi[j.kunciUnik]);
+              if (pertama.has(kunci)) throw new Error(`SKU ganda di file, baris ${pertama.get(kunci)}.`);
+              pertama.set(kunci, b.baris);
+            }
+            const isi = Object.fromEntries(Object.entries(b.isi).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
+            const h = await j.simpan(db, isi, oleh, lingkup);
+            const r = typeof h === 'string' ? { status: h } : h;
+            hitung[r.status]++;
+            rincian.push({ baris: b.baris, status: r.status, ubah: r.ubah || [], ...(r.susulan ? { id: r.id, susulan: r.susulan } : {}) });
+            tersimpan.push({ baris: b.baris, isi });
+          });
+        } catch (e) {
+          if (e && e.name === 'Error' && !e.code) galat.push({ baris: b.baris, pesan: e.message, isi: j.kolom.slice(0, 3).map((k) => (typeof b.isi[k[0]] === 'object' ? '' : teks(b.isi[k[0]]))).filter(Boolean).join(' · ').slice(0, 80) });
           else throw e;
         }
       }
-    }
-    simpan = !simulasi;
-  } finally {
-    await db.exec(simpan ? 'COMMIT' : 'ROLLBACK');
+      // Putaran kedua: rincian yang menunjuk data lain (dus, isi bundle) setelah semua baris pertama terdaftar.
+      if (j.rincian) {
+        for (const b of tersimpan) {
+          try { await titikSimpan(db, 'satu_rincian', () => j.rincian(db, b.isi, oleh, lingkup)); } catch (e) {
+            if (e && e.name === 'Error' && !e.code) galat.push({ baris: b.baris, pesan: `Rincian tidak disimpan: ${e.message}`, isi: teks(b.isi[j.kolom[0][0]]).slice(0, 80) });
+            else throw e;
+          }
+        }
+      }
+      // Hanya memeriksa: seluruhnya dibatalkan.
+      if (simulasi) throw SIMULASI;
+    });
+    simpan = true;
+  } catch (e) {
+    if (e !== SIMULASI) throw e;
   }
   return { jenis: kunci, nama: j.nama, total: baris.length, siap: baris.length - galat.length, ...hitung, dilewati: galat.length, galat: galat.slice(0, 200), galatLain: Math.max(0, galat.length - 200), rincian, tersimpan: simpan };
 }

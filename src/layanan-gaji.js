@@ -8,6 +8,7 @@
 //                  - potongan kasbon melunasi piutang kasbonnya,
 //                  - BPJS dan PPh 21 yang dipotong tetap menjadi sisa hutang biaya sampai disetorkan.
 // Fungsi yang mengubah data TIDAK membuka transaksi sendiri: pemanggil yang membungkusnya.
+const { kunciBaris, denganKunci } = require('./db');
 const { sekarang, hariIni } = require('./waktu');
 const karyawan = require('./layanan-karyawan');
 const biaya = require('./layanan-pengeluaran');
@@ -31,45 +32,52 @@ const SQL_KASBON = `SELECT h.id, h.nomor, h.tanggal, h.jumlah, h.cicilan, h.kete
 /** Kasbon yang masih punya sisa, paling lama dulu. `karyawanId` kosong = semua karyawan. */
 async function kasbonBerjalan(db, karyawanId = 0) {
   const id = parseInt(karyawanId, 10) || 0;
-  return (await db.prepare(`${SQL_KASBON} AND (? = 0 OR h.karyawan_id = ?) ORDER BY h.tanggal, h.id`).all(id, id)).map((h) => ({ ...h, sisa: Math.max(0, h.jumlah - h.dibayar) })).filter((h) => h.sisa > 0);
+  return (await db.prepare(`${SQL_KASBON} AND (? = 0 OR h.karyawan_id = ?) ORDER BY h.tanggal, h.id`).all(id, id))
+    .map((h) => ({ ...h, sisa: Math.max(0, h.jumlah - h.dibayar) })).filter((h) => h.sisa > 0);
 }
 
 async function ajukanKasbon(db, karyawanId, { jumlah, cicilan, alasan = '' }, oleh = '') {
-  const k = await karyawan.ambil(db, karyawanId);
-  const n = uang(jumlah, 'Jumlah kasbon');
-  if (n <= 0) throw new Error('Jumlah kasbon harus lebih dari 0.');
-  const c = uang(cicilan, 'Cicilan per gajian');
-  if (c > n) throw new Error('Cicilan per gajian tidak boleh lebih besar dari jumlah kasbon.');
-  if (teks(alasan, 200).length < 3) throw new Error('Isi keperluannya.');
-  if (await db.prepare("SELECT 1 AS x FROM kasbon_ajuan WHERE karyawan_id = ? AND status = 'diajukan'").get(k.id)) throw new Error('Masih ada pengajuan kasbon yang menunggu keputusan.');
-  return Number((await db.prepare('INSERT INTO kasbon_ajuan (karyawan_id, tanggal, jumlah, cicilan, alasan, dibuat_oleh, dibuat) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(k.id, hariIni(), n, c, teks(alasan, 200), oleh, sekarang())).lastInsertRowid);
+  return denganKunci(db, 'karyawan', karyawanId, async () => {
+    const k = await karyawan.ambil(db, karyawanId);
+    const n = uang(jumlah, 'Jumlah kasbon');
+    if (n <= 0) throw new Error('Jumlah kasbon harus lebih dari 0.');
+    const c = uang(cicilan, 'Cicilan per gajian');
+    if (c > n) throw new Error('Cicilan per gajian tidak boleh lebih besar dari jumlah kasbon.');
+    if (teks(alasan, 200).length < 3) throw new Error('Isi keperluannya.');
+    if (await db.prepare("SELECT 1 AS x FROM kasbon_ajuan WHERE karyawan_id = ? AND status = 'diajukan'").get(k.id)) throw new Error('Masih ada pengajuan kasbon yang menunggu keputusan.');
+    return Number((await db.prepare('INSERT INTO kasbon_ajuan (karyawan_id, tanggal, jumlah, cicilan, alasan, dibuat_oleh, dibuat) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(k.id, hariIni(), n, c, teks(alasan, 200), oleh, sekarang())).lastInsertRowid);
+  });
 }
 
 /** Setujui / tolak. Disetujui: dibuat piutang kasbon; kalau `akun_id` diisi, uangnya keluar dari akun itu. */
 async function putuskanKasbon(db, id, { setuju, akun_id, catatan = '' }, oleh = '') {
-  const a = await db.prepare('SELECT * FROM kasbon_ajuan WHERE id = ?').get(parseInt(id, 10) || 0);
-  if (!a) throw new Error('Pengajuan kasbon tidak ditemukan.');
-  if (a.status !== 'diajukan') throw new Error('Pengajuan ini sudah diputuskan.');
-  let idHp = null;
-  if (setuju) {
-    const k = await karyawan.ambil(db, a.karyawan_id);
-    // Kasbon dicatat atas perusahaan karyawannya (karyawan bersama: perusahaan dengan porsi terbesar).
-    const porsi = (await require('./layanan-bagi').ambil(db, 'karyawan', k.id)).slice().sort((x, y) => y.persen - x.persen)[0];
-    idHp = await hp.buat(db, { jenis: 'piutang', kategori: 'kasbon', pihak: k.nama, tanggal: hariIni(), jumlah: a.jumlah, akun_id, keterangan: `Kasbon ${k.nip}: ${a.alasan}`, perusahaan_id: porsi.perusahaan_id }, oleh);
-    await db.prepare('UPDATE hutang_piutang SET karyawan_id = ?, cicilan = ? WHERE id = ?').run(k.id, a.cicilan, idHp);
-  }
-  await db.prepare('UPDATE kasbon_ajuan SET status = ?, hp_id = ?, diputus_oleh = ?, diputus_pada = ?, catatan_putus = ? WHERE id = ?')
-    .run(setuju ? 'disetujui' : 'ditolak', idHp, oleh, sekarang(), teks(catatan, 200), a.id);
-  return idHp;
+  return denganKunci(db, 'kasbon_ajuan', id, async () => {
+    const a = await db.prepare('SELECT * FROM kasbon_ajuan WHERE id = ?').get(parseInt(id, 10) || 0);
+    if (!a) throw new Error('Pengajuan kasbon tidak ditemukan.');
+    if (a.status !== 'diajukan') throw new Error('Pengajuan ini sudah diputuskan.');
+    let idHp = null;
+    if (setuju) {
+      const k = await karyawan.ambil(db, a.karyawan_id);
+      // Kasbon dicatat atas perusahaan karyawannya (karyawan bersama: perusahaan dengan porsi terbesar).
+      const porsi = (await require('./layanan-bagi').ambil(db, 'karyawan', k.id)).slice().sort((x, y) => y.persen - x.persen)[0];
+      idHp = await hp.buat(db, { jenis: 'piutang', kategori: 'kasbon', pihak: k.nama, tanggal: hariIni(), jumlah: a.jumlah, akun_id, keterangan: `Kasbon ${k.nip}: ${a.alasan}`, perusahaan_id: porsi.perusahaan_id }, oleh);
+      await db.prepare('UPDATE hutang_piutang SET karyawan_id = ?, cicilan = ? WHERE id = ?').run(k.id, a.cicilan, idHp);
+    }
+    await db.prepare('UPDATE kasbon_ajuan SET status = ?, hp_id = ?, diputus_oleh = ?, diputus_pada = ?, catatan_putus = ? WHERE id = ?')
+      .run(setuju ? 'disetujui' : 'ditolak', idHp, oleh, sekarang(), teks(catatan, 200), a.id);
+    return idHp;
+  });
 }
 
 async function batalkanAjuanKasbon(db, id) {
-  const a = await db.prepare('SELECT * FROM kasbon_ajuan WHERE id = ?').get(parseInt(id, 10) || 0);
-  if (!a) throw new Error('Pengajuan kasbon tidak ditemukan.');
-  if (a.status !== 'diajukan') throw new Error('Hanya pengajuan yang masih menunggu yang bisa dibatalkan. Kasbon yang sudah cair dibatalkan dari menu Hutang & Piutang.');
-  await db.prepare("UPDATE kasbon_ajuan SET status = 'batal' WHERE id = ?").run(a.id);
-  return a;
+  return denganKunci(db, 'kasbon_ajuan', id, async () => {
+    const a = await db.prepare('SELECT * FROM kasbon_ajuan WHERE id = ?').get(parseInt(id, 10) || 0);
+    if (!a) throw new Error('Pengajuan kasbon tidak ditemukan.');
+    if (a.status !== 'diajukan') throw new Error('Hanya pengajuan yang masih menunggu yang bisa dibatalkan. Kasbon yang sudah cair dibatalkan dari menu Hutang & Piutang.');
+    await db.prepare("UPDATE kasbon_ajuan SET status = 'batal' WHERE id = ?").run(a.id);
+    return a;
+  });
 }
 
 async function daftarKasbon(db, { karyawanId = 0 } = {}) {
@@ -121,8 +129,8 @@ function lengkapiSlip(s) {
 /** Hitung isi slip satu karyawan untuk satu bulan dari data yang ada. `lama` = slip draf sebelumnya (isian manualnya dipertahankan). */
 async function hitungSlip(db, k, bulan, lama = null) {
   const a = await karyawan.ambilAturan(db);
-  const absen = await db.prepare("SELECT COALESCE(SUM(CASE WHEN status = 'hadir' THEN 1 ELSE 0 END), 0) AS hadir, COALESCE(SUM(CASE WHEN status = 'alpha' THEN 1 ELSE 0 END), 0) AS alpha FROM absensi WHERE karyawan_id = ? AND tanggal LIKE ?").get(k.id, `${bulan}%`);
-  const lembur = await db.prepare("SELECT COALESCE(SUM(jam), 0) AS jam, COALESCE(SUM(upah), 0) AS upah FROM lembur WHERE karyawan_id = ? AND status = 'disetujui' AND tanggal LIKE ?").get(k.id, `${bulan}%`);
+  const absen = await db.prepare("SELECT COALESCE(SUM((status = 'hadir')::int), 0) AS hadir, COALESCE(SUM((status = 'alpha')::int), 0) AS alpha FROM absensi WHERE karyawan_id = ? AND tanggal ILIKE ? ESCAPE ''").get(k.id, `${bulan}%`);
+  const lembur = await db.prepare("SELECT COALESCE(SUM(jam), 0) AS jam, COALESCE(SUM(upah), 0) AS upah FROM lembur WHERE karyawan_id = ? AND status = 'disetujui' AND tanggal ILIKE ? ESCAPE ''").get(k.id, `${bulan}%`);
   const s = {
     karyawan_id: k.id, hadir: absen.hadir, alpha: absen.alpha, jam_lembur: lembur.jam,
     gaji_pokok: k.gaji_pokok, tunjangan: k.tunjangan, lembur: Math.round(lembur.upah),
@@ -159,9 +167,13 @@ async function ambilPeriode(db, id) {
 /** Buat periode gaji satu bulan, atau hitung ulang drafnya (bonus, potongan lain, dan catatan dipertahankan). */
 async function siapkanPeriode(db, bulan, oleh = '') {
   const bln = bulanSah(bulan);
-  let p = await db.prepare('SELECT * FROM gaji_periode WHERE bulan = ?').get(bln);
-  if (p && p.status !== 'draf') throw new Error(`Gaji ${namaBulan(bln)} sudah difinalkan.`);
-  if (!p) p = await ambilPeriode(db, (await db.prepare('INSERT INTO gaji_periode (bulan, dibuat_oleh, dibuat) VALUES (?, ?, ?)').run(bln, oleh, sekarang())).lastInsertRowid);
+  // Periode dibuat bila belum ada (dibuat bersamaan oleh pengguna lain: pakai yang itu), lalu dikunci dan dibaca ulang.
+  await db.prepare('INSERT INTO gaji_periode (bulan, dibuat_oleh, dibuat) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').run(bln, oleh, sekarang());
+  const { id } = await db.prepare('SELECT id FROM gaji_periode WHERE bulan = ?').get(bln);
+  return denganKunci(db, 'gaji_periode', id, async () => await hitungPeriode(db, await ambilPeriode(db, id), bln));
+}
+async function hitungPeriode(db, p, bln) {
+  if (p.status !== 'draf') throw new Error(`Gaji ${namaBulan(bln)} sudah difinalkan.`);
   // Yang digaji: sudah masuk sebelum bulan itu berakhir, dan belum keluar sebelum bulan itu mulai.
   const orang = await db.prepare("SELECT * FROM karyawan WHERE tanggal_masuk <= ? AND (tanggal_keluar IS NULL OR tanggal_keluar >= ?) AND (aktif = 1 OR tanggal_keluar IS NOT NULL)").all(akhirBulan(bln), `${bln}-01`);
   if (!orang.length) throw new Error('Belum ada karyawan yang bisa digaji pada bulan itu.');
@@ -174,20 +186,24 @@ async function siapkanPeriode(db, bulan, oleh = '') {
 
 /** Ubah isian manual satu slip draf: bonus, potongan lain, catatan, dan PPh 21 (kosong = dihitung otomatis lagi). */
 async function ubahSlip(db, slipId, isian) {
-  const s = await db.prepare('SELECT * FROM gaji_slip WHERE id = ?').get(parseInt(slipId, 10) || 0);
-  if (!s) throw new Error('Slip tidak ditemukan.');
-  const p = await ambilPeriode(db, s.periode_id);
-  if (p.status !== 'draf') throw new Error('Gaji bulan ini sudah difinalkan, slipnya tidak bisa diubah.');
-  const lama = { ...s };
-  if (isian.bonus !== undefined) lama.bonus = uang(isian.bonus, 'Bonus');
-  if (isian.pot_lain !== undefined) lama.pot_lain = uang(isian.pot_lain, 'Potongan lain');
-  if (isian.catatan !== undefined) lama.catatan = teks(isian.catatan, 200);
-  if (isian.pph21 !== undefined) {
-    if (isian.pph21 === '' || isian.pph21 === null) lama.pph21_manual = 0;
-    else { lama.pph21 = uang(isian.pph21, 'PPh 21'); lama.pph21_manual = 1; }
-  }
-  await tulisSlip(db, p.id, await hitungSlip(db, await karyawan.ambil(db, s.karyawan_id), p.bulan, lama));
-  return p.id;
+  // Periode dibaca dulu tanpa kunci (slip tidak pindah periode), lalu dikunci dan slipnya dibaca ulang.
+  const awal = await db.prepare('SELECT periode_id FROM gaji_slip WHERE id = ?').get(parseInt(slipId, 10) || 0);
+  return denganKunci(db, 'gaji_periode', awal ? awal.periode_id : [], async () => {
+    const s = await db.prepare('SELECT * FROM gaji_slip WHERE id = ?').get(parseInt(slipId, 10) || 0);
+    if (!s) throw new Error('Slip tidak ditemukan.');
+    const p = await ambilPeriode(db, s.periode_id);
+    if (p.status !== 'draf') throw new Error('Gaji bulan ini sudah difinalkan, slipnya tidak bisa diubah.');
+    const lama = { ...s };
+    if (isian.bonus !== undefined) lama.bonus = uang(isian.bonus, 'Bonus');
+    if (isian.pot_lain !== undefined) lama.pot_lain = uang(isian.pot_lain, 'Potongan lain');
+    if (isian.catatan !== undefined) lama.catatan = teks(isian.catatan, 200);
+    if (isian.pph21 !== undefined) {
+      if (isian.pph21 === '' || isian.pph21 === null) lama.pph21_manual = 0;
+      else { lama.pph21 = uang(isian.pph21, 'PPh 21'); lama.pph21_manual = 1; }
+    }
+    await tulisSlip(db, p.id, await hitungSlip(db, await karyawan.ambil(db, s.karyawan_id), p.bulan, lama));
+    return p.id;
+  });
 }
 
 function jumlahkan(slip) {
@@ -203,10 +219,12 @@ async function detail(db, periodeId) {
 }
 
 async function daftarPeriode(db) {
-  return await Promise.all((await db.prepare('SELECT * FROM gaji_periode ORDER BY bulan DESC LIMIT 60').all()).map(async (p) => {
+  const hasil = [];
+  for (const p of await db.prepare('SELECT * FROM gaji_periode ORDER BY bulan DESC LIMIT 60').all()) {
     const d = await detail(db, p.id);
-    return { id: p.id, bulan: p.bulan, nama_bulan: d.nama_bulan, status: p.status, tanggal_bayar: p.tanggal_bayar, karyawan: d.slip.length, bruto: d.total.bruto, bersih: d.total.bersih };
-  }));
+    hasil.push({ id: p.id, bulan: p.bulan, nama_bulan: d.nama_bulan, status: p.status, tanggal_bayar: p.tanggal_bayar, karyawan: d.slip.length, bruto: d.total.bruto, bersih: d.total.bersih });
+  }
+  return hasil;
 }
 
 /**
@@ -228,50 +246,62 @@ async function bebanPerPerusahaan(db, slip) {
 
 /** Finalkan: beban gaji masuk Pengeluaran, gaji bersih keluar dari akun, kasbon terpotong. */
 async function finalkan(db, periodeId, { akun_id, tanggal }, oleh = '') {
-  const p = await ambilPeriode(db, periodeId);
-  if (p.status !== 'draf') throw new Error('Gaji bulan ini sudah difinalkan.');
-  await siapkanPeriode(db, p.bulan, oleh); // pastikan angkanya memakai data terbaru
-  const d = await detail(db, p.id);
-  const tgl = tanggalSah(tanggal || hariIni(), 'Tanggal bayar');
-  if (d.total.bruto <= 0) throw new Error('Total gaji masih nol. Isi gaji pokok karyawan dulu.');
-  const nama = d.nama_bulan;
-  const idBiaya = await biaya.buat(db, { tanggal: tgl, kategori_id: await biaya.kategoriBernama(db, KATEGORI_GAJI), keterangan: `Gaji ${nama} (${d.slip.length} karyawan)`, penerima: 'Karyawan', jumlah: d.total.bruto, bayar: 'nanti', jatuh_tempo: tgl, bagi: await bebanPerPerusahaan(db, d.slip) }, oleh);
-  if (d.total.bersih > 0) await biaya.bayar(db, idBiaya, { tanggal: tgl, jumlah: d.total.bersih, akun_id, catatan: 'Gaji bersih dibayarkan' }, oleh);
-  if (d.total.pot_kasbon > 0) await biaya.bayar(db, idBiaya, { tanggal: tgl, jumlah: d.total.pot_kasbon, catatan: 'Dipotong kasbon karyawan' }, oleh);
-  // Potongan kasbon melunasi piutang kasbon tiap karyawan, yang paling lama dulu.
-  const catatPotong = db.prepare('INSERT INTO gaji_potong (periode_id, pelunasan_id) VALUES (?, ?)');
-  for (const s of d.slip) {
-    let sisaPotong = s.pot_kasbon;
-    for (const h of await kasbonBerjalan(db, s.karyawan_id)) {
-      if (sisaPotong <= 0) break;
-      const n = Math.min(sisaPotong, h.sisa);
-      await catatPotong.run(p.id, await hp.bayar(db, h.id, { tanggal: tgl, jumlah: n, catatan: `Potong gaji ${nama}` }, oleh));
-      sisaPotong -= n;
+  return denganKunci(db, 'gaji_periode', periodeId, async () => {
+    const p = await ambilPeriode(db, periodeId);
+    if (p.status !== 'draf') throw new Error('Gaji bulan ini sudah difinalkan.');
+    // Kasbon berjalan dikunci sekaligus (id menaik) sebelum potongannya dihitung dan sebelum nomor pengeluaran diambil.
+    await kunciBaris(db, 'hutang_piutang', (await kasbonBerjalan(db)).map((h) => h.id));
+    await siapkanPeriode(db, p.bulan, oleh); // pastikan angkanya memakai data terbaru
+    const d = await detail(db, p.id);
+    const tgl = tanggalSah(tanggal || hariIni(), 'Tanggal bayar');
+    if (d.total.bruto <= 0) throw new Error('Total gaji masih nol. Isi gaji pokok karyawan dulu.');
+    const nama = d.nama_bulan;
+    const idBiaya = await biaya.buat(db, { tanggal: tgl, kategori_id: await biaya.kategoriBernama(db, KATEGORI_GAJI), keterangan: `Gaji ${nama} (${d.slip.length} karyawan)`, penerima: 'Karyawan', jumlah: d.total.bruto, bayar: 'nanti', jatuh_tempo: tgl, bagi: await bebanPerPerusahaan(db, d.slip) }, oleh);
+    if (d.total.bersih > 0) await biaya.bayar(db, idBiaya, { tanggal: tgl, jumlah: d.total.bersih, akun_id, catatan: 'Gaji bersih dibayarkan' }, oleh);
+    if (d.total.pot_kasbon > 0) await biaya.bayar(db, idBiaya, { tanggal: tgl, jumlah: d.total.pot_kasbon, catatan: 'Dipotong kasbon karyawan' }, oleh);
+    // Potongan kasbon melunasi piutang kasbon tiap karyawan, yang paling lama dulu.
+    const catatPotong = db.prepare('INSERT INTO gaji_potong (periode_id, pelunasan_id) VALUES (?, ?)');
+    for (const s of d.slip) {
+      let sisaPotong = s.pot_kasbon;
+      for (const h of await kasbonBerjalan(db, s.karyawan_id)) {
+        if (sisaPotong <= 0) break;
+        const n = Math.min(sisaPotong, h.sisa);
+        await catatPotong.run(p.id, await hp.bayar(db, h.id, { tanggal: tgl, jumlah: n, catatan: `Potong gaji ${nama}` }, oleh));
+        sisaPotong -= n;
+      }
     }
-  }
-  await db.prepare("UPDATE gaji_periode SET status = 'final', pengeluaran_id = ?, tanggal_bayar = ?, final_oleh = ?, final_pada = ? WHERE id = ?").run(idBiaya, tgl, oleh, sekarang(), p.id);
-  return { pengeluaran_id: idBiaya, ...d.total };
+    await db.prepare("UPDATE gaji_periode SET status = 'final', pengeluaran_id = ?, tanggal_bayar = ?, final_oleh = ?, final_pada = ? WHERE id = ?").run(idBiaya, tgl, oleh, sekarang(), p.id);
+    return { pengeluaran_id: idBiaya, ...d.total };
+  });
 }
 
 /** Buka lagi periode yang sudah final: pengeluaran gajinya dibatalkan dan potongan kasbonnya dikembalikan. */
 async function bukaLagi(db, periodeId) {
-  const p = await ambilPeriode(db, periodeId);
-  if (p.status !== 'final') throw new Error('Periode ini belum difinalkan.');
-  for (const r of await db.prepare('SELECT pelunasan_id FROM gaji_potong WHERE periode_id = ?').all(p.id)) {
-    if (await db.prepare("SELECT 1 AS x FROM pelunasan WHERE id = ? AND jenis = 'hp'").get(r.pelunasan_id)) await hp.hapusBayar(db, r.pelunasan_id);
-  }
-  await db.prepare('DELETE FROM gaji_potong WHERE periode_id = ?').run(p.id);
-  if (p.pengeluaran_id && await db.prepare('SELECT 1 AS x FROM pengeluaran WHERE id = ? AND batal = 0').get(p.pengeluaran_id)) await biaya.batalkan(db, p.pengeluaran_id);
-  await db.prepare("UPDATE gaji_periode SET status = 'draf', pengeluaran_id = NULL, tanggal_bayar = NULL, final_oleh = NULL, final_pada = NULL WHERE id = ?").run(p.id);
-  return true;
+  return denganKunci(db, 'gaji_periode', periodeId, async () => {
+    const p = await ambilPeriode(db, periodeId);
+    if (p.status !== 'final') throw new Error('Periode ini belum difinalkan.');
+    // Semua kunci di awal: kasbon yang dipotong (hutang_piutang), lalu pengeluaran gaji dan bunga pelunasannya.
+    const potong = await db.prepare("SELECT l.ref_id, l.bunga_id FROM gaji_potong g JOIN pelunasan l ON l.id = g.pelunasan_id AND l.jenis = 'hp' WHERE g.periode_id = ?").all(p.id);
+    await kunciBaris(db, 'hutang_piutang', potong.map((l) => l.ref_id));
+    await kunciBaris(db, 'pengeluaran', [p.pengeluaran_id, ...potong.map((l) => l.bunga_id)].filter(Boolean));
+    for (const r of await db.prepare('SELECT pelunasan_id FROM gaji_potong WHERE periode_id = ?').all(p.id)) {
+      if (await db.prepare("SELECT 1 AS x FROM pelunasan WHERE id = ? AND jenis = 'hp'").get(r.pelunasan_id)) await hp.hapusBayar(db, r.pelunasan_id);
+    }
+    await db.prepare('DELETE FROM gaji_potong WHERE periode_id = ?').run(p.id);
+    if (p.pengeluaran_id && await db.prepare('SELECT 1 AS x FROM pengeluaran WHERE id = ? AND batal = 0').get(p.pengeluaran_id)) await biaya.batalkan(db, p.pengeluaran_id);
+    await db.prepare("UPDATE gaji_periode SET status = 'draf', pengeluaran_id = NULL, tanggal_bayar = NULL, final_oleh = NULL, final_pada = NULL WHERE id = ?").run(p.id);
+    return true;
+  });
 }
 
 async function hapusDraf(db, periodeId) {
-  const p = await ambilPeriode(db, periodeId);
-  if (p.status !== 'draf') throw new Error('Hanya draf yang bisa dihapus.');
-  await db.prepare('DELETE FROM gaji_slip WHERE periode_id = ?').run(p.id);
-  await db.prepare('DELETE FROM gaji_periode WHERE id = ?').run(p.id);
-  return true;
+  return denganKunci(db, 'gaji_periode', periodeId, async () => {
+    const p = await ambilPeriode(db, periodeId);
+    if (p.status !== 'draf') throw new Error('Hanya draf yang bisa dihapus.');
+    await db.prepare('DELETE FROM gaji_slip WHERE periode_id = ?').run(p.id);
+    await db.prepare('DELETE FROM gaji_periode WHERE id = ?').run(p.id);
+    return true;
+  });
 }
 
 /** Slip gaji milik satu karyawan dari periode yang sudah final. */

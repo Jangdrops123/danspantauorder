@@ -9,7 +9,7 @@ const perusahaan = require('./layanan-perusahaan');
  *   - menerima  : hanya akun yang sedang membuka perusahaan PENERIMA (atau tampilan semua perusahaan)
  * Dokumen yang tidak melibatkan perusahaan yang sedang dibuka sudah ditolak sebelum sampai di sini (lihat rute.js).
  */
-async function pasangRuteTransfer(r, db, khususAdmin, butuh) {
+function pasangRuteTransfer(r, db, khususAdmin, butuh) {
   const id = (req) => parseInt(req.params.id, 10) || 0;
   const oleh = (req) => req.pengguna.nama;
   /** Harus sedang membuka perusahaan itu (atau semua perusahaan). */

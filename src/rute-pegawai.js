@@ -16,13 +16,13 @@ const unggahFile = multer({ storage: multer.memoryStorage(), limits: { fileSize:
  *   - Akun lain yang boleh membuka Absensi / Cuti / Lembur / Kasbon / Penggajian hanya melihat dan mengajukan
  *     untuk DIRINYA SENDIRI (karyawan yang ditautkan ke akunnya).
  */
-async function pasangRutePegawai(r, db, khususAdmin, butuh) {
+function pasangRutePegawai(r, db, khususAdmin, butuh) {
   const id = (req) => parseInt(req.params.id, 10) || 0;
   const oleh = (req) => req.pengguna.nama;
   const q = (req, k) => String(req.query[k] || '');
   const tx = async (kerja) => await transaksi(db, kerja);
   const pengelola = (req) => req.izin === null || req.izin.includes('karyawan');
-  const khususPengelola = async (req, res, next) => (pengelola(req) ? next() : res.status(403).json({ pesan: 'Hanya pengelola kepegawaian yang boleh.' }));
+  const khususPengelola = (req, res, next) => (pengelola(req) ? next() : res.status(403).json({ pesan: 'Hanya pengelola kepegawaian yang boleh.' }));
   const saya = async (req) => await karyawan.dariPengguna(db, req.pengguna.id);
   const ringkasSaya = (k) => (k ? { id: k.id, nama: k.nama, nip: k.nip, jabatan: k.jabatan } : null);
   /** Karyawan sasaran sebuah pengajuan: pengelola boleh memilih siapa pun, yang lain hanya dirinya. */
@@ -60,19 +60,20 @@ async function pasangRutePegawai(r, db, khususAdmin, butuh) {
   }));
   r.get('/karyawan/pilihan', butuh('karyawan', 'absensi', 'cuti', 'lembur', 'kasbon', 'penggajian'), async (req, res) => res.json(pengelola(req) ? await karyawan.pilihan(db, req.lingkup) : []));
   r.post('/karyawan/aturan', khususAdmin, async (req, res) => res.json(await karyawan.simpanAturan(db, req.body)));
-  r.post('/karyawan', butuh('karyawan'), async (req, res) => res.json ({ id: await tx(async () => await karyawan.simpan(db, 0, await denganBagi(req, true))) }));
-  r.post('/karyawan/:id', butuh('karyawan'), async (req, res) => res.json ({ id: await tx(async () => await karyawan.simpan(db, id(req), await denganBagi(req, false))) }));
+  r.post('/karyawan', butuh('karyawan'), async (req, res) => res.json({ id: await tx(async () => await karyawan.simpan(db, 0, await denganBagi(req, true))) }));
+  r.post('/karyawan/:id', butuh('karyawan'), async (req, res) => res.json({ id: await tx(async () => await karyawan.simpan(db, id(req), await denganBagi(req, false))) }));
 
   // ---------- Absensi ----------
   r.get('/absensi', butuh('absensi'), async (req, res) => {
     const k = await saya(req);
     const p = pengelola(req);
-    const _tanggalHadir = k ? (await hadir.harian(db)).tanggal : null;
+    let hariIni = null;
+    if (k) for (const a of await hadir.riwayat(db, k.id, '')) if (a.tanggal === (await hadir.harian(db)).tanggal) { hariIni = a; break; }
     res.json({
       pengelola: p, saya: ringkasSaya(k), status: hadir.STATUS_ABSEN, aturan: await karyawan.ambilAturan(db),
-      hariIni: k ? (await hadir.riwayat(db, k.id, '')).find((a) => a.tanggal === _tanggalHadir) || null : null,
+      hariIni,
       harian: p ? await (async (h) => ({ ...h, baris: await milikLingkup(req, h.baris) }))(await hadir.harian(db, q(req, 'tanggal'))) : null,
-      rekap: p ? await (async (x) => ({ ...x, baris: await milikLingkup(req, x.baris) }))(await hadir.rekap(db, q(req, 'bulan'), p ? 0 : (k ? k.id : -1))) : await hadir.rekap(db, q(req, 'bulan'), p ? 0 : (k ? k.id : -1)),
+      rekap: await (async (x) => (p ? { ...x, baris: await milikLingkup(req, x.baris) } : x))(await hadir.rekap(db, q(req, 'bulan'), p ? 0 : (k ? k.id : -1))),
       riwayat: k ? await hadir.riwayat(db, k.id, q(req, 'bulan')) : [],
     });
   });
@@ -85,13 +86,13 @@ async function pasangRutePegawai(r, db, khususAdmin, butuh) {
     const k = await saya(req);
     const p = pengelola(req);
     res.json({ pengelola: p, saya: ringkasSaya(k), jenis: hadir.JENIS_CUTI, sisa: k ? await hadir.sisaCuti(db, k.id) : null,
-      baris: p ? await milikLingkup(req, await hadir.daftarCuti(db, { status: q(req, 'status'), karyawanId: p ? 0 : (k ? k.id : -1) })) : await hadir.daftarCuti(db, { status: q(req, 'status'), karyawanId: p ? 0 : (k ? k.id : -1) }) });
+      baris: await (async (b) => (p ? await milikLingkup(req, b) : b))(await hadir.daftarCuti(db, { status: q(req, 'status'), karyawanId: p ? 0 : (k ? k.id : -1) })) });
   });
   r.post('/cuti', butuh('cuti'), async (req, res) => res.json({ id: await hadir.ajukanCuti(db, await sasaran(req), req.body, oleh(req)) }));
-  r.post('/cuti/:id/putuskan', butuh('cuti'), khususPengelola, async (req, res) => res.json ({ ok: await tx(async () => await hadir.putuskanCuti(db, id(req), { setuju: !!req.body.setuju, catatan: req.body.catatan }, oleh(req))) }));
+  r.post('/cuti/:id/putuskan', butuh('cuti'), khususPengelola, async (req, res) => res.json({ ok: await tx(async () => await hadir.putuskanCuti(db, id(req), { setuju: !!req.body.setuju, catatan: req.body.catatan }, oleh(req))) }));
   r.post('/cuti/:id/batal', butuh('cuti'), async (req, res) => {
-    if (!bolehBatal(req, await hadir.ambilCuti(db, id(req)))) return tolak(res);
-    await tx (async () => await hadir.batalkanCuti(db, id(req)));
+    if (!await bolehBatal(req, await hadir.ambilCuti(db, id(req)))) return tolak(res);
+    await tx(async () => await hadir.batalkanCuti(db, id(req)));
     res.json({ ok: true });
   });
 
@@ -99,12 +100,12 @@ async function pasangRutePegawai(r, db, khususAdmin, butuh) {
   r.get('/lembur', butuh('lembur'), async (req, res) => {
     const k = await saya(req);
     const p = pengelola(req);
-    res.json({ pengelola: p, saya: ringkasSaya(k), baris: p ? await milikLingkup(req, await hadir.daftarLembur(db, { status: q(req, 'status'), karyawanId: p ? 0 : (k ? k.id : -1) })) : await hadir.daftarLembur(db, { status: q(req, 'status'), karyawanId: p ? 0 : (k ? k.id : -1) }) });
+    res.json({ pengelola: p, saya: ringkasSaya(k), baris: await (async (b) => (p ? await milikLingkup(req, b) : b))(await hadir.daftarLembur(db, { status: q(req, 'status'), karyawanId: p ? 0 : (k ? k.id : -1) })) });
   });
   r.post('/lembur', butuh('lembur'), async (req, res) => res.json({ id: await hadir.ajukanLembur(db, await sasaran(req), req.body, oleh(req)) }));
   r.post('/lembur/:id/putuskan', butuh('lembur'), khususPengelola, async (req, res) => res.json({ ok: await hadir.putuskanLembur(db, id(req), { setuju: !!req.body.setuju, catatan: req.body.catatan }, oleh(req)) }));
   r.post('/lembur/:id/batal', butuh('lembur'), async (req, res) => {
-    if (!bolehBatal(req, await hadir.ambilLembur(db, id(req)))) return tolak(res);
+    if (!await bolehBatal(req, await hadir.ambilLembur(db, id(req)))) return tolak(res);
     await hadir.batalkanLembur(db, id(req));
     res.json({ ok: true });
   });
@@ -119,11 +120,11 @@ async function pasangRutePegawai(r, db, khususAdmin, butuh) {
   });
   r.post('/kasbon', butuh('kasbon'), async (req, res) => res.json({ id: await gaji.ajukanKasbon(db, await sasaran(req), req.body, oleh(req)) }));
   // Menyetujui kasbon mengeluarkan uang dari Kas & Bank: piutang dan mutasi kasnya tercatat bersama.
-  r.post('/kasbon/:id/putuskan', butuh('kasbon'), khususPengelola, async (req, res) => res.json ({ hp_id: await tx(async () => await gaji.putuskanKasbon(db, id(req), { setuju: !!req.body.setuju, akun_id: req.body.akun_id, catatan: req.body.catatan }, oleh(req))) }));
+  r.post('/kasbon/:id/putuskan', butuh('kasbon'), khususPengelola, async (req, res) => res.json({ hp_id: await tx(async () => await gaji.putuskanKasbon(db, id(req), { setuju: !!req.body.setuju, akun_id: req.body.akun_id, catatan: req.body.catatan }, oleh(req))) }));
   r.post('/kasbon/:id/batal', butuh('kasbon'), async (req, res) => {
     const a = await db.prepare('SELECT karyawan_id, status FROM kasbon_ajuan WHERE id = ?').get(id(req));
     if (!a) return res.status(404).json({ pesan: 'Pengajuan kasbon tidak ditemukan.' });
-    if (!bolehBatal(req, a)) return tolak(res);
+    if (!await bolehBatal(req, a)) return tolak(res);
     await gaji.batalkanAjuanKasbon(db, id(req));
     res.json({ ok: true });
   });
@@ -134,13 +135,13 @@ async function pasangRutePegawai(r, db, khususAdmin, butuh) {
     res.json({ pengelola: pengelola(req), saya: ringkasSaya(k), periode: pengelola(req) && (req.lingkup === 0 || (await db.prepare('SELECT COUNT(*) AS n FROM perusahaan WHERE aktif = 1').get()).n < 2) ? await gaji.daftarPeriode(db) : [],
       perluSemua: pengelola(req) && req.lingkup !== 0 && (await db.prepare('SELECT COUNT(*) AS n FROM perusahaan WHERE aktif = 1').get()).n > 1, slipSaya: k ? await gaji.slipKaryawan(db, k.id) : [] });
   });
-  r.post('/penggajian/slip/:id', butuh('penggajian'), khususPengelola, semuaSaja, async (req, res) => res.json ({ id: await tx(async () => await gaji.ubahSlip(db, id(req), req.body)) }));
+  r.post('/penggajian/slip/:id', butuh('penggajian'), khususPengelola, semuaSaja, async (req, res) => res.json({ id: await tx(async () => await gaji.ubahSlip(db, id(req), req.body)) }));
   r.get('/penggajian/:id', butuh('penggajian'), khususPengelola, semuaSaja, async (req, res) => res.json(await gaji.detail(db, id(req))));
-  r.post('/penggajian', butuh('penggajian'), khususPengelola, semuaSaja, async (req, res) => res.json ({ id: await tx(async () => await gaji.siapkanPeriode(db, req.body.bulan, oleh(req))) }));
+  r.post('/penggajian', butuh('penggajian'), khususPengelola, semuaSaja, async (req, res) => res.json({ id: await tx(async () => await gaji.siapkanPeriode(db, req.body.bulan, oleh(req))) }));
   // Memfinalkan gaji mengeluarkan uang, jadi hanya admin.
-  r.post('/penggajian/:id/final', khususAdmin, semuaSaja, async (req, res) => res.json (await tx(async () => await gaji.finalkan(db, id(req), { akun_id: req.body.akun_id, tanggal: req.body.tanggal }, oleh(req)))));
-  r.post('/penggajian/:id/buka', khususAdmin, semuaSaja, async (req, res) => res.json ({ ok: await tx(async () => await gaji.bukaLagi(db, id(req))) }));
-  r.post('/penggajian/:id/hapus', butuh('penggajian'), khususPengelola, async (req, res) => res.json ({ ok: await tx(async () => await gaji.hapusDraf(db, id(req))) }));
+  r.post('/penggajian/:id/final', khususAdmin, semuaSaja, async (req, res) => res.json(await tx(async () => await gaji.finalkan(db, id(req), { akun_id: req.body.akun_id, tanggal: req.body.tanggal }, oleh(req)))));
+  r.post('/penggajian/:id/buka', khususAdmin, semuaSaja, async (req, res) => res.json({ ok: await tx(async () => await gaji.bukaLagi(db, id(req))) }));
+  r.post('/penggajian/:id/hapus', butuh('penggajian'), khususPengelola, async (req, res) => res.json({ ok: await tx(async () => await gaji.hapusDraf(db, id(req))) }));
 
   // ---------- Kinerja ----------
   r.get('/kinerja', butuh('kinerja'), async (req, res) => res.json(await karyawan.kinerja(db, { dari: q(req, 'dari'), sampai: q(req, 'sampai') })));
@@ -160,14 +161,14 @@ async function pasangRutePegawai(r, db, khususAdmin, butuh) {
   });
   r.post('/rekonsiliasi/unggah', butuh('rekonsiliasi'), unggahFile.single('file'), async (req, res) => {
     if (!req.file) return res.status(400).json({ pesan: 'Pilih file mutasi rekeningnya dulu.' });
-    res.json (await tx(async () => await rekon.unggah(db, await akunSaya(req, req.body.akun), req.file.buffer, oleh(req))));
+    res.json(await tx(async () => await rekon.unggah(db, await akunSaya(req, req.body.akun), req.file.buffer, oleh(req))));
   });
-  r.post('/rekonsiliasi/otomatis', butuh('rekonsiliasi'), async (req, res) => res.json ({ cocok: await tx(async () => await rekon.cocokkanOtomatis(db, (await kas.ambilAkun(db, await akunSaya(req, req.body.akun))).id)) }));
+  r.post('/rekonsiliasi/otomatis', butuh('rekonsiliasi'), async (req, res) => res.json({ cocok: await tx(async () => await rekon.cocokkanOtomatis(db, (await kas.ambilAkun(db, await akunSaya(req, req.body.akun))).id)) }));
   r.post('/rekonsiliasi/kosongkan', khususAdmin, async (req, res) => res.json({ dihapus: await rekon.kosongkan(db, await akunSaya(req, req.body.akun), req.body.bulan) }));
   r.post('/rekonsiliasi/:id/cocok', butuh('rekonsiliasi'), barisSaya, async (req, res) => res.json({ ok: await rekon.cocokkan(db, id(req), req.body.mutasi_id) }));
   r.post('/rekonsiliasi/:id/lepas', butuh('rekonsiliasi'), barisSaya, async (req, res) => res.json({ ok: await rekon.lepas(db, id(req)) }));
   r.post('/rekonsiliasi/:id/abaikan', butuh('rekonsiliasi'), barisSaya, async (req, res) => res.json({ ok: await rekon.abaikan(db, id(req), !!req.body.ya) }));
-  r.post('/rekonsiliasi/:id/catat', butuh('rekonsiliasi'), barisSaya, async (req, res) => res.json ({ id: await tx(async () => await rekon.catatDariBank(db, id(req), { ...req.body, untuk: kosong(req.body.untuk) ? undefined : await bagi.rapikan(db, req.body.untuk, { boleh: req.bolehP }) }, oleh(req), { lingkup: req.lingkup })) }));
+  r.post('/rekonsiliasi/:id/catat', butuh('rekonsiliasi'), barisSaya, async (req, res) => res.json({ id: await tx(async () => await rekon.catatDariBank(db, id(req), { ...req.body, untuk: kosong(req.body.untuk) ? undefined : await bagi.rapikan(db, req.body.untuk, { boleh: req.bolehP }) }, oleh(req), { lingkup: req.lingkup })) }));
 }
 
 module.exports = { pasangRutePegawai };

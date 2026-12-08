@@ -4,7 +4,7 @@ const { dbUji } = require('./bantu');
 const po = require('../src/layanan-po');
 const { buatPo, terimaBarang } = require('./bantu-po');
 
-const status = async (db, id) => (await (po.ambilKepala(db, id))).status;
+const status = async (db, id) => (await po.ambilKepala(db, id)).status;
 
 test('pas selesai', async () => {
   const { db, idP } = await dbUji();

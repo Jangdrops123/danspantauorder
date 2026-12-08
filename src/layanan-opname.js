@@ -6,7 +6,7 @@
 //   batal    -> dibatalkan, stok tidak berubah
 // Angka stok sistem dipotret saat sesi dibuat. Koreksi = hasil hitung - angka potret, jadi barang yang
 // keluar-masuk selama penghitungan tetap terhitung benar.
-const { transaksi } = require('./db');
+const { transaksi, kunciBaris, denganKunci } = require('./db');
 const { sekarang, hariIni, syaratTanggal } = require('./waktu');
 const XLSX = require('xlsx');
 const stok = require('./layanan-stok');
@@ -44,8 +44,11 @@ async function daftar(db, { dari = '', sampai = '', status = '', perusahaan: idP
 async function buat(db, { tanggal, cakupan = 'semua', lokasi_id, barang_ids, catatan = '', perusahaan_id }, oleh = '') {
   // Tiap perusahaan menghitung gudangnya sendiri, jadi satu sesi berjalan per perusahaan.
   const milik = await require('./layanan-perusahaan').untukDokumen(db, perusahaan_id);
-  const jalan = await db.prepare("SELECT nomor FROM opname WHERE status IN ('hitung', 'menunggu') AND perusahaan_id IS NOT DISTINCT FROM ? LIMIT 1").get(milik);
-  if (jalan) throw new Error(`Masih ada opname yang belum selesai (${jalan.nomor}). Selesaikan atau batalkan dulu.`);
+  const cekJalan = async () => {
+    const jalan = await db.prepare("SELECT nomor FROM opname WHERE status IN ('hitung', 'menunggu') AND perusahaan_id IS NOT DISTINCT FROM ? LIMIT 1").get(milik);
+    if (jalan) throw new Error(`Masih ada opname yang belum selesai (${jalan.nomor}). Selesaikan atau batalkan dulu.`);
+  };
+  await cekJalan();
   const tgl = /^\d{4}-\d{2}-\d{2}$/.test(String(tanggal || '')) ? tanggal : hariIni();
   let barang; let ket;
   if (cakupan === 'lokasi') {
@@ -57,7 +60,11 @@ async function buat(db, { tanggal, cakupan = 'semua', lokasi_id, barang_ids, cat
     ket = `Lokasi ${l.kode}`;
   } else if (cakupan === 'pilih') {
     const ids = [...new Set((Array.isArray(barang_ids) ? barang_ids : []).map((x) => parseInt(x, 10)).filter(Boolean))].slice(0, 5000);
-    barang = (await Promise.all(ids.map(async (id) => await db.prepare("SELECT id FROM barang WHERE id = ? AND jenis <> 'bundle' AND perusahaan_id IS NOT DISTINCT FROM ?").get(id, milik)))).filter(Boolean);
+    barang = [];
+    for (const id of ids) {
+      const b = await db.prepare("SELECT id FROM barang WHERE id = ? AND jenis <> 'bundle' AND perusahaan_id IS NOT DISTINCT FROM ?").get(id, milik);
+      if (b) barang.push(b);
+    }
     ket = `${barang.length} barang pilihan`;
   } else {
     barang = await db.prepare("SELECT id FROM barang WHERE aktif = 1 AND jenis <> 'bundle' AND perusahaan_id IS NOT DISTINCT FROM ?").all(milik);
@@ -65,7 +72,11 @@ async function buat(db, { tanggal, cakupan = 'semua', lokasi_id, barang_ids, cat
   }
   if (!barang.length) throw new Error('Tidak ada barang untuk dihitung pada cakupan itu.');
   const nomor = await nomorBerikut(db, 'opname', tgl);
-  return await transaksi(db, async () => {
+  return transaksi(db, async () => {
+    // Satu sesi per perusahaan: perusahaan dikunci lalu dicek ulang (perusahaan_id NULL: tanpa induk, balapan diterima).
+    if (milik) await kunciBaris(db, 'perusahaan', milik);
+    await cekJalan();
+    await kunciBaris(db, 'barang', barang.map((b) => b.id)); // stok sistem dipotret di bawah kunci
     const id = Number((await db.prepare(`INSERT INTO opname (nomor, tanggal, cakupan, catatan, status, dibuat_oleh, dibuat, perusahaan_id)
       VALUES (?, ?, ?, ?, 'hitung', ?, ?, ?)`).run(nomor, tgl, ket, teks(catatan, 300), oleh, sekarang(), milik)).lastInsertRowid);
     const tambah = db.prepare('INSERT INTO opname_item (opname_id, barang_id, stok_sistem) VALUES (?, ?, ?)');
@@ -108,60 +119,70 @@ async function detail(db, id, { lihatSistem = false, denganNilai = false } = {})
 
 /** Simpan hasil hitung: [{ barang_id, hitung }]. hitung kosong = belum dihitung. */
 async function isiHitung(db, id, baris, oleh = '') {
-  if ((await ambilKepala(db, id)).status !== 'hitung') throw new Error('Penghitungan sesi ini sudah ditutup.');
-  if (!Array.isArray(baris)) throw new Error('Data hitung tidak sah.');
-  return await transaksi(db, async () => {
-    const ubah = db.prepare('UPDATE opname_item SET hitung = ?, dihitung_oleh = ? WHERE opname_id = ? AND barang_id = ?');
-    let n = 0;
-    for (const b of baris.slice(0, 5000)) {
-      const kosong = b.hitung === null || b.hitung === undefined || b.hitung === '';
-      const angka = kosong ? null : Number(b.hitung);
-      if (!kosong && (!Number.isInteger(angka) || angka < 0 || angka > 1000000)) throw new Error('Hasil hitung harus angka bulat, tidak boleh minus.');
-      n += Number((await ubah.run(angka, kosong ? null : oleh, id, parseInt(b.barang_id, 10) || 0)).changes);
-    }
-    return n;
+  return denganKunci(db, 'opname', id, async () => {
+    if ((await ambilKepala(db, id)).status !== 'hitung') throw new Error('Penghitungan sesi ini sudah ditutup.');
+    if (!Array.isArray(baris)) throw new Error('Data hitung tidak sah.');
+    return transaksi(db, async () => {
+      const ubah = db.prepare('UPDATE opname_item SET hitung = ?, dihitung_oleh = ? WHERE opname_id = ? AND barang_id = ?');
+      let n = 0;
+      for (const b of baris.slice(0, 5000)) {
+        const kosong = b.hitung === null || b.hitung === undefined || b.hitung === '';
+        const angka = kosong ? null : Number(b.hitung);
+        if (!kosong && (!Number.isInteger(angka) || angka < 0 || angka > 1000000)) throw new Error('Hasil hitung harus angka bulat, tidak boleh minus.');
+        n += Number((await ubah.run(angka, kosong ? null : oleh, id, parseInt(b.barang_id, 10) || 0)).changes);
+      }
+      return n;
+    });
   });
 }
 
 /** Tutup penghitungan dan ajukan ke admin. Barang yang belum dihitung tidak akan dikoreksi. */
 async function ajukan(db, id, oleh = '') {
-  const o = await ambilKepala(db, id);
-  if (o.status !== 'hitung') throw new Error('Sesi ini tidak sedang dihitung.');
-  const n = (await db.prepare('SELECT COUNT(*) AS n FROM opname_item WHERE opname_id = ? AND hitung IS NOT NULL').get(id)).n;
-  if (!n) throw new Error('Belum ada satu pun barang yang dihitung.');
-  await db.prepare("UPDATE opname SET status = 'menunggu', diajukan_oleh = ?, diajukan_pada = ? WHERE id = ?").run(oleh, sekarang(), id);
-  return true;
+  return denganKunci(db, 'opname', id, async () => {
+    const o = await ambilKepala(db, id);
+    if (o.status !== 'hitung') throw new Error('Sesi ini tidak sedang dihitung.');
+    const n = (await db.prepare('SELECT COUNT(*) AS n FROM opname_item WHERE opname_id = ? AND hitung IS NOT NULL').get(id)).n;
+    if (!n) throw new Error('Belum ada satu pun barang yang dihitung.');
+    await db.prepare("UPDATE opname SET status = 'menunggu', diajukan_oleh = ?, diajukan_pada = ? WHERE id = ?").run(oleh, sekarang(), id);
+    return true;
+  });
 }
 
 /** Admin meminta hitung ulang: kembali ke status "hitung". */
 async function kembalikan(db, id) {
-  if ((await ambilKepala(db, id)).status !== 'menunggu') throw new Error('Hanya sesi yang menunggu persetujuan yang bisa dikembalikan.');
-  await db.prepare("UPDATE opname SET status = 'hitung' WHERE id = ?").run(id);
-  return true;
+  return denganKunci(db, 'opname', id, async () => {
+    if ((await ambilKepala(db, id)).status !== 'menunggu') throw new Error('Hanya sesi yang menunggu persetujuan yang bisa dikembalikan.');
+    await db.prepare("UPDATE opname SET status = 'hitung' WHERE id = ?").run(id);
+    return true;
+  });
 }
 
 /** Setujui: selisih tiap barang yang dihitung dicatat sebagai koreksi stok. */
 async function setujui(db, id, oleh = '') {
-  const o = await ambilKepala(db, id);
-  if (o.status !== 'menunggu') throw new Error('Sesi ini belum diajukan, atau sudah selesai.');
-  return await transaksi(db, async () => {
-    let dikoreksi = 0;
-    for (const i of await db.prepare('SELECT barang_id, stok_sistem, hitung FROM opname_item WHERE opname_id = ? AND hitung IS NOT NULL').all(id)) {
-      const selisih = i.hitung - i.stok_sistem;
-      if (!selisih) continue;
-      await stok.catatMutasi(db, i.barang_id, selisih, 'opname', `${o.nomor}: hitung ${i.hitung}, sistem ${i.stok_sistem}`, oleh);
-      dikoreksi++;
-    }
-    await db.prepare("UPDATE opname SET status = 'selesai', disetujui_oleh = ?, disetujui_pada = ? WHERE id = ?").run(oleh, sekarang(), id);
-    return { dikoreksi };
+  return denganKunci(db, 'opname', id, async () => {
+    const o = await ambilKepala(db, id);
+    if (o.status !== 'menunggu') throw new Error('Sesi ini belum diajukan, atau sudah selesai.');
+    return transaksi(db, async () => {
+      let dikoreksi = 0;
+      for (const i of await db.prepare('SELECT barang_id, stok_sistem, hitung FROM opname_item WHERE opname_id = ? AND hitung IS NOT NULL').all(id)) {
+        const selisih = i.hitung - i.stok_sistem;
+        if (!selisih) continue;
+        await stok.catatMutasi(db, i.barang_id, selisih, 'opname', `${o.nomor}: hitung ${i.hitung}, sistem ${i.stok_sistem}`, oleh);
+        dikoreksi++;
+      }
+      await db.prepare("UPDATE opname SET status = 'selesai', disetujui_oleh = ?, disetujui_pada = ? WHERE id = ?").run(oleh, sekarang(), id);
+      return { dikoreksi };
+    });
   });
 }
 
 async function batalkan(db, id) {
-  const o = await ambilKepala(db, id);
-  if (o.status === 'selesai') throw new Error('Opname yang sudah disetujui tidak bisa dibatalkan.');
-  await db.prepare("UPDATE opname SET status = 'batal' WHERE id = ?").run(id);
-  return true;
+  return denganKunci(db, 'opname', id, async () => {
+    const o = await ambilKepala(db, id);
+    if (o.status === 'selesai') throw new Error('Opname yang sudah disetujui tidak bisa dibatalkan.');
+    await db.prepare("UPDATE opname SET status = 'batal' WHERE id = ?").run(id);
+    return true;
+  });
 }
 
 // ---------- Excel ----------

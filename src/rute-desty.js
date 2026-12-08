@@ -2,7 +2,7 @@ const desty = require('./layanan-desty');
 const produkDesty = require('./layanan-desty-produk');
 
 /** Menu Admin > Sambungan Desty. Semuanya khusus admin. */
-async function pasangRuteDesty(r, db, khususAdmin, folderFotoBarang = '') {
+function pasangRuteDesty(r, db, khususAdmin, folderFotoBarang = '') {
   // Daftar produk dari Desty: dijalankan di belakang layar atas perintah admin. Hanya membaca dari Desty.
   r.post('/sambungan/desty/produk', khususAdmin, async (req, res) => {
     const m = await produkDesty.tarikDiLatar(db, { folderFoto: folderFotoBarang, oleh: req.pengguna.nama });
@@ -27,7 +27,7 @@ async function pasangRuteDesty(r, db, khususAdmin, folderFotoBarang = '') {
       const hasil = await desty.tarik(db);
       return res.json({ hasil, sambungan: await desty.ambilSambungan(db) });
     }
-    const m = desty.tarikDiLatar(db);
+    const m = await desty.tarikDiLatar(db);
     return res.json({ ...m, sambungan: await desty.ambilSambungan(db) });
   });
 }

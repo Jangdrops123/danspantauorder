@@ -36,11 +36,11 @@ test('sku tak dikenal dan bukan gambar', async () => {
 test('simpan menimpa foto lama', async () => {
   const { db, idP } = await siap();
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'foto-uji-'));
-  const id = (await (stok.cariBarang(db, 'Chx Merah 39', idP))).id;
+  const id = (await stok.cariBarang(db, 'Chx Merah 39', idP)).id;
   assert.deepStrictEqual(await master.simpanZipFoto(db, folder, zip({ 'Chx Merah 39.jpg': JPG }), idP, 'uji'), { tersimpan: 1, dilewati: 0 });
-  const pertama = (await (stok.cariBarang(db, 'Chx Merah 39', idP))).foto;
+  const pertama = (await stok.cariBarang(db, 'Chx Merah 39', idP)).foto;
   await master.simpanZipFoto(db, folder, zip({ 'Chx Merah 39.jpg': JPG }), idP, 'uji');
-  const kedua = ((await (db.prepare('SELECT foto FROM barang WHERE id = ?').get(id)))).foto;
+  const kedua = (await db.prepare('SELECT foto FROM barang WHERE id = ?').get(id)).foto;
   assert.ok(kedua);
   assert.ok(fs.existsSync(path.join(folder, kedua)));
   assert.ok(pertama === kedua || !fs.existsSync(path.join(folder, pertama)));
@@ -57,7 +57,7 @@ test('link foto: bentuk alamat diperiksa, unduhan jadi susulan', async () => {
 test('unduh foto susulan: berhasil dan gagal', async () => {
   const { db, idP } = await siap();
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'foto-uji-'));
-  const id = (await (stok.cariBarang(db, 'Chx Merah 39', idP))).id;
+  const id = (await stok.cariBarang(db, 'Chx Merah 39', idP)).id;
   const ambilFoto = async (url) => (url.includes('ada') ? { ok: true, headers: new Map(), body: [JPG] } : { ok: false });
   const gagal = await master.unduhFotoSusulan(db, folder, [
     { baris: 2, id, susulan: { foto: 'https://contoh.com/ada.jpg' } },
@@ -65,5 +65,5 @@ test('unduh foto susulan: berhasil dan gagal', async () => {
     { baris: 4, status: 'baru' },
   ], ambilFoto);
   assert.deepStrictEqual(gagal, [{ baris: 3, alasan: 'Foto tidak bisa diunduh dari alamat itu.' }]);
-  assert.ok(((await (db.prepare('SELECT foto FROM barang WHERE id = ?').get(id)))).foto);
+  assert.ok((await db.prepare('SELECT foto FROM barang WHERE id = ?').get(id)).foto);
 });

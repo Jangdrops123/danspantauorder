@@ -3,6 +3,7 @@
 //             pengelola bisa mengisi atau membetulkan catatan siapa pun.
 //   Cuti    : diajukan karyawan, diputuskan pengelola. Yang disetujui otomatis mengisi absensi hari-harinya.
 //   Lembur  : diajukan karyawan, diputuskan pengelola. Upahnya dihitung saat disetujui dan masuk penggajian.
+const { kunciBaris, denganKunci } = require('./db');
 const { sekarang, hariIni } = require('./waktu');
 const karyawan = require('./layanan-karyawan');
 
@@ -24,27 +25,33 @@ async function hitungTerlambat(db, jamMasuk) {
 // ---------- Absensi ----------
 /** Karyawan menekan "Absen masuk" atau "Absen pulang" dari akunnya sendiri. */
 async function absenSendiri(db, karyawanId, arah) {
-  const k = await karyawan.ambil(db, karyawanId);
-  const kini = sekarang();
-  const [tgl, jam] = [kini.slice(0, 10), kini.slice(11, 16)];
-  const ada = await db.prepare('SELECT * FROM absensi WHERE karyawan_id = ? AND tanggal = ?').get(k.id, tgl);
-  if (arah === 'masuk') {
-    if (ada && ada.masuk) throw new Error(`Sudah absen masuk hari ini pukul ${ada.masuk}.`);
-    if (ada && ada.status !== 'hadir') throw new Error(`Hari ini tercatat ${STATUS_ABSEN[ada.status].toLowerCase()}. Hubungi pengelola kalau keliru.`);
-    const telat = await hitungTerlambat(db, jam);
-    if (ada) await db.prepare('UPDATE absensi SET masuk = ?, terlambat = ? WHERE id = ?').run(jam, telat, ada.id);
-    else await db.prepare("INSERT INTO absensi (karyawan_id, tanggal, masuk, status, terlambat, oleh) VALUES (?, ?, ?, 'hadir', ?, ?)").run(k.id, tgl, jam, telat, k.nama);
-    return { tanggal: tgl, masuk: jam, terlambat: telat };
-  }
-  if (!ada || !ada.masuk) throw new Error('Belum absen masuk hari ini.');
-  if (ada.pulang) throw new Error(`Sudah absen pulang hari ini pukul ${ada.pulang}.`);
-  await db.prepare('UPDATE absensi SET pulang = ? WHERE id = ?').run(jam, ada.id);
-  return { tanggal: tgl, masuk: ada.masuk, pulang: jam };
+  return denganKunci(db, 'karyawan', karyawanId, async () => {
+    const k = await karyawan.ambil(db, karyawanId);
+    const kini = sekarang();
+    const [tgl, jam] = [kini.slice(0, 10), kini.slice(11, 16)];
+    const ada = await db.prepare('SELECT * FROM absensi WHERE karyawan_id = ? AND tanggal = ?').get(k.id, tgl);
+    if (arah === 'masuk') {
+      if (ada && ada.masuk) throw new Error(`Sudah absen masuk hari ini pukul ${ada.masuk}.`);
+      if (ada && ada.status !== 'hadir') throw new Error(`Hari ini tercatat ${STATUS_ABSEN[ada.status].toLowerCase()}. Hubungi pengelola kalau keliru.`);
+      const telat = await hitungTerlambat(db, jam);
+      if (ada) await db.prepare('UPDATE absensi SET masuk = ?, terlambat = ? WHERE id = ?').run(jam, telat, ada.id);
+      else await db.prepare("INSERT INTO absensi (karyawan_id, tanggal, masuk, status, terlambat, oleh) VALUES (?, ?, ?, 'hadir', ?, ?)").run(k.id, tgl, jam, telat, k.nama);
+      return { tanggal: tgl, masuk: jam, terlambat: telat };
+    }
+    if (!ada || !ada.masuk) throw new Error('Belum absen masuk hari ini.');
+    if (ada.pulang) throw new Error(`Sudah absen pulang hari ini pukul ${ada.pulang}.`);
+    await db.prepare('UPDATE absensi SET pulang = ? WHERE id = ?').run(jam, ada.id);
+    return { tanggal: tgl, masuk: ada.masuk, pulang: jam };
+  });
 }
 
 /** Pengelola mengisi / membetulkan absensi satu karyawan pada satu tanggal. Status kosong = hapus catatannya. */
 async function aturAbsen(db, { karyawan_id, tanggal, status, masuk = '', pulang = '', catatan = '' }, oleh = '') {
   const k = await karyawan.ambil(db, karyawan_id);
+  // Kunci karyawan seperti absenSendiri: tanpa itu, sisipan keduanya bisa saling tunggu (kunci FK vs baris unik) sampai deadlock.
+  return denganKunci(db, 'karyawan', k.id, async () => await aturAbsenTerkunci(db, k, { tanggal, status, masuk, pulang, catatan }, oleh));
+}
+async function aturAbsenTerkunci(db, k, { tanggal, status, masuk, pulang, catatan }, oleh) {
   const tgl = tanggalSah(tanggal, 'Tanggal');
   if (tgl > hariIni()) throw new Error('Absensi tidak bisa diisi untuk tanggal yang belum terjadi.');
   if (!status) { await db.prepare('DELETE FROM absensi WHERE karyawan_id = ? AND tanggal = ?').run(k.id, tgl); return true; }
@@ -77,17 +84,17 @@ async function rekap(db, bulan, karyawanId = 0) {
   const bln = bulanSah(bulan);
   const id = parseInt(karyawanId, 10) || 0;
   const baris = await db.prepare(`SELECT k.id AS karyawan_id, k.nip, k.nama, k.jabatan,
-      COALESCE(SUM(CASE WHEN a.status = 'hadir' THEN 1 ELSE 0 END), 0) AS hadir, COALESCE(SUM(CASE WHEN a.status = 'izin' THEN 1 ELSE 0 END), 0) AS izin, COALESCE(SUM(CASE WHEN a.status = 'sakit' THEN 1 ELSE 0 END), 0) AS sakit,
-      COALESCE(SUM(CASE WHEN a.status = 'cuti' THEN 1 ELSE 0 END), 0) AS cuti, COALESCE(SUM(CASE WHEN a.status = 'alpha' THEN 1 ELSE 0 END), 0) AS alpha,
-      COALESCE(SUM(CASE WHEN a.terlambat > 0 THEN 1 ELSE 0 END), 0) AS kali_terlambat, COALESCE(SUM(a.terlambat), 0) AS menit_terlambat
-    FROM karyawan k LEFT JOIN absensi a ON a.karyawan_id = k.id AND a.tanggal LIKE ?
+      COALESCE(SUM((a.status = 'hadir')::int), 0) AS hadir, COALESCE(SUM((a.status = 'izin')::int), 0) AS izin, COALESCE(SUM((a.status = 'sakit')::int), 0) AS sakit,
+      COALESCE(SUM((a.status = 'cuti')::int), 0) AS cuti, COALESCE(SUM((a.status = 'alpha')::int), 0) AS alpha,
+      COALESCE(SUM((a.terlambat > 0)::int), 0) AS kali_terlambat, COALESCE(SUM(a.terlambat), 0) AS menit_terlambat
+    FROM karyawan k LEFT JOIN absensi a ON a.karyawan_id = k.id AND a.tanggal ILIKE ? ESCAPE ''
     WHERE (k.aktif = 1 OR a.id IS NOT NULL) AND (? = 0 OR k.id = ?) GROUP BY k.id ORDER BY k.nama`).all(`${bln}%`, id, id);
   return { bulan: bln, baris };
 }
 
 /** Catatan harian satu karyawan dalam satu bulan. */
 async function riwayat(db, karyawanId, bulan) {
-  return (await db.prepare('SELECT tanggal, masuk, pulang, status, terlambat, catatan FROM absensi WHERE karyawan_id = ? AND tanggal LIKE ? ORDER BY tanggal DESC')
+  return (await db.prepare('SELECT tanggal, masuk, pulang, status, terlambat, catatan FROM absensi WHERE karyawan_id = ? AND tanggal ILIKE ? ESCAPE \'\' ORDER BY tanggal DESC')
     .all(parseInt(karyawanId, 10) || 0, `${bulanSah(bulan)}%`)).map((a) => ({ ...a, nama_status: STATUS_ABSEN[a.status] }));
 }
 
@@ -104,24 +111,26 @@ function hariKerja(dari, sampai) {
 /** Sisa jatah cuti tahunan pada tahun itu (hanya jenis "cuti" yang mengurangi jatah). */
 async function sisaCuti(db, karyawanId, tahun = hariIni().slice(0, 4)) {
   const k = await karyawan.ambil(db, karyawanId);
-  const terpakai = (await db.prepare("SELECT COALESCE(SUM(hari), 0) AS n FROM cuti WHERE karyawan_id = ? AND jenis = 'cuti' AND status = 'disetujui' AND dari LIKE ?").get(k.id, `${tahun}%`)).n;
+  const terpakai = (await db.prepare("SELECT COALESCE(SUM(hari), 0) AS n FROM cuti WHERE karyawan_id = ? AND jenis = 'cuti' AND status = 'disetujui' AND dari ILIKE ? ESCAPE ''").get(k.id, `${tahun}%`)).n;
   return { jatah: k.jatah_cuti, terpakai, sisa: k.jatah_cuti - terpakai };
 }
 
 async function ajukanCuti(db, karyawanId, { jenis, dari, sampai, alasan = '' }, oleh = '') {
-  const k = await karyawan.ambil(db, karyawanId);
-  if (!JENIS_CUTI[jenis]) throw new Error('Pilih jenisnya: cuti, izin, atau sakit.');
-  const a = tanggalSah(dari, 'Tanggal mulai');
-  const b = tanggalSah(sampai || dari, 'Tanggal selesai');
-  if (b < a) throw new Error('Tanggal selesai tidak boleh sebelum tanggal mulai.');
-  const hari = hariKerja(a, b);
-  if (!hari.length) throw new Error('Rentang itu hanya berisi hari Minggu.');
-  if (hari.length > 60) throw new Error('Paling lama 60 hari kerja dalam satu pengajuan.');
-  if (teks(alasan, 200).length < 3) throw new Error('Isi alasannya.');
-  if (jenis === 'cuti' && hari.length > (await sisaCuti(db, k.id, a.slice(0, 4))).sisa) throw new Error(`Sisa jatah cuti tidak cukup (sisa ${(await sisaCuti(db, k.id, a.slice(0, 4))).sisa} hari).`);
-  if (await db.prepare("SELECT 1 AS x FROM cuti WHERE karyawan_id = ? AND status IN ('diajukan', 'disetujui') AND dari <= ? AND sampai >= ?").get(k.id, b, a)) throw new Error('Sudah ada pengajuan lain pada tanggal itu.');
-  return Number((await db.prepare('INSERT INTO cuti (karyawan_id, jenis, dari, sampai, hari, alasan, dibuat_oleh, dibuat) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(k.id, jenis, a, b, hari.length, teks(alasan, 200), oleh, sekarang())).lastInsertRowid);
+  return denganKunci(db, 'karyawan', karyawanId, async () => {
+    const k = await karyawan.ambil(db, karyawanId);
+    if (!JENIS_CUTI[jenis]) throw new Error('Pilih jenisnya: cuti, izin, atau sakit.');
+    const a = tanggalSah(dari, 'Tanggal mulai');
+    const b = tanggalSah(sampai || dari, 'Tanggal selesai');
+    if (b < a) throw new Error('Tanggal selesai tidak boleh sebelum tanggal mulai.');
+    const hari = hariKerja(a, b);
+    if (!hari.length) throw new Error('Rentang itu hanya berisi hari Minggu.');
+    if (hari.length > 60) throw new Error('Paling lama 60 hari kerja dalam satu pengajuan.');
+    if (teks(alasan, 200).length < 3) throw new Error('Isi alasannya.');
+    if (jenis === 'cuti' && hari.length > (await sisaCuti(db, k.id, a.slice(0, 4))).sisa) throw new Error(`Sisa jatah cuti tidak cukup (sisa ${(await sisaCuti(db, k.id, a.slice(0, 4))).sisa} hari).`);
+    if (await db.prepare("SELECT 1 AS x FROM cuti WHERE karyawan_id = ? AND status IN ('diajukan', 'disetujui') AND dari <= ? AND sampai >= ?").get(k.id, b, a)) throw new Error('Sudah ada pengajuan lain pada tanggal itu.');
+    return Number((await db.prepare('INSERT INTO cuti (karyawan_id, jenis, dari, sampai, hari, alasan, dibuat_oleh, dibuat) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(k.id, jenis, a, b, hari.length, teks(alasan, 200), oleh, sekarang())).lastInsertRowid);
+  });
 }
 
 async function ambilCuti(db, id) {
@@ -132,25 +141,30 @@ async function ambilCuti(db, id) {
 
 /** Setujui / tolak. Yang disetujui mengisi absensi tiap hari kerjanya. Pemanggil membungkus dalam transaksi. */
 async function putuskanCuti(db, id, { setuju, catatan = '' }, oleh = '') {
-  const c = await ambilCuti(db, id);
-  if (c.status !== 'diajukan') throw new Error('Pengajuan ini sudah diputuskan.');
-  if (setuju) {
-    const isi = db.prepare(`INSERT INTO absensi (karyawan_id, tanggal, status, catatan, oleh) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(karyawan_id, tanggal) DO UPDATE SET status = excluded.status, masuk = NULL, pulang = NULL, terlambat = 0, catatan = excluded.catatan, oleh = excluded.oleh
-      WHERE absensi.masuk IS NULL`); // hari yang sudah absen masuk tidak ditimpa
-    for (const h of hariKerja(c.dari, c.sampai)) await isi.run(c.karyawan_id, h, c.jenis, teks(c.alasan, 120), oleh);
-  }
-  await db.prepare('UPDATE cuti SET status = ?, diputus_oleh = ?, diputus_pada = ?, catatan_putus = ? WHERE id = ?').run(setuju ? 'disetujui' : 'ditolak', oleh, sekarang(), teks(catatan, 200), c.id);
-  return true;
+  return denganKunci(db, 'cuti', id, async () => {
+    const c = await ambilCuti(db, id);
+    await kunciBaris(db, 'karyawan', c.karyawan_id); // urut abjad: cuti lalu karyawan (absensinya ikut diisi)
+    if (c.status !== 'diajukan') throw new Error('Pengajuan ini sudah diputuskan.');
+    if (setuju) {
+      const isi = db.prepare(`INSERT INTO absensi (karyawan_id, tanggal, status, catatan, oleh) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(karyawan_id, tanggal) DO UPDATE SET status = excluded.status, masuk = NULL, pulang = NULL, terlambat = 0, catatan = excluded.catatan, oleh = excluded.oleh
+        WHERE absensi.masuk IS NULL`); // hari yang sudah absen masuk tidak ditimpa
+      for (const h of hariKerja(c.dari, c.sampai)) await isi.run(c.karyawan_id, h, c.jenis, teks(c.alasan, 120), oleh);
+    }
+    await db.prepare('UPDATE cuti SET status = ?, diputus_oleh = ?, diputus_pada = ?, catatan_putus = ? WHERE id = ?').run(setuju ? 'disetujui' : 'ditolak', oleh, sekarang(), teks(catatan, 200), c.id);
+    return true;
+  });
 }
 
 /** Batalkan pengajuan. Yang sudah disetujui: catatan absensinya ikut dihapus. */
 async function batalkanCuti(db, id) {
-  const c = await ambilCuti(db, id);
-  if (!['diajukan', 'disetujui'].includes(c.status)) throw new Error('Pengajuan ini tidak bisa dibatalkan lagi.');
-  if (c.status === 'disetujui') await db.prepare('DELETE FROM absensi WHERE karyawan_id = ? AND status = ? AND tanggal BETWEEN ? AND ?').run(c.karyawan_id, c.jenis, c.dari, c.sampai);
-  await db.prepare("UPDATE cuti SET status = 'batal' WHERE id = ?").run(c.id);
-  return c;
+  return denganKunci(db, 'cuti', id, async () => {
+    const c = await ambilCuti(db, id);
+    if (!['diajukan', 'disetujui'].includes(c.status)) throw new Error('Pengajuan ini tidak bisa dibatalkan lagi.');
+    if (c.status === 'disetujui') await db.prepare('DELETE FROM absensi WHERE karyawan_id = ? AND status = ? AND tanggal BETWEEN ? AND ?').run(c.karyawan_id, c.jenis, c.dari, c.sampai);
+    await db.prepare("UPDATE cuti SET status = 'batal' WHERE id = ?").run(c.id);
+    return c;
+  });
 }
 
 async function daftarCuti(db, { status = '', karyawanId = 0 } = {}) {
@@ -172,13 +186,15 @@ function upahLembur(k, jam) {
 }
 
 async function ajukanLembur(db, karyawanId, { tanggal, jam, alasan = '' }, oleh = '') {
-  const k = await karyawan.ambil(db, karyawanId);
-  const tgl = tanggalSah(tanggal, 'Tanggal lembur');
-  const n = Math.round(Number(jam) * 2) / 2; // kelipatan setengah jam
-  if (!(n >= 0.5 && n <= 12)) throw new Error('Jam lembur harus antara 0,5 dan 12 jam.');
-  if (teks(alasan, 200).length < 3) throw new Error('Isi pekerjaan yang dilemburkan.');
-  if (await db.prepare("SELECT 1 AS x FROM lembur WHERE karyawan_id = ? AND tanggal = ? AND status IN ('diajukan', 'disetujui')").get(k.id, tgl)) throw new Error('Sudah ada pengajuan lembur pada tanggal itu.');
-  return Number((await db.prepare('INSERT INTO lembur (karyawan_id, tanggal, jam, alasan, dibuat_oleh, dibuat) VALUES (?, ?, ?, ?, ?, ?)').run(k.id, tgl, n, teks(alasan, 200), oleh, sekarang())).lastInsertRowid);
+  return denganKunci(db, 'karyawan', karyawanId, async () => {
+    const k = await karyawan.ambil(db, karyawanId);
+    const tgl = tanggalSah(tanggal, 'Tanggal lembur');
+    const n = Math.round(Number(jam) * 2) / 2; // kelipatan setengah jam
+    if (!(n >= 0.5 && n <= 12)) throw new Error('Jam lembur harus antara 0,5 dan 12 jam.');
+    if (teks(alasan, 200).length < 3) throw new Error('Isi pekerjaan yang dilemburkan.');
+    if (await db.prepare("SELECT 1 AS x FROM lembur WHERE karyawan_id = ? AND tanggal = ? AND status IN ('diajukan', 'disetujui')").get(k.id, tgl)) throw new Error('Sudah ada pengajuan lembur pada tanggal itu.');
+    return Number((await db.prepare('INSERT INTO lembur (karyawan_id, tanggal, jam, alasan, dibuat_oleh, dibuat) VALUES (?, ?, ?, ?, ?, ?)').run(k.id, tgl, n, teks(alasan, 200), oleh, sekarang())).lastInsertRowid);
+  });
 }
 
 async function ambilLembur(db, id) {
@@ -188,18 +204,22 @@ async function ambilLembur(db, id) {
 }
 
 async function putuskanLembur(db, id, { setuju, catatan = '' }, oleh = '') {
-  const l = await ambilLembur(db, id);
-  if (l.status !== 'diajukan') throw new Error('Pengajuan ini sudah diputuskan.');
-  const upah = setuju ? upahLembur(await karyawan.ambil(db, l.karyawan_id), l.jam) : 0;
-  await db.prepare('UPDATE lembur SET status = ?, upah = ?, diputus_oleh = ?, diputus_pada = ?, catatan_putus = ? WHERE id = ?').run(setuju ? 'disetujui' : 'ditolak', upah, oleh, sekarang(), teks(catatan, 200), l.id);
-  return true;
+  return denganKunci(db, 'lembur', id, async () => {
+    const l = await ambilLembur(db, id);
+    if (l.status !== 'diajukan') throw new Error('Pengajuan ini sudah diputuskan.');
+    const upah = setuju ? upahLembur(await karyawan.ambil(db, l.karyawan_id), l.jam) : 0;
+    await db.prepare('UPDATE lembur SET status = ?, upah = ?, diputus_oleh = ?, diputus_pada = ?, catatan_putus = ? WHERE id = ?').run(setuju ? 'disetujui' : 'ditolak', upah, oleh, sekarang(), teks(catatan, 200), l.id);
+    return true;
+  });
 }
 
 async function batalkanLembur(db, id) {
-  const l = await ambilLembur(db, id);
-  if (!['diajukan', 'disetujui'].includes(l.status)) throw new Error('Pengajuan ini tidak bisa dibatalkan lagi.');
-  await db.prepare("UPDATE lembur SET status = 'batal', upah = 0 WHERE id = ?").run(l.id);
-  return l;
+  return denganKunci(db, 'lembur', id, async () => {
+    const l = await ambilLembur(db, id);
+    if (!['diajukan', 'disetujui'].includes(l.status)) throw new Error('Pengajuan ini tidak bisa dibatalkan lagi.');
+    await db.prepare("UPDATE lembur SET status = 'batal', upah = 0 WHERE id = ?").run(l.id);
+    return l;
+  });
 }
 
 async function daftarLembur(db, { status = '', karyawanId = 0, denganUpah = true } = {}) {

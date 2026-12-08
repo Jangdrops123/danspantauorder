@@ -6,6 +6,7 @@ const crypto = require('node:crypto');
 const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { sekarang } = require('./waktu');
+const { denganKunci } = require('./db');
 
 const JENIS = ['packing', 'retur'];
 const EKSTENSI = { 'video/mp4': 'mp4', 'video/webm': 'webm' };
@@ -68,24 +69,31 @@ async function simpanVideo(db, folder, { orderId, jenis, tipe, aliran, durasi = 
     },
   });
 
+  let nama = null;
   try {
     await pipeline(aliran, penghitung, fs.createWriteStream(sementara));
     if (ukuran < 1000) throw new Error('Rekaman kosong.');
-    const nama = namaBelumDipakai(tujuan, namaAman(order.resi || order.no_pesanan), ekstensi);
-    fs.renameSync(sementara, path.join(tujuan, nama));
-    const r = await db.prepare('INSERT INTO video (order_id, jenis, nama_file, ukuran, durasi, oleh, pada) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(order.id, jenis, nama, ukuran, Math.max(0, Math.round(Number(durasi) || 0)), oleh, sekarang());
-    return await db.prepare('SELECT * FROM video WHERE id = ?').get(Number(r.lastInsertRowid));
+    nama = namaBelumDipakai(tujuan, namaAman(order.resi || order.no_pesanan), ekstensi);
+    fs.renameSync(sementara, path.join(tujuan, nama)); // berkas selesai ditulis di luar transaksi
+    // Hitungan video diperiksa ulang di bawah kunci pesanan, supaya dua rekaman bersamaan tidak melewati batas.
+    return await denganKunci(db, 'orders', order.id, async () => {
+      const n = (await db.prepare('SELECT COUNT(*) AS n FROM video WHERE order_id = ? AND jenis = ?').get(order.id, jenis)).n;
+      if (n >= VIDEO_PER_PESANAN) throw new Error(`Pesanan ini sudah punya ${n} video. Minta admin menghapus yang tidak dipakai kalau perlu merekam lagi.`);
+      const r = await db.prepare('INSERT INTO video (order_id, jenis, nama_file, ukuran, durasi, oleh, pada) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(order.id, jenis, nama, ukuran, Math.max(0, Math.round(Number(durasi) || 0)), oleh, sekarang());
+      return await db.prepare('SELECT * FROM video WHERE id = ?').get(Number(r.lastInsertRowid));
+    });
   } catch (e) {
     fs.rmSync(sementara, { force: true });
-    // Pesan yang kita buat sendiri diteruskan apa adanya; kesalahan sistem dibungkus.
-    if (e && e.code) throw new Error('Rekaman gagal disimpan di server.');
+    if (nama) fs.rmSync(path.join(tujuan, nama), { force: true }); // ditolak sesudah berkasnya jadi: buang lagi
+    // Pesan yang kita buat sendiri diteruskan apa adanya; kesalahan sistem dibungkus (kecuali "sedang dipakai": tetap 409).
+    if (e && e.code && e.code !== '40P01' && e.code !== '55P03') throw new Error('Rekaman gagal disimpan di server.');
     throw e;
   }
 }
 
 async function videoOrder(db, orderId) {
-  return await db.prepare('SELECT id, jenis, nama_file, ukuran, durasi, oleh, pada FROM video WHERE order_id = ? ORDER BY id').all(orderId);
+  return db.prepare('SELECT id, jenis, nama_file, ukuran, durasi, oleh, pada FROM video WHERE order_id = ? ORDER BY id').all(orderId);
 }
 
 /** Lokasi file di disk untuk satu video, atau null kalau catatan / filenya tidak ada. */
@@ -105,7 +113,7 @@ async function daftarVideo(db, { cari = '', jenis = '', halaman = 1, perHalaman 
   if (JENIS.includes(jenis)) { syarat.push('v.jenis = ?'); nilai.push(jenis); }
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
   if (kata) {
-    syarat.push('(o.resi LIKE ? OR o.no_pesanan LIKE ? OR v.nama_file LIKE ?)');
+    syarat.push('(o.resi ILIKE ? ESCAPE \'\' OR o.no_pesanan ILIKE ? ESCAPE \'\' OR v.nama_file ILIKE ? ESCAPE \'\')');
     nilai.push(`%${kata}%`, `%${kata}%`, `%${kata}%`);
   }
   const di = syarat.length ? `WHERE ${syarat.join(' AND ')}` : '';

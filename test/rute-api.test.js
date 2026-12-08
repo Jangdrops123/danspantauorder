@@ -34,7 +34,6 @@ async function aplikasiUji() {
     kuki,
     async tutup() {
       await new Promise((selesai) => server.close(selesai));
-      await db.close();
       fs.rmSync(folder, { recursive: true, force: true });
     },
   };

@@ -11,7 +11,7 @@ const unggahLampiran = multer({ storage: multer.memoryStorage(), limits: { fileS
  * Alamat API menu Keuangan > Pengeluaran dan Keuangan > Hutang & Piutang.
  * Membatalkan dokumen, menghapus pembayaran, serta mengelola kategori dan biaya rutin hanya untuk admin.
  */
-async function pasangRuteBiaya(r, db, khususAdmin, butuh, folderLampiran) {
+function pasangRuteBiaya(r, db, khususAdmin, butuh, folderLampiran) {
   const id = (req) => parseInt(req.params.id, 10) || 0;
   const oleh = (req) => req.pengguna.nama;
   const q = (req, k) => String(req.query[k] || '');
@@ -35,15 +35,15 @@ async function pasangRuteBiaya(r, db, khususAdmin, butuh, folderLampiran) {
   r.post('/pengeluaran/kategori', khususAdmin, async (req, res) => res.json({ id: await biaya.simpanKategori(db, 0, req.body) }));
   r.post('/pengeluaran/kategori/:id', khususAdmin, async (req, res) => res.json({ id: await biaya.simpanKategori(db, id(req), req.body) }));
   r.get('/pengeluaran/rutin', butuh('pengeluaran'), async (req, res) => res.json(await biaya.daftarRutin(db, req.lingkup)));
-  r.post('/pengeluaran/rutin', khususAdmin, async (req, res) => res.json ({ id: await tx(async () => await biaya.simpanRutin(db, 0, denganBagi(req))) }));
-  r.post('/pengeluaran/rutin/:id', khususAdmin, async (req, res) => res.json ({ id: await tx(async () => await biaya.simpanRutin(db, parseInt(req.params.id, 10) || 0, kosong(req.body.bagi) ? req.body : denganBagi(req))) }));
+  r.post('/pengeluaran/rutin', khususAdmin, async (req, res) => res.json({ id: await tx(async () => await biaya.simpanRutin(db, 0, await denganBagi(req))) }));
+  r.post('/pengeluaran/rutin/:id', khususAdmin, async (req, res) => res.json({ id: await tx(async () => await biaya.simpanRutin(db, parseInt(req.params.id, 10) || 0, kosong(req.body.bagi) ? req.body : await denganBagi(req))) }));
   r.post('/pengeluaran/bayar/:id/hapus', khususAdmin, async (req, res) => res.json({ pengeluaran_id: await tx(async () => await biaya.hapusBayar(db, id(req))) }));
   r.get('/pengeluaran/:id', butuh('pengeluaran'), async (req, res) => res.json(await biaya.detail(db, id(req))));
   // Biaya dan pembayarannya (kalau dibayar langsung) tercatat bersama, atau tidak sama sekali.
-  r.post('/pengeluaran', butuh('pengeluaran'), async (req, res) => res.json ({ id: await tx(async () => await biaya.buat(db, denganBagi(req, { ikutRutin: true }), oleh(req))) }));
+  r.post('/pengeluaran', butuh('pengeluaran'), async (req, res) => res.json({ id: await tx(async () => await biaya.buat(db, await denganBagi(req, { ikutRutin: true }), oleh(req))) }));
   r.post('/pengeluaran/:id', butuh('pengeluaran'), async (req, res) => res.json({ id: await biaya.ubah(db, id(req), req.body) }));
   r.post('/pengeluaran/:id/bayar', butuh('pengeluaran'), async (req, res) => res.json({ id: await tx(async () => await biaya.bayar(db, id(req), req.body, oleh(req))) }));
-  r.post('/pengeluaran/:id/batal', khususAdmin, async (req, res) => { await tx (async () => await biaya.batalkan(db, id(req))); res.json({ ok: true }); });
+  r.post('/pengeluaran/:id/batal', khususAdmin, async (req, res) => { await tx(async () => await biaya.batalkan(db, id(req))); res.json({ ok: true }); });
 
   // Lampiran pengeluaran (foto / scan nota). Melihat dan menghapus file-nya lewat /lampiran/:id di rute Pembelian.
   r.get('/pengeluaran/:id/lampiran', butuh('pengeluaran'), async (req, res) => res.json({ maks: lampiran.LAMPIRAN_MAKS, lampiran: await lampiran.daftar(db, 'pengeluaran', id(req)) }));
@@ -59,11 +59,11 @@ async function pasangRuteBiaya(r, db, khususAdmin, butuh, folderLampiran) {
     jenis: hp.JENIS, kategori: hp.KATEGORI, ikhtisar: await hp.ikhtisar(db, undefined, req.lingkup),
     baris: await hp.daftar(db, { jenis: q(req, 'jenis'), status: q(req, 'status'), cari: q(req, 'cari'), perusahaan: req.lingkup }),
   }));
-  r.post('/hutang-piutang/bayar/:id/hapus', khususAdmin, async (req, res) => res.json ({ hp_id: await tx(async () => await hp.hapusBayar(db, id(req))) }));
+  r.post('/hutang-piutang/bayar/:id/hapus', khususAdmin, async (req, res) => res.json({ hp_id: await tx(async () => await hp.hapusBayar(db, id(req))) }));
   r.get('/hutang-piutang/:id', butuh('hutang-piutang'), async (req, res) => res.json(await hp.detail(db, id(req))));
-  r.post('/hutang-piutang', butuh('hutang-piutang'), async (req, res) => res.json ({ id: await tx(async () => await hp.buat(db, { ...req.body, perusahaan_id: req.lingkup > 0 ? req.lingkup : req.body.perusahaan_id }, oleh(req))) }));
-  r.post('/hutang-piutang/:id/bayar', butuh('hutang-piutang'), async (req, res) => res.json ({ id: await tx(async () => await hp.bayar(db, id(req), req.body, oleh(req))) }));
-  r.post('/hutang-piutang/:id/batal', khususAdmin, async (req, res) => { await tx (async () => await hp.batalkan(db, id(req))); res.json({ ok: true }); });
+  r.post('/hutang-piutang', butuh('hutang-piutang'), async (req, res) => res.json({ id: await tx(async () => await hp.buat(db, { ...req.body, perusahaan_id: req.lingkup > 0 ? req.lingkup : req.body.perusahaan_id }, oleh(req))) }));
+  r.post('/hutang-piutang/:id/bayar', butuh('hutang-piutang'), async (req, res) => res.json({ id: await tx(async () => await hp.bayar(db, id(req), req.body, oleh(req))) }));
+  r.post('/hutang-piutang/:id/batal', khususAdmin, async (req, res) => { await tx(async () => await hp.batalkan(db, id(req))); res.json({ ok: true }); });
 }
 
 module.exports = { pasangRuteBiaya };

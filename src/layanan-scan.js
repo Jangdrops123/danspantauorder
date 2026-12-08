@@ -1,4 +1,4 @@
-const { transaksi } = require('./db');
+const { transaksi, kunciBaris } = require('./db');
 const { sqlLingkup } = require('./layanan-perusahaan');
 const { segarkanStatus } = require('./layanan-order');
 const { kelompokKurir } = require('./kurir');
@@ -7,7 +7,7 @@ const { skuBelumTerdaftar } = require('./layanan-stok');
 const { sinkronRetur } = require('./layanan-rijek');
 
 const NAMA_TOKO = '(SELECT t.nama FROM toko t WHERE t.id = o.toko_id) AS toko';
-const BARANG = `(SELECT group_concat(TRIM(COALESCE(i.nama_produk, '') || ' ' || COALESCE(i.variasi, '')) || ' x' || i.jumlah, ' | ')
+const BARANG = `(SELECT string_agg(TRIM(COALESCE(i.nama_produk, '') || ' ' || COALESCE(i.variasi, '')) || ' x' || i.jumlah, ' | ' ORDER BY i.id)
   FROM order_items i WHERE i.order_id = o.id) AS barang`;
 
 // Empat tahap scan di gudang. `kolom` = kolom waktu di tabel orders;
@@ -74,8 +74,12 @@ async function scanTahap(db, kodeMentah, tahap, oleh = '', lingkup = 0) {
   const kode = bersihkan(kodeMentah);
   if (!kode) return { hasil: 'kosong', tahap };
 
-  return await transaksi(db, async () => {
-    const order = await cariOrder(db, kode, lingkup);
+  return transaksi(db, async () => {
+    let order = await cariOrder(db, kode, lingkup);
+    if (order) { // dikunci lalu dibaca ulang: status dan tahap diputuskan dari keadaan di bawah kunci
+      await kunciBaris(db, 'orders', order.id);
+      order = await cariOrder(db, kode, lingkup);
+    }
     if (!order) {
       await catatLog(db, tahap, kode, 'tidak_ditemukan', null, oleh);
       return { hasil: 'tidak_ditemukan', tahap, kode };
@@ -110,7 +114,8 @@ async function scanTahap(db, kodeMentah, tahap, oleh = '', lingkup = 0) {
 async function batalScan(db, id, tahap, oleh = '') {
   const t = Object.hasOwn(TAHAP, tahap) ? TAHAP[tahap] : null;
   if (!t) throw new Error('Tahap scan tidak dikenal.');
-  return await transaksi(db, async () => {
+  return transaksi(db, async () => {
+    await kunciBaris(db, 'orders', parseInt(id, 10) || []);
     const o = await db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
     if (!o || !o[`${t.kolom}_pada`]) return false;
     // Mundurnya harus dari tahap paling akhir dulu.
@@ -160,12 +165,17 @@ async function siapPerKurir(db, lingkup = 0) {
  * milik kurir itu dianggap sudah dibawa (menjadi "dikirim").
  */
 async function kurirAmbil(db, kurir, oleh = '', lingkup = 0) {
-  return await transaksi(db, async () => {
+  return transaksi(db, async () => {
     const kini = sekarang();
     const ubah = db.prepare('UPDATE orders SET dikirim_pada = ?, dikirim_oleh = ? WHERE id = ?');
     let jumlah = 0;
-    for (const o of await db.prepare(`SELECT id, kurir, resi FROM orders WHERE status = 'siap_kirim'${sqlLingkup(lingkup)}`).all()) {
-      if (kelompokKurir(o.kurir, o.resi) !== kurir) continue;
+    const pilih = async () => (await db.prepare(`SELECT id, kurir, resi FROM orders WHERE status = 'siap_kirim'${sqlLingkup(lingkup)}`).all())
+      .filter((o) => kelompokKurir(o.kurir, o.resi) === kurir);
+    // Seluruh paket kurir itu dikunci sekaligus (id menaik), lalu dibaca ulang: yang sudah tidak "siap kirim" dilewati.
+    const terkunci = new Set((await pilih()).map((o) => o.id));
+    await kunciBaris(db, 'orders', [...terkunci]);
+    for (const o of await pilih()) {
+      if (!terkunci.has(o.id)) continue;
       await ubah.run(kini, oleh, o.id);
       await segarkanStatus(db, o.id);
       jumlah++;
@@ -197,7 +207,8 @@ const KONDISI = ['baik', 'rijek'];
 /** Catat barang retur sudah diterima, dengan kondisi baik (bisa dijual lagi) atau rijek (rusak). */
 async function catatRetur(db, id, { kondisi, catatan = '' }, oleh = '') {
   if (!KONDISI.includes(kondisi)) throw new Error('Pilih kondisi retur: baik atau rijek.');
-  return await transaksi(db, async () => {
+  return transaksi(db, async () => {
+    await kunciBaris(db, 'orders', parseInt(id, 10) || []);
     const o = await db.prepare('SELECT id, retur_diterima_pada FROM orders WHERE id = ?').get(id);
     if (!o) return null;
     await db.prepare('UPDATE orders SET retur_diterima_pada = ?, retur_kondisi = ?, retur_catatan = ?, retur_oleh = ? WHERE id = ?')
@@ -210,7 +221,8 @@ async function catatRetur(db, id, { kondisi, catatan = '' }, oleh = '') {
 
 /** Batalkan catatan retur yang keliru (misalnya salah scan). */
 async function batalRetur(db, id) {
-  return await transaksi(db, async () => {
+  return transaksi(db, async () => {
+    await kunciBaris(db, 'orders', parseInt(id, 10) || []);
     const r = await db.prepare(`UPDATE orders SET retur_diterima_pada = NULL, retur_kondisi = NULL, retur_catatan = NULL, retur_oleh = NULL
       WHERE id = ? AND retur_diterima_pada IS NOT NULL`).run(id);
     if (!r.changes) return false;

@@ -4,10 +4,10 @@ const video = require('./layanan-video');
  * Alamat API untuk video bukti. Dipasang setelah pemeriksaan "sudah masuk".
  * `butuh(...)` = penjaga hak akses: lolos kalau akun punya salah satu menu yang disebut.
  */
-async function pasangRuteVideo(r, db, folder, butuh) {
+function pasangRuteVideo(r, db, folder, butuh) {
   const id = (req) => parseInt(req.params.id, 10) || 0;
   // Merekam saat QC & packing perlu menu Scan Gudang; merekam retur perlu menu Retur.
-  const bolehRekam = async (req, res, next) => butuh(req.params.jenis === 'retur' ? 'retur' : 'scan')(req, res, next);
+  const bolehRekam = (req, res, next) => butuh(req.params.jenis === 'retur' ? 'retur' : 'scan')(req, res, next);
   const bolehLihat = butuh('video', 'pesanan', 'beranda', 'retur', 'scan');
 
   // Isi permintaan = file videonya langsung (bukan formulir), supaya rekaman besar

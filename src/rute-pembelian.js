@@ -15,7 +15,7 @@ const unggahLampiran = multer({ storage: multer.memoryStorage(), limits: { fileS
  * Hak akses mengikuti menu yang dicentang. Memberi akses PO / Tagihan / Retur berarti memberi akses
  * melihat harga beli. Menyetujui pengajuan dan membatalkan dokumen yang sudah berjalan hanya untuk admin.
  */
-async function pasangRutePembelian(r, db, khususAdmin, butuh, folderLampiran) {
+function pasangRutePembelian(r, db, khususAdmin, butuh, folderLampiran) {
   const id = (req) => parseInt(req.params.id, 10) || 0;
   const oleh = (req) => req.pengguna.nama;
   const admin = (req) => req.pengguna.peran === 'admin';
@@ -71,14 +71,14 @@ async function pasangRutePembelian(r, db, khususAdmin, butuh, folderLampiran) {
   ));
   r.get('/tagihan/saran-po/:id', butuh('tagihan-pemasok'), async (req, res) => res.json(await tagihan.saranDariPo(db, id(req))));
   r.get('/tagihan/:id', butuh('tagihan-pemasok', 'retur-pemasok'), async (req, res) => res.json(await tagihan.detail(db, id(req))));
-  r.post('/tagihan', butuh('tagihan-pemasok'), async (req, res) => res.json({ id: await transaksi(db, async () => await tagihan.buat(db, denganPerusahaan(req), oleh(req))) }));
+  r.post('/tagihan', butuh('tagihan-pemasok'), async (req, res) => res.json({ id: await tagihan.buat(db, denganPerusahaan(req), oleh(req)) }));
   r.post('/tagihan/:id/bayar', butuh('tagihan-pemasok'), async (req, res) => {
     const cara = String(req.body.cara || 'transfer');
     if (cara === 'retur') return res.status(400).json({ pesan: 'Potongan retur dicatat lewat menu Retur ke Pemasok.' });
     // Pembayaran dan mutasi kasnya tercatat bersama, atau tidak sama sekali.
-    res.json ({ id: await transaksi(db, async () => await tagihan.bayar(db, id(req), { tanggal: req.body.tanggal, jumlah: req.body.jumlah, cara, catatan: req.body.catatan, akun_id: req.body.akun_id }, oleh(req))) });
+    res.json({ id: await transaksi(db, async () => await tagihan.bayar(db, id(req), { tanggal: req.body.tanggal, jumlah: req.body.jumlah, cara, catatan: req.body.catatan, akun_id: req.body.akun_id }, oleh(req))) });
   });
-  r.post('/tagihan/bayar/:id/hapus', khususAdmin, async (req, res) => res.json ({ tagihan_id: await transaksi(db, async () => await tagihan.hapusBayar(db, id(req))) }));
+  r.post('/tagihan/bayar/:id/hapus', khususAdmin, async (req, res) => res.json({ tagihan_id: await transaksi(db, async () => await tagihan.hapusBayar(db, id(req))) }));
 
   // Lampiran tagihan (scan / foto faktur pemasok).
   r.get('/tagihan/:id/lampiran', butuh('tagihan-pemasok'), async (req, res) => res.json({ maks: lampiran.LAMPIRAN_MAKS, lampiran: await lampiran.daftar(db, 'tagihan', id(req)) }));

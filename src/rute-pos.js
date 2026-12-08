@@ -7,7 +7,7 @@ const pelanggan = require('./layanan-pelanggan');
  * Alamat API POS toko offline. Menu "Kasir" untuk berjualan; menu "Laporan Kasir" untuk melihat semua
  * giliran jaga dan penjualan. Membatalkan penjualan butuh kata sandi pengelola (akun admin).
  */
-async function pasangRutePos(r, db, khususAdmin, butuh) {
+function pasangRutePos(r, db, khususAdmin, butuh) {
   const id = (req) => parseInt(req.params.id, 10) || 0;
   const pembatasSetuju = auth.buatPembatas(5, 5 * 60 * 1000);
 

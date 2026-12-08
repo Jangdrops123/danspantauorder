@@ -6,7 +6,7 @@ const order = require('./layanan-order');
 const { ambilProfil } = require('./layanan-profil');
 
 /** Menu Admin lanjutan: Penomoran Dokumen, Pengaturan Pajak, Sambungan. Semuanya khusus admin. */
-async function pasangRuteLanjutan(r, db, khususAdmin) {
+function pasangRuteLanjutan(r, db, khususAdmin) {
   const denganContoh = async () => {
     const aturan = await nomor.ambilAturan(db);
     for (const k of Object.keys(aturan)) aturan[k].contoh = await nomor.contohNomor(db, k);
@@ -28,18 +28,18 @@ async function pasangRuteLanjutan(r, db, khususAdmin) {
 
   // ---------- Sambungan: Telegram ----------
   const teksHarian = async () => telegram.teksRingkasan(await order.ringkasan(db), (await ambilProfil(db)).nama, await require('./layanan-hutang-piutang').barisPengingat(db));
-  r.get('/sambungan', khususAdmin, async (req, res) => res.json({ telegram: await telegram.ambilSambungan(db), contohRingkasan: await teksHarian(), topik: laporan.daftarTopik(db) }));
+  r.get('/sambungan', khususAdmin, async (req, res) => res.json({ telegram: await telegram.ambilSambungan(db), contohRingkasan: await teksHarian(), topik: await laporan.daftarTopik(db) }));
 
   // Topik grup: nomor topik dan nyala/mati tiap jenis laporan.
   r.post('/sambungan/telegram/topik', khususAdmin, async (req, res) => res.json({ topik: await laporan.simpanTopik(db, req.body.topik) }));
   // Bot membuat sendiri topik yang belum ada.
-  r.post ('/sambungan/telegram/buat-topik', khususAdmin, async (req, res) => res.json(await laporan.buatTopikYangBelumAda(db)));
+  r.post('/sambungan/telegram/buat-topik', khususAdmin, async (req, res) => res.json(await laporan.buatTopikYangBelumAda(db)));
   // Topik bernama bebas (untuk obrolan atau catatan manual; tidak diisi laporan otomatis).
-  r.post ('/sambungan/telegram/topik-baru', khususAdmin, async (req, res) => res.json(await laporan.buatTopikBebas(db, req.body.nama)));
+  r.post('/sambungan/telegram/topik-baru', khususAdmin, async (req, res) => res.json(await laporan.buatTopikBebas(db, req.body.nama)));
   // Kirim satu pesan percobaan ke setiap topik yang sudah punya nomor.
   r.post('/sambungan/telegram/tes-topik', khususAdmin, async (req, res) => {
     let terkirim = 0;
-    for (const t of laporan.daftarTopik(db)) {
+    for (const t of await laporan.daftarTopik(db)) {
       if (!t.nomor) continue;
       await telegram.kirimTelegram(db, `Tes: laporan "${t.nama}" akan muncul di topik ini.`, fetch, { topik: t.nomor });
       terkirim++;

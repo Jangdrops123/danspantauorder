@@ -14,7 +14,7 @@ const STATUS = ['belum_bayar', 'masuk', 'ambil', 'packing', 'siap_kirim', 'dikir
  * @param {string} teksRetur isi kolom "Status Pembatalan/ Pengembalian" / "Cancelation/Return Type"
  * @param {number} qtyRetur  isi kolom "Returned quantity"
  */
-async function bacaStatusMp(statusMp, teksRetur = '', qtyRetur = 0) {
+function bacaStatusMp(statusMp, teksRetur = '', qtyRetur = 0) {
   const s = String(statusMp || '').toLowerCase();
   const r = String(teksRetur || '').toLowerCase();
 

@@ -48,7 +48,7 @@ async function panggil(ambil, cara, jalur, { kunci = '', isi, tanya } = {}) {
   } catch (e) {
     throw new GalatDesty('Tidak bisa menghubungi Desty. Periksa internet server, lalu coba lagi.');
   }
-  const badan = await (jawab.json()).catch(() => null);
+  const badan = await jawab.json().catch(() => null);
   const kode = badan && badan.code !== undefined && badan.code !== null ? String(badan.code) : '';
   const pesanDesty = badan && badan.msg && badan.msg !== 'null' ? String(badan.msg).slice(0, 200) : '';
   const tanda = `${kode} ${pesanDesty}`.toUpperCase();
@@ -95,8 +95,8 @@ async function daftarPesanan(ambil, kunci, { dari, sampai, halaman = 1 }) {
 }
 
 /** Rincian satu pesanan menurut nomor pesanan milik Desty (bukan nomor marketplace). */
-async function rincianPesanan(ambil, kunci, idDesty) {
-  return await panggil(ambil, 'GET', '/api/order/detail', { kunci, tanya: { orderId: idDesty } });
+function rincianPesanan(ambil, kunci, idDesty) {
+  return panggil(ambil, 'GET', '/api/order/detail', { kunci, tanya: { orderId: idDesty } });
 }
 
 const halamanDari = (d) => ({
@@ -111,8 +111,8 @@ async function daftarRetur(ambil, kunci, { dari, sampai, halaman = 1, ukuran = 1
 }
 
 /** Rincian satu retur (memuat barang yang diretur) menurut nomor retur milik Desty. Baca saja. */
-async function rincianRetur(ambil, kunci, idRetur) {
-  return await panggil(ambil, 'GET', '/api/return-order/detail', { kunci, tanya: { returnOrderId: idRetur } });
+function rincianRetur(ambil, kunci, idRetur) {
+  return panggil(ambil, 'GET', '/api/return-order/detail', { kunci, tanya: { returnOrderId: idRetur } });
 }
 
 /** Satu halaman daftar produk beserta semua SKU-nya. Baca saja. Desty menolak halaman yang SKU-nya terlalu banyak, jadi ukurannya kecil. */

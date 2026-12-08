@@ -2,7 +2,7 @@
 //   draf    -> masih bisa diubah, stok BELUM bertambah, belum punya nomor
 //   selesai -> sudah diposting: stok bertambah, HPP dihitung ulang (rata-rata) dari harga beli, dapat nomor dokumen
 //   batal   -> draf yang dibuang, atau dokumen selesai yang dibatalkan (stoknya dikurangi lagi)
-const { transaksi } = require('./db');
+const { transaksi, kunciBaris } = require('./db');
 const { sekarang, hariIni, syaratTanggal } = require('./waktu');
 const stok = require('./layanan-stok');
 const { nomorBerikut } = require('./penomoran');
@@ -50,8 +50,8 @@ async function daftar(db, { status = '', cari = '', dari = '', sampai = '', deng
   if (['draf', 'selesai', 'batal'].includes(status)) { syarat.push('t.status = ?'); nilai.push(status); }
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
   if (kata) {
-    syarat.push(`(t.nomor LIKE ? OR t.pemasok LIKE ? OR t.referensi LIKE ?
-      OR EXISTS (SELECT 1 FROM terima_item i JOIN barang b ON b.id = i.barang_id WHERE i.terima_id = t.id AND b.kode LIKE ?))`);
+    syarat.push(`(t.nomor ILIKE ? ESCAPE '' OR t.pemasok ILIKE ? ESCAPE '' OR t.referensi ILIKE ? ESCAPE ''
+      OR EXISTS (SELECT 1 FROM terima_item i JOIN barang b ON b.id = i.barang_id WHERE i.terima_id = t.id AND b.kode ILIKE ? ESCAPE ''))`);
     nilai.push(`%${kata}%`, `%${kata}%`, `%${kata}%`, `%${kata}%`);
   }
   const baris = await db.prepare(`SELECT t.id, t.nomor, t.tanggal, t.sumber, t.pemasok, t.referensi, t.status, t.dibuat_oleh, t.diposting_oleh,
@@ -104,20 +104,22 @@ async function rapikanItem(db, items, hargaLama, bolehHarga, milik) {
  */
 async function simpanDraf(db, id, isian, oleh = '', { bolehHarga = false } = {}) {
   const idPo = parseInt(isian.po_id, 10) || null;
-  let hargaDariPo = new Map();
-  // Dokumen untuk PO mengikuti perusahaan PO-nya; selain itu perusahaan yang sedang dibuka.
-  let milik = idPo ? null : await perusahaan.untukDokumen(db, isian.perusahaan_id);
-  if (idPo) {
-    const p = await po.ambilKepala(db, idPo);
-    milik = p.perusahaan_id || await perusahaan.utama(db);
-    if (parseInt(isian.perusahaan_id, 10) && parseInt(isian.perusahaan_id, 10) !== milik) throw new Error('PO itu milik perusahaan lain.');
-    if (!['dipesan', 'sebagian'].includes(p.status)) throw new Error('PO itu tidak sedang menunggu barang (belum dipesan, sudah selesai, atau dibatalkan).');
-    hargaDariPo = await po.hargaPo(db, idPo);
-    isian = { ...isian, sumber: 'pembelian', pemasok: isian.pemasok || (await db.prepare('SELECT nama FROM pemasok WHERE id = ?').get(p.pemasok_id) || {}).nama };
-  }
-  if (!SUMBER[isian.sumber]) throw new Error('Pilih asal barang.');
-  const tanggal = tanggalSah(isian.tanggal);
-  return await transaksi(db, async () => {
+  return transaksi(db, async () => {
+    await kunciBaris(db, 'po', idPo ? [idPo] : []); // urut abjad: po lalu terima; status PO dibaca di bawah kunci
+    await kunciBaris(db, 'terima', parseInt(id, 10) ? [parseInt(id, 10)] : []);
+    let hargaDariPo = new Map();
+    // Dokumen untuk PO mengikuti perusahaan PO-nya; selain itu perusahaan yang sedang dibuka.
+    let milik = idPo ? null : await perusahaan.untukDokumen(db, isian.perusahaan_id);
+    if (idPo) {
+      const p = await po.ambilKepala(db, idPo);
+      milik = p.perusahaan_id || await perusahaan.utama(db);
+      if (parseInt(isian.perusahaan_id, 10) && parseInt(isian.perusahaan_id, 10) !== milik) throw new Error('PO itu milik perusahaan lain.');
+      if (!['dipesan', 'sebagian'].includes(p.status)) throw new Error('PO itu tidak sedang menunggu barang (belum dipesan, sudah selesai, atau dibatalkan).');
+      hargaDariPo = await po.hargaPo(db, idPo);
+      isian = { ...isian, sumber: 'pembelian', pemasok: isian.pemasok || (await db.prepare('SELECT nama FROM pemasok WHERE id = ?').get(p.pemasok_id) || {}).nama };
+    }
+    if (!SUMBER[isian.sumber]) throw new Error('Pilih asal barang.');
+    const tanggal = tanggalSah(isian.tanggal);
     let idDok = parseInt(id, 10) || 0;
     const hargaLama = new Map();
     if (idDok) {
@@ -166,6 +168,21 @@ async function bedaHarga(db, id) {
   return hasil;
 }
 
+/** Kunci PO lalu dokumen (urut abjad), lalu baca ulang dokumennya. Id PO dibaca dulu tanpa kunci. */
+async function kunciDokumen(db, id) {
+  const awal = await db.prepare('SELECT po_id FROM terima WHERE id = ?').get(id);
+  await kunciBaris(db, 'po', awal && awal.po_id ? [awal.po_id] : []);
+  await kunciBaris(db, 'terima', id);
+  const t = await ambilKepala(db, id);
+  if (t.po_id && t.po_id !== (awal && awal.po_id)) await kunciBaris(db, 'po', t.po_id); // jarang: draf dipindah PO di antara baca dan kunci
+  return t;
+}
+
+/** Barang di satu dokumen barang masuk, untuk dikunci di awal alur posting / batal. */
+async function idBarangDokumen(db, id) {
+  return (await db.prepare('SELECT barang_id FROM terima_item WHERE terima_id = ?').all(id)).map((i) => i.barang_id);
+}
+
 /**
  * Posting: stok bertambah, HPP dihitung ulang (rata-rata) dari harga beli yang diisi, dokumen mendapat nomor.
  * Kalau ada harga beli yang berbeda dari pembandingnya dan `setujuHarga` = false, TIDAK ada yang diposting:
@@ -173,13 +190,24 @@ async function bedaHarga(db, id) {
  * Akun yang tidak boleh melihat harga (`bolehHarga` = false) tidak bisa menyetujui perubahan harga.
  */
 async function posting(db, id, oleh = '', { setujuHarga = true, bolehHarga = true } = {}) {
-  const t = await ambilKepala(db, id);
-  if (t.status !== 'draf') throw new Error('Dokumen ini sudah diposting atau dibatalkan.');
-  const beda = await bedaHarga(db, id);
-  if (beda.length && !bolehHarga) throw new Error(`Harga beli ${beda.length} barang di dokumen ini berbeda dari harga sebelumnya. Dokumen ini harus diposting oleh akun yang boleh melihat harga.`);
-  if (beda.length && !setujuHarga) return { perluSetuju: true, beda };
-  const nomor = await nomorBerikut(db, 'penerimaan', t.tanggal);
-  return await transaksi(db, async () => {
+  // Cek yang sama dijalankan dua kali: di luar hanya supaya nomor tidak terbuang (nomor diambil di luar tx),
+  // lalu di bawah kunci atas dokumen dan harga yang dibaca ulang; yang dipakai hanya hasil bacaan di bawah kunci.
+  const periksa = async (t) => {
+    if (t.status !== 'draf') throw new Error('Dokumen ini sudah diposting atau dibatalkan.');
+    const beda = await bedaHarga(db, id);
+    if (beda.length && !bolehHarga) throw new Error(`Harga beli ${beda.length} barang di dokumen ini berbeda dari harga sebelumnya. Dokumen ini harus diposting oleh akun yang boleh melihat harga.`);
+    return beda;
+  };
+  const awal = await ambilKepala(db, id);
+  const bedaAwal = await periksa(awal);
+  if (bedaAwal.length && !setujuHarga) return { perluSetuju: true, beda: bedaAwal };
+  const nomor = await nomorBerikut(db, 'penerimaan', awal.tanggal);
+  return transaksi(db, async () => {
+    const t = await kunciDokumen(db, id);
+    await kunciBaris(db, 'barang', await idBarangDokumen(db, id)); // harga pembanding (HPP, harga beli terakhir) dibaca di bawah kunci
+    const beda = await periksa(t);
+    if (beda.length && !setujuHarga) return { perluSetuju: true, beda };
+    const idPo = t.po_id;
     const keterangan = [nomor, t.pemasok || SUMBER[t.sumber]].filter(Boolean).join(' · ');
     const catatSebelum = db.prepare('UPDATE terima_item SET modal_sebelum = ?, harga_terakhir_sebelum = ? WHERE id = ?');
     const catatSesudah = db.prepare('UPDATE terima_item SET modal_sesudah = ? WHERE id = ?');
@@ -193,8 +221,8 @@ async function posting(db, id, oleh = '', { setujuHarga = true, bolehHarga = tru
       ? `Perubahan harga beli disetujui ${oleh || 'sistem'}: ${beda.map((x) => `${x.kode} ${rupiah(x.hargaLama)} menjadi ${rupiah(x.hargaBaru)} (${x.sumber})`).join('; ')}`.slice(0, 1500)
       : null;
     await db.prepare("UPDATE terima SET status = 'selesai', nomor = ?, diposting_oleh = ?, diposting_pada = ?, catatan_harga = ? WHERE id = ?").run(nomor, oleh, sekarang(), catatanHarga, id);
-    if (t.po_id) await po.segarkanStatus(db, t.po_id); // PO jadi "datang sebagian" atau "selesai"
-    return await detail(db, id, { denganHarga: true });
+    if (idPo) await po.segarkanStatus(db, idPo); // PO jadi "datang sebagian" atau "selesai"
+    return detail(db, id, { denganHarga: true });
   });
 }
 
@@ -204,12 +232,13 @@ async function posting(db, id, oleh = '', { setujuHarga = true, bolehHarga = tru
  * KECUALI HPP-nya sudah berubah lagi sesudahnya (itu dibiarkan, dan dilaporkan di `modalTetap`).
  */
 async function batalkan(db, id, alasan = '', oleh = '') {
-  const t = await ambilKepala(db, id);
-  if (t.status === 'batal') throw new Error('Dokumen ini sudah dibatalkan.');
-  const sebab = teks(alasan, 200);
-  if (t.status === 'selesai' && sebab.length < 3) throw new Error('Tulis alasan pembatalan.');
-  const hasil = { modalKembali: [], modalTetap: [] };
-  return await transaksi(db, async () => {
+  return transaksi(db, async () => {
+    const t = await kunciDokumen(db, id);
+    if (t.status === 'batal') throw new Error('Dokumen ini sudah dibatalkan.');
+    const sebab = teks(alasan, 200);
+    if (t.status === 'selesai' && sebab.length < 3) throw new Error('Tulis alasan pembatalan.');
+    const hasil = { modalKembali: [], modalTetap: [] };
+    await kunciBaris(db, 'barang', await idBarangDokumen(db, id));
     if (t.status === 'selesai') {
       for (const i of await db.prepare('SELECT barang_id, jumlah, harga, modal_sebelum, modal_sesudah, harga_terakhir_sebelum FROM terima_item WHERE terima_id = ?').all(id)) {
         await stok.catatMutasi(db, i.barang_id, -i.jumlah, 'batal_masuk', `${t.nomor} dibatalkan: ${sebab}`, oleh);

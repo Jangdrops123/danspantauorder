@@ -155,14 +155,15 @@ function ringkasIsian(req) {
 }
 
 /** Pasang pencatat otomatis pada router (setelah pemeriksaan "sudah masuk"). */
-async function pasangPencatat(r, db) {
-  r.use(async (req, res, next) => {
+function pasangPencatat(r, db) {
+  r.use((req, res, next) => {
     if (req.method !== 'POST') return next();
     const cocok = AKSI.find(([pola]) => pola.test(req.path));
     if (!cocok) return next();
-    res.on('finish', async () => {
+    res.on('finish', () => {
       if (res.statusCode >= 400) return;
-      try {
+      // Ditulis setelah jawaban terkirim; galatnya ditangkap di sini supaya tidak pernah menjadi penolakan tak tertangani.
+      (async () => {
         const oleh = req.pengguna && req.pengguna.nama;
         const rincian = ringkasIsian(req);
         await catat(db, oleh, cocok[1], rincian);
@@ -171,9 +172,9 @@ async function pasangPencatat(r, db) {
           const idBarang = cocok[2] === 'stok' && (req.path.match(/^\/stok\/barang\/(\d+)/) || [])[1];
           const barang = idBarang ? await db.prepare('SELECT kode FROM barang WHERE id = ?').get(Number(idBarang)) : null;
           const isi = (barang ? rincian.replace(`#${idBarang}`, barang.kode) : rincian).slice(0, 180);
-          lapor(db, cocok[2], `${sekarang().slice(11, 16)} ${cocok[1]}${isi ? ` · ${isi}` : ''} · ${oleh || '-'}`);
+          await lapor(db, cocok[2], `${sekarang().slice(11, 16)} ${cocok[1]}${isi ? ` · ${isi}` : ''} · ${oleh || '-'}`);
         }
-      } catch (e) { console.error('Riwayat gagal dicatat:', e.message); }
+      })().catch((e) => console.error('Riwayat gagal dicatat:', e.message));
     });
     next();
   });
@@ -181,7 +182,7 @@ async function pasangPencatat(r, db) {
 
 async function daftarRiwayat(db, { cari = '', halaman = 1, perHalaman = 100, lihatNama = false } = {}) {
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
-  const di = kata ? 'WHERE oleh LIKE ? OR aksi LIKE ? OR rincian LIKE ?' : '';
+  const di = kata ? 'WHERE oleh ILIKE ? ESCAPE \'\' OR aksi ILIKE ? ESCAPE \'\' OR rincian ILIKE ? ESCAPE \'\'' : '';
   const nilai = kata ? [`%${kata}%`, `%${kata}%`, `%${kata}%`] : [];
   const total = (await db.prepare(`SELECT COUNT(*) AS n FROM riwayat ${di}`).get(...nilai)).n;
   const hal = Math.max(1, parseInt(halaman, 10) || 1);

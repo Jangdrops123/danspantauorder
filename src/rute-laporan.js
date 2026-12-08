@@ -4,20 +4,20 @@ const { bolehModal } = require('./layanan-peran');
 const peran = require('./layanan-peran');
 const lap = require('./layanan-laporan');
 
-async function pasangRuteLaporan(r, db) {
+function pasangRuteLaporan(r, db) {
   const bolehJenis = (req, diminta) => {
     const jenis = Object.hasOwn(lap.ALIAS, diminta) ? lap.ALIAS[diminta] : diminta;
     return peran.boleh(req.izin, 'laporan') && Object.hasOwn(lap.JENIS, jenis) && peran.boleh(req.izin, lap.JENIS[jenis].izin);
   };
-  const ambil = (req, batas) => lap.laporan(db, req.params.jenis, { dari: String(req.query.dari || ''), sampai: String(req.query.sampai || ''), perusahaan: req.lingkup, denganHpp: bolehModal(req), batas,
+  const ambil = async (req, batas) => await lap.laporan(db, req.params.jenis, { dari: String(req.query.dari || ''), sampai: String(req.query.sampai || ''), perusahaan: req.lingkup, denganHpp: bolehModal(req), batas,
     toko: req.query.toko, pemasok: req.query.pemasok, pelanggan: req.query.pelanggan });
-  const jaga = async (req, res, next) => (bolehJenis(req, req.params.jenis) ? next() : res.status(403).json({ pesan: 'Akun ini tidak punya akses ke laporan itu.' }));
+  const jaga = (req, res, next) => (bolehJenis(req, req.params.jenis) ? next() : res.status(403).json({ pesan: 'Akun ini tidak punya akses ke laporan itu.' }));
 
   // Tab yang boleh dibuka; dengan ?kelompok= hanya tab kelompok itu (satu sub-menu Laporan).
-  r.get('/laporan', async (req, res) => res.json(Object.entries(lap.JENIS)
+  r.get('/laporan', (req, res) => res.json(Object.entries(lap.JENIS)
     .filter(([k, j]) => bolehJenis(req, k) && (!req.query.kelompok || j.kelompok === req.query.kelompok))
     .map(([kunci, j]) => ({ kunci, judul: j.judul, kelompok: j.kelompok, snapshot: !!j.snapshot }))));
-  // Isi pilihan filter satu kelompok: await toko (menurut perusahaan yang dibuka), pemasok, pelanggan.
+  // Isi pilihan filter satu kelompok: toko (menurut perusahaan yang dibuka), pemasok, pelanggan.
   r.get('/laporan/pilihan', async (req, res) => {
     const kelompok = String(req.query.kelompok || '');
     if (!Object.keys(lap.JENIS).some((k) => lap.JENIS[k].kelompok === kelompok && bolehJenis(req, k))) return res.status(403).json({ pesan: 'Akun ini tidak punya akses ke laporan itu.' });

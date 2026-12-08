@@ -2,7 +2,7 @@
 // Seorang karyawan bisa ditautkan ke akun masuk aplikasi (pengguna_id): dengan itu ia bisa absen sendiri,
 // mengajukan cuti / lembur / kasbon, dan melihat slip gajinya sendiri.
 const { sekarang, hariIni } = require('./waktu');
-const { nilaiPengaturan, simpanPengaturan } = require('./db');
+const { nilaiPengaturan, simpanPengaturan, transaksi, kunciBaris } = require('./db');
 
 const STATUS = { tetap: 'Tetap', kontrak: 'Kontrak', harian: 'Harian / lepas', magang: 'Magang' };
 // Status PTKP: TK = tidak kawin, K = kawin; angka = jumlah tanggungan (maksimal 3).
@@ -48,7 +48,7 @@ async function simpanAturan(db, isian) {
   await angka('bpjs_kes', 'pegawai_bpjs_kes', 20, 'Potongan BPJS Kesehatan');
   await angka('bpjs_jht', 'pegawai_bpjs_jht', 20, 'Potongan JHT');
   await angka('bpjs_jp', 'pegawai_bpjs_jp', 20, 'Potongan Jaminan Pensiun');
-  return await ambilAturan(db);
+  return ambilAturan(db);
 }
 
 async function ambil(db, id) {
@@ -66,25 +66,33 @@ async function daftar(db, { cari = '', denganGaji = true, perusahaan = 0 } = {})
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
   const bagi = require('./layanan-bagi');
   const ikut = bagi.sqlIkut('karyawan', 'k', perusahaan);
-  const baris = (await db.prepare(`SELECT k.*, (SELECT p.username FROM pengguna p WHERE p.id = k.pengguna_id) AS akun
-    FROM karyawan k WHERE (? = '' OR k.nama LIKE ? OR k.nip LIKE ? OR k.jabatan LIKE ?) ${ikut ? `AND ${ikut}` : ''} ORDER BY k.aktif DESC, k.nama`)
-    .all(kata, `%${kata}%`, `%${kata}%`, `%${kata}%`)).map(async (k) => { const b = await bagi.ambil(db, 'karyawan', k.id); return { ...k, bagi: b, untuk: bagi.tulis(b) }; });
-  return (await Promise.all(baris)).map((k) => ({ ...k, nama_status: STATUS[k.status] || k.status, ...(denganGaji ? {} : { gaji_pokok: undefined, tunjangan: undefined, tarif_lembur: undefined }) }));
+  const hasil = [];
+  for (const k of await db.prepare(`SELECT k.*, (SELECT p.username FROM pengguna p WHERE p.id = k.pengguna_id) AS akun
+    FROM karyawan k WHERE (? = '' OR k.nama ILIKE ? ESCAPE '' OR k.nip ILIKE ? ESCAPE '' OR k.jabatan ILIKE ? ESCAPE '') ${ikut ? `AND ${ikut}` : ''} ORDER BY k.aktif DESC, k.nama`)
+    .all(kata, `%${kata}%`, `%${kata}%`, `%${kata}%`)) {
+    const b = await bagi.ambil(db, 'karyawan', k.id);
+    hasil.push({ ...k, bagi: b, untuk: bagi.tulis(b) });
+  }
+  return hasil.map((k) => ({ ...k, nama_status: STATUS[k.status] || k.status, ...(denganGaji ? {} : { gaji_pokok: undefined, tunjangan: undefined, tarif_lembur: undefined }) }));
 }
 
 /** Nama dan nomor saja, untuk pilihan di formulir menu lain. */
 async function pilihan(db, perusahaan = 0) {
   const ikut = require('./layanan-bagi').sqlIkut('karyawan', 'k', perusahaan);
-  return await db.prepare(`SELECT k.id, k.nip, k.nama, k.jabatan FROM karyawan k WHERE k.aktif = 1 ${ikut ? `AND ${ikut}` : ''} ORDER BY k.nama`).all();
+  return db.prepare(`SELECT k.id, k.nip, k.nama, k.jabatan FROM karyawan k WHERE k.aktif = 1 ${ikut ? `AND ${ikut}` : ''} ORDER BY k.nama`).all();
 }
 
 async function nipBerikut(db) {
-  const terakhir = await db.prepare("SELECT nip FROM karyawan WHERE substr(nip, 1, 1) = 'K' AND substr(nip, 2, 1) BETWEEN '0' AND '9' ORDER BY CAST(substr(nip, 2) AS INTEGER) DESC LIMIT 1").get();
+  // Urut menurut awalan angka sesudah K (seperti CAST di SQLite); 'K01A' tidak boleh menggagalkan query.
+  const terakhir = await db.prepare("SELECT nip FROM karyawan WHERE nip ~ '^K[0-9]' ORDER BY CAST(substring(nip from '^K([0-9]{1,18})') AS bigint) DESC LIMIT 1").get();
   return `K${String((terakhir ? parseInt(terakhir.nip.slice(1), 10) || 0 : 0) + 1).padStart(3, '0')}`;
 }
 
 /** Tambah (id kosong) atau ubah karyawan. */
 async function simpan(db, id, isian) {
+  return transaksi(db, async () => await simpanDalam(db, id, isian));
+}
+async function simpanDalam(db, id, isian) {
   const idK = parseInt(id, 10) || 0;
   const lama = idK ? await ambil(db, idK) : null;
   const nama = teks(isian.nama, 80);
@@ -102,6 +110,7 @@ async function simpan(db, id, isian) {
   if (!(jatah >= 0 && jatah <= 60)) throw new Error('Jatah cuti setahun harus 0 sampai 60 hari.');
   let penggunaId = isian.pengguna_id === undefined ? (lama ? lama.pengguna_id : null) : (parseInt(isian.pengguna_id, 10) || null);
   if (penggunaId) {
+    await kunciBaris(db, 'pengguna', penggunaId); // induk alami: satu akun masuk hanya untuk satu karyawan
     if (!await db.prepare('SELECT 1 AS x FROM pengguna WHERE id = ?').get(penggunaId)) throw new Error('Akun masuk itu tidak ditemukan.');
     if (await db.prepare('SELECT 1 AS x FROM karyawan WHERE pengguna_id = ? AND id <> ?').get(penggunaId, idK)) throw new Error('Akun masuk itu sudah ditautkan ke karyawan lain.');
   } else penggunaId = null;
@@ -130,7 +139,7 @@ async function simpan(db, id, isian) {
 
 /** Akun masuk yang belum ditautkan ke karyawan mana pun (ditambah akun milik karyawan `kecuali`). */
 async function akunBebas(db, kecuali = 0) {
-  return await db.prepare(`SELECT p.id, p.username, p.nama FROM pengguna p WHERE p.aktif = 1 AND p.pengembang = 0
+  return db.prepare(`SELECT p.id, p.username, p.nama FROM pengguna p WHERE p.aktif = 1 AND p.pengembang = 0
     AND NOT EXISTS (SELECT 1 FROM karyawan k WHERE k.pengguna_id = p.id AND k.id <> ?) ORDER BY p.nama`).all(parseInt(kecuali, 10) || 0);
 }
 
@@ -146,7 +155,7 @@ async function kinerja(db, { dari, sampai } = {}) {
   const wadah = (nama) => { if (!orang.has(nama)) orang.set(nama, { nama, ambil: 0, packing: 0, siap: 0, retur: 0, hari: new Set() }); return orang.get(nama); };
   const hitung = async (kolomPada, kolomOleh, kunci) => {
     for (const r of await db.prepare(`SELECT ${kolomOleh} AS oleh, substr(${kolomPada}, 1, 10) AS hari, COUNT(*) AS n FROM orders
-        WHERE ${kolomPada} IS NOT NULL AND ${kolomOleh} IS NOT NULL AND ${kolomOleh} <> '' AND substr(${kolomPada}, 1, 10) BETWEEN ? AND ? GROUP BY oleh, hari`).all(awal, akhir)) {
+        WHERE ${kolomPada} IS NOT NULL AND ${kolomOleh} IS NOT NULL AND ${kolomOleh} <> '' AND substr(${kolomPada}, 1, 10) BETWEEN ? AND ? GROUP BY oleh, hari ORDER BY oleh, hari`).all(awal, akhir)) {
       const w = wadah(r.oleh);
       w[kunci] += r.n;
       w.hari.add(r.hari);

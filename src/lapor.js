@@ -3,7 +3,7 @@
 // Kejadian tidak dikirim satu per satu (scan bisa ratusan kali sehari dan Telegram membatasi
 // jumlah pesan per menit). Tiap kejadian ditampung dulu, lalu dikirim sebagai SATU pesan per
 // topik setiap kira-kira satu menit.
-const { simpanPengaturan, nilaiPengaturan } = require('./db');
+const { simpanPengaturan, nilaiPengaturan, denganKunciPengaturan } = require('./db');
 const { kirimTelegram, panggilTelegram, ambilSambungan } = require('./telegram');
 
 // kunci: { nama topik di Telegram, penjelasan untuk layar pengaturan }
@@ -47,6 +47,9 @@ async function daftarTopik(db) {
 
 /** Simpan nomor topik dan nyala/mati tiap laporan. `isian` = { kunci: { nomor, aktif } }. */
 async function simpanTopik(db, isian) {
+  return denganKunciPengaturan(db, ['telegram_topik', 'telegram_lapor_mati'], async () => await simpanTopikTerkunci(db, isian));
+}
+async function simpanTopikTerkunci(db, isian) {
   const nomor = await bacaJson(db, 'telegram_topik', {});
   const mati = new Set(await bacaJson(db, 'telegram_lapor_mati', []));
   for (const [kunci, v] of Object.entries(isian || {})) {
@@ -80,8 +83,8 @@ async function buatTopikYangBelumAda(db, ambil = fetch) {
   try {
     // Topik yang nomornya tersimpan tetapi sudah dihapus di Telegram: nomornya dikosongkan
     // supaya dibuat ulang di bawah.
-    for (const t of daftarTopik(db)) {
-      if (t.nomor && !await topikMasihAda(db, t.nomor, ambil)) {
+    for (const t of await daftarTopik(db)) {
+      if (t.nomor && !(await topikMasihAda(db, t.nomor, ambil))) {
         await simpanTopik(db, { [t.kunci]: { nomor: 0 } });
         hilang.push(t.nama);
       }
@@ -97,7 +100,7 @@ async function buatTopikYangBelumAda(db, ambil = fetch) {
   } finally {
     sedangMembuatTopik = false;
   }
-  return { topik: daftarTopik(db), dibuat, hilang };
+  return { topik: await daftarTopik(db), dibuat, hilang };
 }
 
 /**

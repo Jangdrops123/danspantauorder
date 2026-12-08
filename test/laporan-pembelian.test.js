@@ -18,7 +18,7 @@ async function siap() {
 
 test('beli per barang', async () => {
   const { db } = await siap();
-  const l = (await lap.laporan(db, 'beli-barang', HARI));
+  const l = await lap.laporan(db, 'beli-barang', HARI);
   assert.deepStrictEqual(l.baris.map((b) => [b.barang, b.dipesan, b.datang, b.nilai]), [['A', 15, 4, 15000], ['B', 2, 2, 1000]]);
   assert.strictEqual(angka(l, 'PO'), 2);
   assert.strictEqual(angka(l, 'Nilai barang'), 16000);
@@ -26,20 +26,20 @@ test('beli per barang', async () => {
 
 test('beli per pemasok', async () => {
   const { db } = await siap();
-  const l = (await lap.laporan(db, 'beli-pemasok', HARI));
+  const l = await lap.laporan(db, 'beli-pemasok', HARI);
   assert.deepStrictEqual(l.baris.map((b) => [b.pemasok, b.po, b.nilai, b.nilai_datang]), [['CV Uji', 1, 11000, 5000], ['CV Dua', 1, 5000, 0]]);
 });
 
 test('beli per perusahaan', async () => {
   const { db } = await siap();
-  const l = (await lap.laporan(db, 'beli-perusahaan', HARI));
+  const l = await lap.laporan(db, 'beli-perusahaan', HARI);
   assert.deepStrictEqual(l.baris.map((b) => [b.perusahaan, b.po, b.nilai]), [['Perusahaan Utama', 2, 16000]]);
 });
 
 test('po kolom penerimaan', async () => {
   const { db, p1 } = await siap();
-  const l = (await lap.laporan(db, 'po', HARI));
-  const nomorP1 = (((await (db.prepare('SELECT nomor FROM po WHERE id = ?').get(p1)))).nomor);
-  const b = l.baris.find((x) => x.nomor === nomorP1);
+  const l = await lap.laporan(db, 'po', HARI);
+  const nomor = (await db.prepare('SELECT nomor FROM po WHERE id = ?').get(p1)).nomor;
+  const b = l.baris.find((x) => x.nomor === nomor);
   assert.strictEqual(b.penerimaan, '2× · 2026-12-04');
 });

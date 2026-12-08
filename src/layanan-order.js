@@ -1,4 +1,4 @@
-const { transaksi, ambilPengaturan } = require('./db');
+const { transaksi, titikSimpan, kunciBaris, ambilPengaturan } = require('./db');
 const { bacaStatusMp, hitungStatus } = require('./status');
 const { sekarang, hariIni, hariLalu } = require('./waktu');
 const { sinkronStokOrder } = require('./layanan-stok');
@@ -35,18 +35,26 @@ async function simpanOrder(db, hasil, { oleh = '', namaFile = '', toko = null, c
     WHERE id = ?`);
   // Pesanan Booking: saat nomor pesanan aslinya keluar, catatan yang SAMA diberi nomor baru (bukan dibuat ganda).
   // Dikenali dari nomor lamanya (`ganti_dari`, dari Sambungan Desty) atau dari resi yang sama di toko yang sama.
-  const cariBookingResi = db.prepare("SELECT id FROM orders WHERE marketplace = ? AND booking = 1 AND resi = ? AND resi <> '' AND (? IS NULL OR toko_id = ?) ORDER BY id LIMIT 1");
+  const cariBookingResi = db.prepare("SELECT id FROM orders WHERE marketplace = ? AND booking = 1 AND resi = ? AND resi <> '' AND (?::text IS NULL OR toko_id = ?) ORDER BY id LIMIT 1");
   const gantiNomor = db.prepare('UPDATE orders SET no_pesanan = ?, booking = ? WHERE id = ?');
   const tandaiBooking = db.prepare('UPDATE orders SET booking = ? WHERE id = ?');
   const hapusItem = db.prepare('DELETE FROM order_items WHERE order_id = ?');
   const tambahItem = db.prepare('INSERT INTO order_items (order_id, nama_produk, variasi, sku, jumlah, harga) VALUES (?, ?, ?, ?, ?, ?)');
 
-  return await transaksi(db, async () => {
+  return transaksi(db, async () => {
     let baru = 0;
     let diperbarui = 0;
     const kini = sekarang();
+    // Semua order lama di berkas (termasuk calon nomor lama / booking) dikunci sekaligus sebelum loop, id menaik.
+    const calon = [];
     for (const o of hasil.orders) {
-      const tanda = await bacaStatusMp(o.status_mp, o.teks_retur, o.qty_retur);
+      calon.push(await cari.get(hasil.marketplace, o.no_pesanan));
+      if (o.ganti_dari && o.ganti_dari !== o.no_pesanan) calon.push(await cari.get(hasil.marketplace, o.ganti_dari));
+      if (!o.booking && o.resi) calon.push(await cariBookingResi.get(hasil.marketplace, o.resi, tokoId, tokoId));
+    }
+    await kunciBaris(db, 'orders', calon.filter(Boolean).map((x) => x.id));
+    for (const o of hasil.orders) {
+      const tanda = bacaStatusMp(o.status_mp, o.teks_retur, o.qty_retur);
       const total = o.items.reduce((s, it) => s + it.harga * it.jumlah, 0);
       const b = (x) => (x ? 1 : 0);
       let lama = await cari.get(hasil.marketplace, o.no_pesanan);
@@ -56,6 +64,20 @@ async function simpanOrder(db, hasil, { oleh = '', namaFile = '', toko = null, c
         if (dulu) { await gantiNomor.run(o.no_pesanan, o.booking ? 1 : 0, dulu.id); lama = dulu; }
       }
       let id;
+      if (!lama) {
+        // Order baru; bila pengunggah lain baru saja menyisipkan nomor yang sama (UNIQUE), pakai order itu.
+        const r = await titikSimpan(db, 'order_baru', async () => await tambah.run(hasil.marketplace, o.no_pesanan, o.resi, o.status_mp, o.alasan_batal, o.pembeli,
+          o.penerima, o.kurir, o.waktu_pesanan, total, b(tanda.batal), b(tanda.retur), b(tanda.kirim), b(tanda.belumBayar), kini, kini, tokoId))
+          .catch((e) => { if (e.code !== '23505') throw e; return null; });
+        if (r) {
+          id = Number(r.lastInsertRowid);
+          if (o.booking) await tandaiBooking.run(1, id);
+          baru++;
+        } else {
+          lama = await cari.get(hasil.marketplace, o.no_pesanan);
+          await kunciBaris(db, 'orders', lama.id);
+        }
+      }
       if (lama) {
         id = lama.id;
         if (o.booking !== undefined) await tandaiBooking.run(o.booking ? 1 : 0, id);
@@ -63,12 +85,6 @@ async function simpanOrder(db, hasil, { oleh = '', namaFile = '', toko = null, c
           o.waktu_pesanan, o.waktu_pesanan, total, b(tanda.batal), b(tanda.retur), b(tanda.kirim), b(tanda.belumBayar), tokoId, id);
         await hapusItem.run(id);
         diperbarui++;
-      } else {
-        const r = await tambah.run(hasil.marketplace, o.no_pesanan, o.resi, o.status_mp, o.alasan_batal, o.pembeli,
-          o.penerima, o.kurir, o.waktu_pesanan, total, b(tanda.batal), b(tanda.retur), b(tanda.kirim), b(tanda.belumBayar), kini, kini, tokoId);
-        id = Number(r.lastInsertRowid);
-        if (o.booking) await tandaiBooking.run(1, id);
-        baru++;
       }
       for (const it of o.items) await tambahItem.run(id, it.nama_produk, it.variasi, it.sku, it.jumlah, it.harga);
       await segarkanStatus(db, id);
@@ -100,7 +116,7 @@ const SYARAT_TARIK = "(o.status = 'batal' AND o.ambil_pada IS NOT NULL AND o.bat
 const KOLOM_RINGKAS = `o.id, o.marketplace, o.no_pesanan, o.resi, o.status, o.status_mp, o.pembeli, o.penerima, o.kurir,
   o.waktu_pesanan, o.total, o.ambil_pada, o.packing_pada, o.siap_pada, o.dikirim_pada, o.batal_gudang_pada, o.cair_pada, o.cair_jumlah, o.retur_sejak, o.retur_diterima_pada,
   o.retur_kondisi, o.klaim_status, o.booking, o.retur_tanpa_barang, o.toko_id, (SELECT t.nama FROM toko t WHERE t.id = o.toko_id) AS toko,
-  (SELECT group_concat(TRIM(COALESCE(i.nama_produk, '') || ' ' || COALESCE(i.variasi, '')) || ' x' || i.jumlah, ' | ')
+  (SELECT string_agg(TRIM(COALESCE(i.nama_produk, '') || ' ' || COALESCE(i.variasi, '')) || ' x' || i.jumlah, ' | ' ORDER BY i.id)
      FROM order_items i WHERE i.order_id = o.id) AS barang`;
 
 async function daftarOrder(db, { status = '', marketplace = '', toko = '', cari = '', khusus = '', halaman = 1, perHalaman = 50, lingkup = 0 } = {}) {
@@ -124,8 +140,8 @@ async function daftarOrder(db, { status = '', marketplace = '', toko = '', cari 
   const kata = String(cari || '').trim();
   if (kata) {
     const pola = `%${kata.replace(/[%_]/g, '')}%`;
-    syarat.push(`(o.no_pesanan LIKE ? OR o.resi LIKE ? OR o.pembeli LIKE ? OR o.penerima LIKE ?
-      OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND (i.nama_produk LIKE ? OR i.variasi LIKE ? OR i.sku LIKE ?)))`);
+    syarat.push(`(o.no_pesanan ILIKE ? ESCAPE '' OR o.resi ILIKE ? ESCAPE '' OR o.pembeli ILIKE ? ESCAPE '' OR o.penerima ILIKE ? ESCAPE ''
+      OR EXISTS (SELECT 1 FROM order_items i WHERE i.order_id = o.id AND (i.nama_produk ILIKE ? ESCAPE '' OR i.variasi ILIKE ? ESCAPE '' OR i.sku ILIKE ? ESCAPE '')))`);
     nilai.push(pola, pola, pola, pola, pola, pola, pola);
   }
 
@@ -146,7 +162,7 @@ async function detailOrder(db, id) {
   const pemilik = await require('./layanan-perusahaan').milikPesanan(db, id); // rak mengikuti gudang perusahaan pemilik pesanan
   for (const it of order.items) { it.lokasi = await lokasiUntukSku(db, it.sku, pemilik); it.lokasi_lain = await lokasiLainUntukSku(db, it.sku, pemilik); }
   const perlu = await syaratPerluDiajukan(db);
-  order.perlu_diajukan = !!(await db.prepare(`SELECT 1 AS x FROM orders o WHERE o.id = ? AND ${perlu.sql}`).get(id, ...perlu.nilai));
+  order.perlu_diajukan = !!await db.prepare(`SELECT 1 AS x FROM orders o WHERE o.id = ? AND ${perlu.sql}`).get(id, ...perlu.nilai);
   return order;
 }
 
@@ -188,7 +204,7 @@ async function ringkasan(db, lingkup = 0) {
       SUM(CASE WHEN status = 'dikirim' THEN 1 ELSE 0 END) AS dikirim,
       SUM(CASE WHEN status = 'selesai' THEN 1 ELSE 0 END) AS selesai,
       SUM(CASE WHEN status = 'retur' THEN 1 ELSE 0 END) AS retur
-    FROM orders o WHERE 1 = 1${S} GROUP BY o.marketplace, o.toko_id, (SELECT t.nama FROM toko t WHERE t.id = o.toko_id) ORDER BY o.marketplace, toko`).all();
+    FROM orders o WHERE 1 = 1${S} GROUP BY o.marketplace, o.toko_id ORDER BY o.marketplace, toko NULLS FIRST`).all();
 
   // Semua hitungan pesanan di bawah ini otomatis disaring menurut lingkup.
   const satu = async (sql, ...n) => await db.prepare(/ FROM orders/.test(sql) ? `${sql}${S}` : sql).get(...n);
@@ -219,7 +235,7 @@ async function ringkasan(db, lingkup = 0) {
 }
 
 async function riwayatUnggahan(db, jenis, batas = 20) {
-  return await db.prepare('SELECT * FROM unggahan WHERE jenis = ? ORDER BY id DESC LIMIT ?').all(jenis, batas);
+  return db.prepare('SELECT * FROM unggahan WHERE jenis = ? ORDER BY id DESC LIMIT ?').all(jenis, batas);
 }
 
 module.exports = { segarkanStatus, simpanOrder, daftarOrder, detailOrder, catatKlaim, ringkasan, riwayatUnggahan, KLAIM };

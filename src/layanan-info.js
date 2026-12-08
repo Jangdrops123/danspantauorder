@@ -7,6 +7,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { sekarang } = require('./waktu');
+const { transaksi } = require('./db');
 const { jenisFile } = require('./layanan-lampiran');
 
 const UKURAN_MAKS = 10 * 1024 * 1024;
@@ -36,12 +37,13 @@ async function daftar(db, idPengguna, { semua = false } = {}) {
       (i.lampiran_file IS NOT NULL) AS ada_lampiran,
       EXISTS (SELECT 1 FROM info_baca b WHERE b.info_id = i.id AND b.pengguna_id = ?) AS dibaca,
       (SELECT COUNT(*) FROM info_baca b WHERE b.info_id = i.id) AS pembaca
-    FROM info i ${semua ? '' : 'WHERE i.terbit = 1'} ORDER BY COALESCE(i.terbit_pada, i.dibuat) DESC, i.id DESC LIMIT 200`).all(idPengguna)).map((i) => ({ ...i, pembaca: semua ? i.pembaca : undefined }));
+    FROM info i ${semua ? '' : 'WHERE i.terbit = 1'} ORDER BY COALESCE(i.terbit_pada, i.dibuat) DESC, i.id DESC LIMIT 200`).all(idPengguna))
+    .map((i) => ({ ...i, pembaca: semua ? i.pembaca : undefined }));
 }
 
 /** Info terbit yang belum dibaca akun ini (untuk jendela pemberitahuan). */
 async function belumDibaca(db, idPengguna) {
-  return await db.prepare(`SELECT i.id, i.judul, i.terbit_pada FROM info i WHERE i.terbit = 1
+  return db.prepare(`SELECT i.id, i.judul, i.terbit_pada FROM info i WHERE i.terbit = 1
     AND NOT EXISTS (SELECT 1 FROM info_baca b WHERE b.info_id = i.id AND b.pengguna_id = ?) ORDER BY i.terbit_pada DESC, i.id DESC`).all(idPengguna);
 }
 
@@ -70,6 +72,8 @@ function tulisLampiran(folder, id, { buf, nama }) {
 /**
  * Tulis info baru (id kosong) atau ubah. `isian` = { judul, isi, terbit, hapus_lampiran, ulang }.
  * `lampiran` = { buf, nama } kalau ada file baru. `ulang` = munculkan lagi jendela pemberitahuan untuk semua akun.
+ * Membuka transaksinya sendiri (jangan dibungkus transaksi lain): berkas baru ditulis sebelum transaksi dan dibuang
+ * bila transaksinya gagal; berkas lama baru dihapus sesudah commit.
  */
 async function simpan(db, folder, id, isian, lampiran, oleh = {}) {
   const judul = teks(isian.judul, 120);
@@ -85,24 +89,35 @@ async function simpan(db, folder, id, isian, lampiran, oleh = {}) {
   }
   const idI = parseInt(id, 10) || 0;
   const lama = idI ? await ambil(db, idI) : null;
+  const f = lampiran && lampiran.buf && lampiran.buf.length ? tulisLampiran(folder, idI, lampiran) : null; // info baru: nomor 0 di nama berkas
+  const buang = f || ya(isian.hapus_lampiran) ? lama && lama.lampiran_file : null;
+  let idBaru;
+  try {
+    idBaru = await transaksi(db, async () => await simpanBaris(db, idI, lama, { judul, isi, terbit, ulang: ya(isian.ulang), hapus: !!lama && ya(isian.hapus_lampiran) }, f, oleh));
+  } catch (e) {
+    if (f) hapusFile(folder, f.file);
+    throw e;
+  }
+  hapusFile(folder, buang);
+  return idBaru;
+}
+
+async function simpanBaris(db, idI, lama, { judul, isi, terbit, ulang, hapus }, f, oleh) {
   const kini = sekarang();
   let idBaru = idI;
   if (lama) {
     await db.prepare('UPDATE info SET judul = ?, isi = ?, terbit = ?, terbit_pada = ?, diubah = ? WHERE id = ?')
-      .run(judul, isi, terbit, terbit ? (lama.terbit && lama.terbit_pada && !ya(isian.ulang) ? lama.terbit_pada : kini) : null, kini, idI);
+      .run(judul, isi, terbit, terbit ? (lama.terbit && lama.terbit_pada && !ulang ? lama.terbit_pada : kini) : null, kini, idI);
   } else {
     idBaru = Number((await db.prepare('INSERT INTO info (judul, isi, terbit, terbit_pada, dibuat_oleh, dibuat) VALUES (?, ?, ?, ?, ?, ?)')
       .run(judul, isi, terbit, terbit ? kini : null, oleh.nama || '', kini)).lastInsertRowid);
   }
-  if (lampiran && lampiran.buf && lampiran.buf.length) {
-    const f = tulisLampiran(folder, idBaru, lampiran);
-    if (lama) hapusFile(folder, lama.lampiran_file);
+  if (f) {
     await db.prepare('UPDATE info SET lampiran_file = ?, lampiran_nama = ?, lampiran_ukuran = ?, lampiran_tipe = ? WHERE id = ?').run(f.file, f.nama, f.ukuran, f.tipe, idBaru);
-  } else if (lama && ya(isian.hapus_lampiran)) {
-    hapusFile(folder, lama.lampiran_file);
+  } else if (hapus) {
     await db.prepare('UPDATE info SET lampiran_file = NULL, lampiran_nama = NULL, lampiran_ukuran = NULL, lampiran_tipe = NULL WHERE id = ?').run(idBaru);
   }
-  if (lama && ya(isian.ulang)) await db.prepare('DELETE FROM info_baca WHERE info_id = ?').run(idBaru);
+  if (lama && ulang) await db.prepare('DELETE FROM info_baca WHERE info_id = ?').run(idBaru);
   // Penulisnya sendiri tidak perlu diberi tahu tentang info yang ia tulis.
   if (oleh.id) await db.prepare('INSERT INTO info_baca (info_id, pengguna_id, pada) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').run(idBaru, oleh.id, kini);
   return idBaru;

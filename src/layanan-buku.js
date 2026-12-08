@@ -16,6 +16,7 @@
 //     perusahaan (4150) dengan HPP-nya sendiri (5150); untungnya milik perusahaan yang punya barang.
 //   - Persediaan di buku TIDAK otomatis sama dengan nilai stok gudang (stok awal, barang datang tanpa tagihan,
 //     selisih opname). Selisihnya ditampilkan di Neraca dan diselesaikan dengan jurnal manual.
+const { denganKunci } = require('./db');
 const { sekarang, hariIni } = require('./waktu');
 const { nomorBerikut } = require('./penomoran');
 const { ambilPajak } = require('./pajak');
@@ -105,7 +106,9 @@ async function simpanAkun(db, isian) {
     const dipakai = await db.prepare('SELECT 1 AS x FROM jurnal_baris WHERE akun = ?').get(kode);
     if (dipakai && sudah.kelompok !== isian.kelompok) throw new Error('Kelompok akun yang sudah dipakai di jurnal tidak bisa diganti.');
     await db.prepare('UPDATE akun_buku SET nama = ?, kelompok = ?, aktif = ? WHERE kode = ?').run(nama, isian.kelompok, isian.aktif === undefined ? sudah.aktif : (isian.aktif ? 1 : 0), kode);
-  } else await db.prepare('INSERT INTO akun_buku (kode, nama, kelompok) VALUES (?, ?, ?)').run(kode, nama, isian.kelompok);
+  } else if (!(await db.prepare('INSERT INTO akun_buku (kode, nama, kelompok) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').run(kode, nama, isian.kelompok)).changes) {
+    return await simpanAkun(db, isian); // kode yang sama baru ditambahkan pengguna lain: ulangi, kini lewat cabang ubah
+  }
   return kode;
 }
 
@@ -162,7 +165,7 @@ async function susunJurnal(db, { perusahaan: hanya = 0 } = {}) {
       // yang membayar mengurangi hutangnya (2250), yang menerima mengurangi piutangnya (1250).
       const pihak = untuk[0].perusahaan_id;
       const pasangan = mutasiPeta.get(m.pasangan_id);
-      const pihakLawan = pasangan ? await kas.untukMutasi(db, pasangan)[0].perusahaan_id : pihak;
+      const pihakLawan = pasangan ? (await kas.untukMutasi(db, pasangan))[0].perusahaan_id : pihak;
       const n = bulat(m.jumlah);
       catat(pihak, m.tanggal, 'kas', m.akun, ket, [[akunKas(m.akun_id), n], [pihakLawan === pihak ? '1190' : (n < 0 ? '2250' : '1250'), -n]]);
       continue;
@@ -206,7 +209,7 @@ async function susunJurnal(db, { perusahaan: hanya = 0 } = {}) {
     const b = await bagian('pengeluaran', p.id);
     const jumlah = bagi.pecah(p.jumlah, b);
     const ppn = bagi.pecah(bulat(p.ppn), b);
-    for (let i = 0; i < jumlah.length; i++) { const x = jumlah[i]; const n = await ppnKredit(ppn[i].jumlah, x.perusahaan_id); catat(x.perusahaan_id, p.tanggal, 'biaya', p.nomor, p.keterangan, [[akunBeban(p.kategori_id), x.jumlah - n], ['1400', n], ['2110', -x.jumlah]]); }
+    for (const [i, x] of jumlah.entries()) { const n = await ppnKredit(ppn[i].jumlah, x.perusahaan_id); catat(x.perusahaan_id, p.tanggal, 'biaya', p.nomor, p.keterangan, [[akunBeban(p.kategori_id), x.jumlah - n], ['1400', n], ['2110', -x.jumlah]]); }
   }
   // 4. Hutang & piutang lain. Yang uangnya lewat Kas & Bank sudah tercatat di langkah 2.
   const adaKasAwal = new Set((await db.prepare("SELECT ref_id FROM kas_mutasi WHERE sumber = 'hp_awal'").all()).map((m) => m.ref_id));
@@ -336,8 +339,8 @@ function mutasiAkun(entri, { dari = '', sampai = '' } = {}) {
 const saldoNormal = (akun, m) => (m ? (akun.normal === 'debit' ? m.debit - m.kredit : m.kredit - m.debit) : 0);
 
 /** Neraca saldo: semua akun yang bersaldo atau bergerak sampai `sampai`. */
-async function neracaSaldo(db, { sampai = '', perusahaan: idP = 0, entri = null } = {}) {
-  if (!entri) entri = await susunJurnal(db, { perusahaan: idP });
+async function neracaSaldo(db, { sampai = '', perusahaan: idP = 0, entri } = {}) {
+  if (entri === undefined) entri = await susunJurnal(db, { perusahaan: idP });
   const m = mutasiAkun(entri, { sampai });
   const baris = (await daftarAkun(db)).filter((a) => m.has(a.kode)).map((a) => {
     const w = m.get(a.kode);
@@ -348,8 +351,8 @@ async function neracaSaldo(db, { sampai = '', perusahaan: idP = 0, entri = null 
 }
 
 /** Daftar jurnal satu bulan (terbaru di bawah), bisa disaring sumber dan kata. */
-async function daftarJurnal(db, { bulan = '', sumber = '', cari = '', perusahaan: idP = 0, entri = null } = {}) {
-  if (!entri) entri = await susunJurnal(db, { perusahaan: idP });
+async function daftarJurnal(db, { bulan = '', sumber = '', cari = '', perusahaan: idP = 0, entri } = {}) {
+  if (entri === undefined) entri = await susunJurnal(db, { perusahaan: idP });
   const namaP = new Map((await db.prepare('SELECT id, nama FROM perusahaan').all()).map((p) => [p.id, p.nama]));
   const banyak = namaP.size > 1;
   const bln = /^\d{4}-\d{2}$/.test(String(bulan)) ? bulan : hariIni().slice(0, 7);
@@ -366,8 +369,8 @@ async function daftarJurnal(db, { bulan = '', sumber = '', cari = '', perusahaan
 }
 
 /** Buku besar satu akun: saldo awal sebelum `dari`, lalu tiap gerakannya dengan saldo berjalan. */
-async function bukuBesar(db, { akun, dari = '', sampai = '', perusahaan: idP = 0, entri = null } = {}) {
-  if (!entri) entri = await susunJurnal(db, { perusahaan: idP });
+async function bukuBesar(db, { akun, dari = '', sampai = '', perusahaan: idP = 0, entri } = {}) {
+  if (entri === undefined) entri = await susunJurnal(db, { perusahaan: idP });
   const a = (await daftarAkun(db)).find((x) => x.kode === String(akun || ''));
   if (!a) throw new Error('Pilih akun.');
   const tanda = a.normal === 'debit' ? 1 : -1;
@@ -418,12 +421,14 @@ async function buatJurnal(db, isian, oleh = '') {
 }
 
 async function batalkanJurnal(db, id) {
-  const j = await db.prepare('SELECT * FROM jurnal WHERE id = ?').get(parseInt(id, 10) || 0);
-  if (!j) throw new Error('Jurnal tidak ditemukan.');
-  if (j.batal) throw new Error('Jurnal ini sudah dibatalkan.');
-  await pastikanTerbuka(db, j.tanggal, j.perusahaan_id);
-  await db.prepare('UPDATE jurnal SET batal = 1 WHERE id = ?').run(j.id);
-  return true;
+  return denganKunci(db, 'jurnal', id, async () => {
+    const j = await db.prepare('SELECT * FROM jurnal WHERE id = ?').get(parseInt(id, 10) || 0);
+    if (!j) throw new Error('Jurnal tidak ditemukan.');
+    if (j.batal) throw new Error('Jurnal ini sudah dibatalkan.');
+    await pastikanTerbuka(db, j.tanggal, j.perusahaan_id);
+    await db.prepare('UPDATE jurnal SET batal = 1 WHERE id = ?').run(j.id);
+    return true;
+  });
 }
 
 module.exports = { KELOMPOK, SUMBER, AKUN_BAKU, akunKas, akunBeban, daftarAkun, simpanAkun, susunJurnal, mutasiAkun, saldoNormal, neracaSaldo, daftarJurnal, bukuBesar, buatJurnal, batalkanJurnal };

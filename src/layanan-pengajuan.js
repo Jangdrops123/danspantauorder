@@ -4,7 +4,7 @@
 //   ditolak   -> selesai, tidak dibeli
 //   jadi_po   -> sudah dibuatkan PO
 //   batal     -> ditarik oleh pembuatnya
-const { transaksi } = require('./db');
+const { transaksi, denganKunci } = require('./db');
 const { sekarang, hariIni } = require('./waktu');
 const stok = require('./layanan-stok');
 const { nomorBerikut } = require('./penomoran');
@@ -92,7 +92,7 @@ async function buat(db, isian, oleh = '') {
   const milik = await require('./layanan-perusahaan').untukDokumen(db, isian.perusahaan_id);
   await transaksi(db, async () => await rapikanBarang(db, isian.items, { perusahaan: milik }));
   const nomor = await nomorBerikut(db, 'pengajuan', tanggal);
-  return await transaksi(db, async () => {
+  return transaksi(db, async () => {
     const items = await rapikanBarang(db, isian.items, { perusahaan: milik });
     const id = Number((await db.prepare("INSERT INTO pengajuan (nomor, tanggal, catatan, status, dibuat_oleh, dibuat, perusahaan_id) VALUES (?, ?, ?, 'diajukan', ?, ?, ?)")
       .run(nomor, tanggal, catatan, oleh, sekarang(), milik)).lastInsertRowid);
@@ -104,21 +104,25 @@ async function buat(db, isian, oleh = '') {
 
 /** Setujui atau tolak. Penolakan wajib diberi alasan. */
 async function putuskan(db, id, { setuju, catatan = '' }, oleh = '') {
-  const p = await ambilKepala(db, id);
-  if (p.status !== 'diajukan') throw new Error('Pengajuan ini sudah diputuskan.');
-  const alasan = teks(catatan, 300);
-  if (!setuju && alasan.length < 3) throw new Error('Tulis alasan penolakan.');
-  await db.prepare('UPDATE pengajuan SET status = ?, diputus_oleh = ?, diputus_pada = ?, catatan_putus = ? WHERE id = ?')
-    .run(setuju ? 'disetujui' : 'ditolak', oleh, sekarang(), alasan, p.id);
-  return true;
+  return denganKunci(db, 'pengajuan', id, async () => {
+    const p = await ambilKepala(db, id);
+    if (p.status !== 'diajukan') throw new Error('Pengajuan ini sudah diputuskan.');
+    const alasan = teks(catatan, 300);
+    if (!setuju && alasan.length < 3) throw new Error('Tulis alasan penolakan.');
+    await db.prepare('UPDATE pengajuan SET status = ?, diputus_oleh = ?, diputus_pada = ?, catatan_putus = ? WHERE id = ?')
+      .run(setuju ? 'disetujui' : 'ditolak', oleh, sekarang(), alasan, p.id);
+    return true;
+  });
 }
 
 /** Tarik pengajuan yang belum diputuskan. */
 async function batalkan(db, id) {
-  const p = await ambilKepala(db, id);
-  if (p.status !== 'diajukan') throw new Error('Hanya pengajuan yang masih menunggu yang bisa dibatalkan.');
-  await db.prepare("UPDATE pengajuan SET status = 'batal' WHERE id = ?").run(p.id);
-  return true;
+  return denganKunci(db, 'pengajuan', id, async () => {
+    const p = await ambilKepala(db, id);
+    if (p.status !== 'diajukan') throw new Error('Hanya pengajuan yang masih menunggu yang bisa dibatalkan.');
+    await db.prepare("UPDATE pengajuan SET status = 'batal' WHERE id = ?").run(p.id);
+    return true;
+  });
 }
 
 module.exports = { STATUS, rapikanBarang, tanggalSah, daftar, detail, saran, buat, putuskan, batalkan };

@@ -37,7 +37,8 @@ async function catatKeKas(db, oleh = '') {
       t.id AS toko_id, t.nama AS toko, t.marketplace, t.akun_kas_id, t.perusahaan_id
     FROM orders o JOIN toko t ON t.id = o.toko_id JOIN kas_akun a ON a.id = t.akun_kas_id
     WHERE o.cair_pada IS NOT NULL AND a.aktif = 1 AND substr(o.cair_pada, 1, 10) >= t.kas_mulai
-      AND COALESCE(o.cair_jumlah, 0) <> COALESCE(o.kas_cair, 0)`).all();
+      AND COALESCE(o.cair_jumlah, 0) <> COALESCE(o.kas_cair, 0)
+    ORDER BY o.id FOR UPDATE OF o`).all(); // calon dikunci sekaligus (id menaik); kas_cair dibaca ulang di bawah kunci
   const kelompok = new Map(); // "toko|tanggal" -> ringkasan
   const tandai = db.prepare('UPDATE orders SET kas_cair = ? WHERE id = ?');
   for (const o of calon) {

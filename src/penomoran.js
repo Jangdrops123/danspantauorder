@@ -1,4 +1,10 @@
-const { transaksi, simpanPengaturan, nilaiPengaturan } = require('./db');
+// Penomoran dokumen: format nomor untuk Pengajuan Pembelian, PO, Barang Masuk, dan Faktur.
+// Aturannya diatur di menu Admin > Penomoran Dokumen dan dipakai setiap kali dokumen baru dibuat.
+//
+// Kode yang bisa dipakai di dalam format:
+//   {NOMOR}  nomor urut (wajib ada)        {TAHUN} 2026     {TH} 26
+//   {BULAN}  11                            {ROMAWI} XI
+const { simpanPengaturan, nilaiPengaturan, denganKunciPengaturan } = require('./db');
 const { hariIni } = require('./waktu');
 
 const JENIS = {
@@ -47,17 +53,20 @@ async function ambilAturan(db) {
 
 async function simpanAturan(db, jenis, isian) {
   if (!JENIS[jenis]) throw new Error('Jenis dokumen tidak dikenal.');
-  const semua = await ambilAturan(db);
   const bersih = periksa(isian);
-  const simpan = {};
-  for (const k of Object.keys(JENIS)) {
-    const a = k === jenis ? bersih : semua[k];
-    simpan[k] = { format: a.format, digit: a.digit, reset: a.reset };
-  }
-  await simpanPengaturan(db, 'nomor_aturan', JSON.stringify(simpan));
-  return await ambilAturan(db);
+  return denganKunciPengaturan(db, 'nomor_aturan', async () => {
+    const semua = await ambilAturan(db); // dibaca di bawah kunci: jenis lain yang baru disimpan pengguna lain tidak tertimpa
+    const simpan = {};
+    for (const k of Object.keys(JENIS)) {
+      const a = k === jenis ? bersih : semua[k];
+      simpan[k] = { format: a.format, digit: a.digit, reset: a.reset };
+    }
+    await simpanPengaturan(db, 'nomor_aturan', JSON.stringify(simpan));
+    return await ambilAturan(db);
+  });
 }
 
+/** Periode penghitung: nomor urut mulai lagi dari 1 saat periodenya berganti. */
 function periodeUntuk(reset, tanggal) {
   if (reset === 'bulan') return tanggal.slice(0, 7);
   if (reset === 'tahun') return tanggal.slice(0, 4);
@@ -79,25 +88,25 @@ async function terakhir(db, jenis, periode) {
   return r ? r.terakhir : 0;
 }
 
+/** Contoh nomor berikutnya, TANPA memakainya (untuk pratinjau di layar). */
 async function contohNomor(db, jenis, tanggal = hariIni()) {
   const aturan = (await ambilAturan(db))[jenis];
   if (!aturan) throw new Error('Jenis dokumen tidak dikenal.');
   return bentuk(aturan, await terakhir(db, jenis, periodeUntuk(aturan.reset, tanggal)) + 1, tanggal);
 }
 
-async function nomorBerikut(db, jenis, tanggal = hariIni(), { dalamTransaksi = false } = {}) {
+/**
+ * Ambil nomor berikutnya dan catat sebagai terpakai. Dipanggil saat dokumen benar-benar dibuat.
+ * Satu pernyataan atomik: baris penghitung terkunci sampai transaksi pemanggil selesai, jadi dua pemanggil
+ * serentak tidak pernah mendapat nomor yang sama. Opsi `{ dalamTransaksi }` masih diterima, tidak lagi diperlukan.
+ */
+async function nomorBerikut(db, jenis, tanggal = hariIni()) {
   const aturan = (await ambilAturan(db))[jenis];
   if (!aturan) throw new Error('Jenis dokumen tidak dikenal.');
-  const jalankan = dalamTransaksi ? (d, kerja) => kerja() : transaksi;
-  return jalankan(db, async () => {
-    const periode = periodeUntuk(aturan.reset, tanggal);
-    // Satu pernyataan: penambahan dan pembacaan nomor terjadi atomik di PostgreSQL, jadi dua
-    // transaksi paralel tidak bisa membaca "terakhir" yang sama lalu menulis nomor kembar.
-    const r = await db.prepare(`INSERT INTO nomor_dokumen (jenis, periode, terakhir) VALUES (?, ?, 1)
-      ON CONFLICT(jenis, periode) DO UPDATE SET terakhir = nomor_dokumen.terakhir + 1
-      RETURNING terakhir`).get(jenis, periode);
-    return bentuk(aturan, r.terakhir, tanggal);
-  });
+  const periode = periodeUntuk(aturan.reset, tanggal);
+  const { terakhir: nomor } = await db.prepare(`INSERT INTO nomor_dokumen (jenis, periode, terakhir) VALUES (?, ?, 1)
+    ON CONFLICT (jenis, periode) DO UPDATE SET terakhir = nomor_dokumen.terakhir + 1 RETURNING terakhir`).get(jenis, periode);
+  return bentuk(aturan, nomor, tanggal);
 }
 
 module.exports = { JENIS, RESET, ambilAturan, simpanAturan, contohNomor, nomorBerikut, periksa, bentuk };

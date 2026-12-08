@@ -24,7 +24,7 @@ test('daftarStok tetap di bawah 2 detik pada katalog representatif', async () =>
       nilaiBarang.push(kode, kode, 1, 1);
       tempatBarang.push(`($${j * 4 + 1}, $${j * 4 + 2}, CURRENT_TIMESTAMP, $${j * 4 + 3}, $${j * 4 + 4})`);
     }
-    await db.query(`INSERT INTO barang (kode, nama, dibuat, perusahaan_id, aktif) VALUES ${tempatBarang.join(', ')}`, nilaiBarang);
+    await db.prepare(`INSERT INTO barang (kode, nama, dibuat, perusahaan_id, aktif) VALUES ${tempatBarang.join(', ')}`).run(...nilaiBarang);
 
     const ids = (await db.prepare(`SELECT id FROM barang ORDER BY id DESC LIMIT ${potong}`).all()).map((r) => r.id).reverse();
     const nilaiMutasi = [];
@@ -33,7 +33,7 @@ test('daftarStok tetap di bawah 2 detik pada katalog representatif', async () =>
       nilaiMutasi.push(ids[j], `masuk batch ${i + j}`);
       tempatMutasi.push(`($${j * 2 + 1}, 100, 'masuk', NULL, NULL, $${j * 2 + 2}, '', CURRENT_TIMESTAMP, NULL)`);
     }
-    await db.query(`INSERT INTO mutasi_stok (barang_id, jumlah, jenis, slot, order_id, catatan, oleh, pada, modal) VALUES ${tempatMutasi.join(', ')}`, nilaiMutasi);
+    await db.prepare(`INSERT INTO mutasi_stok (barang_id, jumlah, jenis, slot, order_id, catatan, oleh, pada, modal) VALUES ${tempatMutasi.join(', ')}`).run(...nilaiMutasi);
   }
 
   // Pesanan masuk + item (SKU gabungan) agar kebutuhanMasuk ikut bekerja.
@@ -54,5 +54,4 @@ test('daftarStok tetap di bawah 2 detik pada katalog representatif', async () =>
   assert.ok(hasil.baris.length >= N_BARANG, `baris=${hasil.baris.length}`);
   assert.ok(durasi < 2000, `daftarStok butuh ${durasi} ms (batas 2000 ms)`);
 
-  await db.close();
 });

@@ -5,7 +5,7 @@
 //   selesai  -> semua barang datang, atau PO ditutup manual
 //   batal    -> dibatalkan sebelum ada barang yang datang
 // Jumlah yang sudah datang dihitung dari dokumen Barang Masuk yang diposting untuk PO ini.
-const { transaksi } = require('./db');
+const { transaksi, kunciBaris, denganKunci } = require('./db');
 const { sekarang, hariIni } = require('./waktu');
 const { nomorBerikut } = require('./penomoran');
 const pemasok = require('./layanan-pemasok');
@@ -38,12 +38,13 @@ async function ambilKepala(db, id) {
 
 async function barisItem(db, idPo) {
   return (await db.prepare(`SELECT i.barang_id, b.kode, b.barcode, i.jumlah, i.harga, i.catatan, ${SQL_DITERIMA} AS diterima
-    FROM po_item i JOIN barang b ON b.id = i.barang_id WHERE i.po_id = ? ORDER BY i.id`).all(idPo)).map((i) => ({ ...i, sisa: Math.max(0, i.jumlah - i.diterima), lebih: Math.max(0, i.diterima - i.jumlah) }));
+    FROM po_item i JOIN barang b ON b.id = i.barang_id WHERE i.po_id = ? ORDER BY i.id`).all(idPo))
+    .map((i) => ({ ...i, sisa: Math.max(0, i.jumlah - i.diterima), lebih: Math.max(0, i.diterima - i.jumlah) }));
 }
 
 /** Barang yang ikut datang lewat dokumen Barang Masuk PO ini padahal TIDAK ada di PO-nya. */
 async function luarPo(db, idPo) {
-  return await db.prepare(`SELECT b.kode, SUM(ti.jumlah) AS diterima, MAX(ti.harga) AS harga
+  return db.prepare(`SELECT b.kode, SUM(ti.jumlah) AS diterima, MAX(ti.harga) AS harga
     FROM terima_item ti JOIN terima t ON t.id = ti.terima_id JOIN barang b ON b.id = ti.barang_id
     WHERE t.po_id = ? AND t.status = 'selesai' AND ti.barang_id NOT IN (SELECT barang_id FROM po_item WHERE po_id = ?)
     GROUP BY ti.barang_id, b.kode ORDER BY b.kode`).all(idPo, idPo);
@@ -106,7 +107,7 @@ async function detail(db, id) {
       COALESCE((SELECT SUM(b.jumlah) FROM tagihan_bayar b WHERE b.tagihan_id = t.id), 0) AS dibayar
     FROM tagihan t WHERE t.po_id = ? AND t.batal = 0 ORDER BY t.id`).all(p.id);
   p.nilai_ditagih = p.tagihan.reduce((s, t) => s + t.jumlah, 0);
-  p.induk = p.induk_id ? (await db.prepare('SELECT id, nomor FROM po WHERE id = ?').get(p.induk_id) || null) : null;
+  p.induk = p.induk_id ? await db.prepare('SELECT id, nomor FROM po WHERE id = ?').get(p.induk_id) || null : null;
   p.susulan = (await db.prepare('SELECT id, nomor, status FROM po WHERE induk_id = ? ORDER BY id').all(p.id)).map((x) => ({ ...x, nama_status: STATUS[x.status] || x.status }));
   p.nomor_pengajuan = p.pengajuan_id ? (await db.prepare('SELECT nomor FROM pengajuan WHERE id = ?').get(p.pengajuan_id) || {}).nomor : null;
   return p;
@@ -119,7 +120,7 @@ async function daftar(db, { status = '', cari = '', perusahaan: idP = 0 } = {}) 
   if (STATUS[status]) { syarat.push('p.status = ?'); nilai.push(status); }
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
   if (kata) {
-    syarat.push(`(p.nomor LIKE ? OR s.nama LIKE ? OR EXISTS (SELECT 1 FROM po_item i JOIN barang b ON b.id = i.barang_id WHERE i.po_id = p.id AND b.kode LIKE ?))`);
+    syarat.push(`(p.nomor ILIKE ? ESCAPE '' OR s.nama ILIKE ? ESCAPE '' OR EXISTS (SELECT 1 FROM po_item i JOIN barang b ON b.id = i.barang_id WHERE i.po_id = p.id AND b.kode ILIKE ? ESCAPE ''))`);
     nilai.push(`%${kata}%`, `%${kata}%`, `%${kata}%`);
   }
   const baris = await db.prepare(`SELECT p.id, p.nomor, p.tanggal, p.tanggal_kirim, p.status, p.dibuat_oleh, s.nama AS pemasok,
@@ -175,7 +176,9 @@ async function simpanDraf(db, id, isian, oleh = '') {
   const ppn = isian.ppn_persen === undefined || isian.ppn_persen === '' ? 0 : Math.round(Number(String(isian.ppn_persen).replace(',', '.')) * 100) / 100;
   if (!(ppn >= 0 && ppn <= 100)) throw new Error('Tarif PPN harus angka antara 0 dan 100.');
   const termasuk = ppn && isian.harga_termasuk_ppn ? 1 : 0;
-  return await transaksi(db, async () => {
+  return transaksi(db, async () => {
+    await kunciBaris(db, 'pengajuan', parseInt(isian.pengajuan_id, 10) || []); // urut abjad: pengajuan lalu po
+    await kunciBaris(db, 'po', parseInt(id, 10) || []);
     let idPo = parseInt(id, 10) || 0;
     // Draf yang dilanjutkan tetap milik perusahaan pembuatnya; PO baru milik perusahaan yang sedang dibuka.
     const milik = idPo ? ((await ambilKepala(db, idPo)).perusahaan_id || await perusahaan.utama(db)) : (isian.perusahaan_induk || await perusahaan.untukDokumen(db, isian.perusahaan_id));
@@ -190,8 +193,7 @@ async function simpanDraf(db, id, isian, oleh = '') {
       if (idAju) {
         const aju = await db.prepare('SELECT status FROM pengajuan WHERE id = ?').get(idAju);
         if (!aju || aju.status !== 'disetujui') throw new Error('Pengajuan itu belum disetujui atau sudah dibuatkan PO.');
-        const ajuMilik = (await db.prepare('SELECT perusahaan_id FROM pengajuan WHERE id = ?').get(idAju) || {}).perusahaan_id;
-        if (ajuMilik !== milik) throw new Error('Pengajuan itu milik perusahaan lain.');
+        if ((await db.prepare('SELECT perusahaan_id FROM pengajuan WHERE id = ?').get(idAju) || {}).perusahaan_id !== milik) throw new Error('Pengajuan itu milik perusahaan lain.');
       }
       idPo = Number((await db.prepare(`INSERT INTO po (tanggal, pemasok_id, pengajuan_id, tanggal_kirim, termin_hari, catatan, ppn_persen, harga_termasuk_ppn, status, dibuat_oleh, dibuat, perusahaan_id, induk_id)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draf', ?, ?, ?, ?)`).run(tanggal, s.id, idAju, tanggalKirim, termin, teks(isian.catatan, 300), ppn, termasuk, oleh, sekarang(), milik, idInduk)).lastInsertRowid);
@@ -205,11 +207,13 @@ async function simpanDraf(db, id, isian, oleh = '') {
 
 /** Terbitkan PO: mendapat nomor dan menunggu barang datang. */
 async function pesan(db, id, oleh = '') {
-  const p = await ambilKepala(db, id);
-  if (p.status !== 'draf') throw new Error('PO ini sudah dipesan atau dibatalkan.');
-  const nomor = await nomorBerikut(db, 'po', p.tanggal);
-  await db.prepare("UPDATE po SET status = 'dipesan', nomor = ?, dipesan_oleh = ?, dipesan_pada = ? WHERE id = ?").run(nomor, oleh, sekarang(), p.id);
-  return nomor;
+  return denganKunci(db, 'po', id, async () => {
+    const p = await ambilKepala(db, id);
+    if (p.status !== 'draf') throw new Error('PO ini sudah dipesan atau dibatalkan.');
+    const nomor = await nomorBerikut(db, 'po', p.tanggal);
+    await db.prepare("UPDATE po SET status = 'dipesan', nomor = ?, dipesan_oleh = ?, dipesan_pada = ? WHERE id = ?").run(nomor, oleh, sekarang(), p.id);
+    return nomor;
+  });
 }
 
 /**
@@ -236,7 +240,8 @@ async function gabungan(db, id) {
   const p = await ambilKepala(db, id);
   const idInduk = p.induk_id || p.id;
   const ids = [idInduk, ...(await db.prepare("SELECT id FROM po WHERE induk_id = ? AND status NOT IN ('draf', 'batal') ORDER BY id").all(idInduk)).map((x) => x.id)];
-  const daftarPo = await Promise.all(ids.map(async (x) => await detail(db, x)));
+  const daftarPo = [];
+  for (const x of ids) daftarPo.push(await detail(db, x));
   const jumlah = (k) => daftarPo.reduce((s, x) => s + (x[k] || 0), 0);
   // Satu tabel barang: barang yang sama dari induk dan susulan dijumlahkan per baris.
   const perBarang = new Map();
@@ -261,22 +266,27 @@ const ALASAN_TUTUP = ['Periode PO expired', 'PO selesai'];
 
 /** Tutup PO yang datangnya kurang / lebih: alasan dipilih dari ALASAN_TUTUP, catatan opsional. */
 async function tutup(db, id, { alasan, catatan } = {}, oleh = '') {
-  const p = await ambilKepala(db, id);
-  if (!['dipesan', 'sebagian'].includes(p.status)) throw new Error('Hanya PO yang sedang berjalan yang bisa ditutup.');
-  if (!ALASAN_TUTUP.includes(alasan)) throw new Error('Pilih alasan menutup PO.');
-  const sebab = teks(catatan, 200) ? `${alasan}: ${teks(catatan, 200)}` : alasan;
-  await db.prepare("UPDATE po SET status = 'selesai', ditutup_oleh = ?, ditutup_pada = ?, alasan_tutup = ? WHERE id = ?").run(oleh, sekarang(), sebab, p.id);
-  return true;
+  return denganKunci(db, 'po', id, async () => {
+    const p = await ambilKepala(db, id);
+    if (!['dipesan', 'sebagian'].includes(p.status)) throw new Error('Hanya PO yang sedang berjalan yang bisa ditutup.');
+    if (!ALASAN_TUTUP.includes(alasan)) throw new Error('Pilih alasan menutup PO.');
+    const sebab = teks(catatan, 200) ? `${alasan}: ${teks(catatan, 200)}` : alasan;
+    await db.prepare("UPDATE po SET status = 'selesai', ditutup_oleh = ?, ditutup_pada = ?, alasan_tutup = ? WHERE id = ?").run(oleh, sekarang(), sebab, p.id);
+    return true;
+  });
 }
 
 /** Batalkan PO yang belum ada barang datang. Pengajuan asalnya kembali "disetujui" supaya bisa dibuatkan PO lagi. */
 async function batalkan(db, id, alasan = '', oleh = '') {
-  const p = await ambilKepala(db, id);
-  if (!['draf', 'dipesan'].includes(p.status)) throw new Error('PO yang barangnya sudah datang tidak bisa dibatalkan. Tutup PO-nya kalau sisanya tidak jadi dikirim.');
-  if (await db.prepare("SELECT 1 AS x FROM terima WHERE po_id = ? AND status <> 'batal'").get(p.id)) throw new Error('Masih ada dokumen Barang Masuk (draf) untuk PO ini. Buang dulu drafnya.');
-  const sebab = teks(alasan, 200);
-  if (p.status === 'dipesan' && sebab.length < 3) throw new Error('Tulis alasan pembatalan.');
-  return await transaksi(db, async () => {
+  const awal = await ambilKepala(db, id); // id pengajuan dibaca dulu tanpa kunci (tidak berubah sesudah PO dibuat)
+  return transaksi(db, async () => {
+    await kunciBaris(db, 'pengajuan', awal.pengajuan_id || []); // urut abjad: pengajuan lalu po
+    await kunciBaris(db, 'po', awal.id);
+    const p = await ambilKepala(db, id);
+    if (!['draf', 'dipesan'].includes(p.status)) throw new Error('PO yang barangnya sudah datang tidak bisa dibatalkan. Tutup PO-nya kalau sisanya tidak jadi dikirim.');
+    if (await db.prepare("SELECT 1 AS x FROM terima WHERE po_id = ? AND status <> 'batal'").get(p.id)) throw new Error('Masih ada dokumen Barang Masuk (draf) untuk PO ini. Buang dulu drafnya.');
+    const sebab = teks(alasan, 200);
+    if (p.status === 'dipesan' && sebab.length < 3) throw new Error('Tulis alasan pembatalan.');
     await db.prepare("UPDATE po SET status = 'batal', ditutup_oleh = ?, ditutup_pada = ?, alasan_tutup = ? WHERE id = ?").run(oleh, sekarang(), sebab, p.id);
     if (p.pengajuan_id) await db.prepare("UPDATE pengajuan SET status = 'disetujui', po_id = NULL WHERE id = ? AND status = 'jadi_po'").run(p.pengajuan_id);
     return true;
@@ -290,11 +300,14 @@ async function batalkan(db, id, alasan = '', oleh = '') {
  */
 async function terbuka(db, { denganHarga = false, perusahaan: idP = 0 } = {}) {
   const p0 = parseInt(idP, 10) || 0;
-  return await Promise.all((await db.prepare(`SELECT p.id, p.nomor, p.tanggal, s.nama AS pemasok, (SELECT x.nomor FROM po x WHERE x.id = p.induk_id) AS induk_nomor FROM po p JOIN pemasok s ON s.id = p.pemasok_id
-    WHERE p.status IN ('dipesan', 'sebagian') AND (? = 0 OR p.perusahaan_id = ?) ORDER BY p.id DESC LIMIT 200`).all(p0, p0)).map(async (p) => {
-      const harga = denganHarga ? await hargaPo(db, p.id) : null;
-      return { ...p, items: (await barisItem(db, p.id)).filter((i) => i.sisa > 0).map((i) => ({ kode: i.kode, jumlah: i.sisa, ...(harga ? { harga: harga.get(i.barang_id) || '' } : {}) })) };
-    }));
+  const daftar = (await db.prepare(`SELECT p.id, p.nomor, p.tanggal, s.nama AS pemasok, (SELECT x.nomor FROM po x WHERE x.id = p.induk_id) AS induk_nomor FROM po p JOIN pemasok s ON s.id = p.pemasok_id
+    WHERE p.status IN ('dipesan', 'sebagian') AND (? = 0 OR p.perusahaan_id = ?) ORDER BY p.id DESC LIMIT 200`).all(p0, p0));
+  const hasil = [];
+  for (const p of daftar) {
+    const harga = denganHarga ? await hargaPo(db, p.id) : null;
+    hasil.push({ ...p, items: (await barisItem(db, p.id)).filter((i) => i.sisa > 0).map((i) => ({ kode: i.kode, jumlah: i.sisa, ...(harga ? { harga: harga.get(i.barang_id) || '' } : {}) })) });
+  }
+  return hasil;
 }
 
 /**
@@ -307,7 +320,7 @@ async function saranHarga(db, idPerusahaan = 0) {
   const p0 = parseInt(idPerusahaan, 10) || 0;
   for (const b of await db.prepare(`SELECT b.kode, b.modal, b.harga_beli_terakhir,
       (SELECT i.harga FROM po_item i JOIN po p ON p.id = i.po_id WHERE i.barang_id = b.id AND p.status NOT IN ('draf', 'batal') ORDER BY p.id DESC LIMIT 1) AS harga_po
-    FROM barang b WHERE b.aktif = 1 AND (? = 0 OR b.perusahaan_id = ?) ORDER BY b.perusahaan_id DESC`).all(p0, p0)) {
+    FROM barang b WHERE b.aktif = 1 AND (? = 0 OR b.perusahaan_id = ?) ORDER BY b.perusahaan_id DESC NULLS LAST`).all(p0, p0)) {
     const h = b.harga_beli_terakhir || b.harga_po || b.modal;
     if (h > 0) hasil[b.kode.toLowerCase()] = Math.round(h);
   }
@@ -327,10 +340,7 @@ async function hargaPo(db, id) {
   return new Map((await db.prepare('SELECT barang_id, harga FROM po_item WHERE po_id = ?').all(parseInt(id, 10) || 0)).map((i) => {
     const tanpaPpn = p.harga_termasuk_ppn ? (i.harga || 0) / (1 + r) : (i.harga || 0);
     return [i.barang_id, Math.round(pkp ? tanpaPpn : tanpaPpn * (1 + r))];
-    }));
+  }));
 }
-
-
-
 
 module.exports = { gabungan, ALASAN_TUTUP, hitungPajak, STATUS, daftar, detail, simpanDraf, pesan, segarkanStatus, tutup, batalkan, terbuka, hargaPo, saranHarga, ambilKepala, pantauan, luarPo };

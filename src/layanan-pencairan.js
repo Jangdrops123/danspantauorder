@@ -1,4 +1,4 @@
-const { transaksi } = require('./db');
+const { transaksi, kunciBaris } = require('./db');
 const { segarkanStatus } = require('./layanan-order');
 const { sekarang } = require('./waktu');
 
@@ -10,7 +10,7 @@ async function terapkanPencairan(db, hasil, { oleh = '', namaFile = '' } = {}) {
   const cari = db.prepare('SELECT id, status, cair_pada FROM orders WHERE no_pesanan = ?');
   const ubah = db.prepare('UPDATE orders SET cair_pada = ?, cair_jumlah = ? WHERE id = ?');
 
-  return await transaksi(db, async () => {
+  return transaksi(db, async () => {
     const kini = sekarang();
     let cocok = 0;
     let jadiSelesai = 0;
@@ -18,6 +18,8 @@ async function terapkanPencairan(db, hasil, { oleh = '', namaFile = '' } = {}) {
     let tanpaUang = 0;
     let totalUang = 0;
     const takDikenal = [];
+    // Seluruh order di berkas dikunci sekaligus (id menaik) sebelum loop; statusnya dibaca di bawah kunci.
+    await kunciBaris(db, 'orders', (await db.prepare('SELECT id FROM orders WHERE no_pesanan = ANY(?::text[])').all(hasil.cair.map((c) => String(c.no_pesanan)))).map((o) => o.id));
 
     for (const c of hasil.cair) {
       const daftar = await cari.all(c.no_pesanan);

@@ -14,6 +14,7 @@ services:
       PGHOST: db
       PGPORT: "5432"
       PGDATABASE: ${PGDATABASE:-pantau_order}
+      PGDATABASE_APLIKASI: ${PGDATABASE:-pantau_order}
       PGUSER: ${PGUSER:-hanif}
       PGPASSWORD: ${PGPASSWORD:?Set PGPASSWORD in your .env file}
     depends_on:

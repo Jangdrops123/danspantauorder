@@ -1,6 +1,7 @@
 // Master barang: satu jalur simpan untuk impor Excel (barang & bundle), pendaftaran SKU dari daftar tunggu, dan form barang.
 //   SKU = kolom `kode` (tampil sebagai "Nama Barang (SKU)"), `nama` = Kode Item.
 //   Sel kosong tidak pernah menimpa isian yang sudah ada.
+const { titikSimpan } = require('./db');
 const stok = require('./layanan-stok');
 const produk = require('./layanan-produk');
 const perusahaan = require('./layanan-perusahaan');
@@ -34,38 +35,48 @@ async function simpanBarang(db, isian, { perusahaan: idP, oleh = '' } = {}) {
   if (teks(isian.jenis).toLowerCase() === 'bundle' && ada(isian.stok)) throw new Error('Bundle tidak punya stok sendiri; kosongkan kolom Stok.');
   const p = idP || await perusahaan.utama(db);
   // Termasuk barang yang sudah dihapus (lunak): SKU-nya didaftarkan lagi dengan menghidupkan baris lama.
-  const lama = await db.prepare('SELECT * FROM barang WHERE kode = ? AND perusahaan_id IS NOT DISTINCT FROM ?').get(kode, p) || null;
-  const status = lama && !lama.dihapus_pada ? 'diperbarui' : 'baru';
-  const id = lama ? lama.id : await stok.pastikanBarang(db, kode, p);
-  const sebelum = lama ? await stok.ambilBarang(db, id) : {};
-  if (lama && lama.dihapus_pada) {
-    await db.prepare('UPDATE barang SET aktif = 1, dihapus_pada = NULL, dihapus_oleh = NULL WHERE id = ?').run(id);
-    await riwayat.catat(db, oleh, 'Barang dihidupkan lagi', `${kode} (didaftarkan ulang)`);
-  }
+  const cariLama = async () => await db.prepare('SELECT * FROM barang WHERE kode = ? AND perusahaan_id IS NOT DISTINCT FROM ?').get(kode, p) || null;
+  const lama0 = await cariLama();
+  return stok.denganKunciBarang(db, lama0 ? lama0.id : [], async () => {
+    const lama = lama0 && await cariLama(); // dibaca ulang sesudah dikunci
+    const status = lama && !lama.dihapus_pada ? 'diperbarui' : 'baru';
+    const id = lama ? lama.id : await stok.pastikanBarang(db, kode, p);
+    const sebelum = lama ? await stok.ambilBarang(db, id) : {};
+    if (lama && lama.dihapus_pada) {
+      await db.prepare('UPDATE barang SET aktif = 1, dihapus_pada = NULL, dihapus_oleh = NULL WHERE id = ?').run(id);
+      await riwayat.catat(db, oleh, 'Barang dihidupkan lagi', `${kode} (didaftarkan ulang)`);
+    }
 
-  const ubah = {};
-  if (ada(isian.nama)) ubah.nama = teks(isian.nama);
-  else if (!lama) ubah.nama = kode;
-  if (ada(isian.modal)) ubah.modal = angkaSah(isian.modal, 'HPP');
-  if (ada(isian.min)) ubah.stok_min = Math.round(angkaSah(isian.min, 'Stok minimum'));
-  if (Object.keys(ubah).length) await stok.ubahBarang(db, id, ubah);
+    const ubah = {};
+    if (ada(isian.nama)) ubah.nama = teks(isian.nama);
+    else if (!lama) ubah.nama = kode;
+    if (ada(isian.modal)) ubah.modal = angkaSah(isian.modal, 'HPP');
+    if (ada(isian.min)) ubah.stok_min = Math.round(angkaSah(isian.min, 'Stok minimum'));
+    if (Object.keys(ubah).length) await stok.ubahBarang(db, id, ubah);
 
-  const rincian = {};
-  for (const k of ['barcode', 'satuan', 'kategori']) if (ada(isian[k])) rincian[k] = teks(isian[k]);
-  if (ada(isian.harga_jual)) rincian.harga_jual = angkaSah(isian.harga_jual, 'Harga jual');
-  if (Object.keys(rincian).length) await produk.simpanRincian(db, id, rincian);
+    const rincian = {};
+    for (const k of ['barcode', 'satuan', 'kategori']) if (ada(isian[k])) rincian[k] = teks(isian[k]);
+    if (ada(isian.harga_jual)) rincian.harga_jual = angkaSah(isian.harga_jual, 'Harga jual');
+    if (Object.keys(rincian).length) await produk.simpanRincian(db, id, rincian);
 
-  if (ada(isian.stok)) {
-    if ((await stok.ambilBarang(db, id)).jenis === 'bundle') throw new Error('Bundle tidak punya stok sendiri; kosongkan kolom Stok.');
-    await stok.stokOpname(db, id, { stok: Math.round(angkaSah(isian.stok, 'Stok')), catatan: 'Dari file upload' }, oleh);
-  }
+    if (ada(isian.stok)) {
+      if ((await stok.ambilBarang(db, id)).jenis === 'bundle') throw new Error('Bundle tidak punya stok sendiri; kosongkan kolom Stok.');
+      await stok.stokOpname(db, id, { stok: Math.round(angkaSah(isian.stok, 'Stok')), catatan: 'Dari file upload' }, oleh);
+    }
 
-  const sesudah = await stok.ambilBarang(db, id);
-  const perubahan = status === 'baru' ? [] : PANTAU
-    .filter(([k]) => (sebelum[k] ?? null) !== (sesudah[k] ?? null))
-    .map(([k, label]) => ({ kolom: label, lama: sebelum[k] ?? null, baru: sesudah[k] ?? null }));
-  // Foto dari link diunduh SETELAH transaksi selesai (oleh rutenya), bukan di sini.
-  return { id, status, ubah: perubahan, ...(link ? { susulan: { foto: link } } : {}) };
+    const sesudah = await stok.ambilBarang(db, id);
+    const perubahan = status === 'baru' ? [] : PANTAU
+      .filter(([k]) => (sebelum[k] ?? null) !== (sesudah[k] ?? null))
+      .map(([k, label]) => ({ kolom: label, lama: sebelum[k] ?? null, baru: sesudah[k] ?? null }));
+    // Foto dari link diunduh SETELAH transaksi selesai (oleh rutenya), bukan di sini.
+    return { id, status, ubah: perubahan, ...(link ? { susulan: { foto: link } } : {}) };
+  });
+}
+
+/** Id barang (termasuk yang dihapus lunak) berkode `kode` di perusahaan `idP`: barang lama yang akan disentuh, untuk dikunci sebelum loop. */
+async function idBarangLama(db, kode, idP) {
+  const p = idP || await perusahaan.utama(db);
+  return (await db.prepare('SELECT id FROM barang WHERE kode = ANY(?::citext[]) AND perusahaan_id IS NOT DISTINCT FROM ?').all(kode.map(rapikanSku), p)).map((r) => r.id);
 }
 
 /** Rincian yang menunjuk barang lain (jenis, dus, isi bundle). Dijalankan setelah semua barang di file terdaftar. */
@@ -101,12 +112,13 @@ function bacaZip(buffer) {
 /** Pratinjau ZIP foto: nama file tanpa ekstensi = SKU (tidak peka huruf besar/kecil). */
 async function periksaZipFoto(db, buffer, idP) {
   const p = idP || await perusahaan.utama(db);
-  const rincian = await Promise.all(bacaZip(buffer).map(async ({ nama, buf }) => {
+  const rincian = [];
+  for (const { nama, buf } of bacaZip(buffer)) {
     const b = await stok.cariBarang(db, rapikanSku(nama.replace(/\.[^.]*$/, '')), p);
     const sku = b && !b.dihapus_pada ? b.kode : '';
     const status = !jenisGambar(buf) ? 'bukan_gambar' : sku ? 'cocok' : 'sku_tak_dikenal';
-    return { nama, sku, status };
-  }));
+    rincian.push({ nama, sku, status });
+  }
   if (!rincian.length) throw new Error('ZIP ini tidak berisi file.');
   return { rincian };
 }
@@ -130,7 +142,7 @@ async function simpanZipFoto(db, folder, buffer, idP, oleh = '') {
  */
 async function periksaUnik(db, { kode, nama, barcode }, idP, kecualiId = 0) {
   const p = idP || await perusahaan.utama(db);
-  const cari = async (kolom, nilai) => await db.prepare(`SELECT kode FROM barang WHERE lower(${kolom}) = lower(?) AND perusahaan_id IS NOT DISTINCT FROM ? AND id <> ? AND dihapus_pada IS NULL`).get(nilai, p, kecualiId);
+  const cari = async (kolom, nilai) => await db.prepare(`SELECT kode FROM barang WHERE lower(${kolom}::text) = lower(?::text) AND perusahaan_id IS NOT DISTINCT FROM ? AND id <> ? AND dihapus_pada IS NULL`).get(nilai, p, kecualiId);
   const k = rapikanSku(kode);
   const n = teks(nama);
   const bc = teks(barcode);
@@ -170,13 +182,19 @@ async function aksiMassal(db, ids, aksi, idP, oleh = '') {
   const daftar = [...new Set((Array.isArray(ids) ? ids : []).map((i) => parseInt(i, 10)))];
   if (!daftar.length || daftar.length > 5000) throw new Error('Pilih barangnya dulu.');
   const lingkup = parseInt(idP, 10) || 0;
-  const barang = await Promise.all(daftar.map(async (id) => {
+  return stok.denganKunciBarang(db, daftar.filter((i) => i > 0), async () => aksiMassalTerkunci(db, daftar, aksi, lingkup, oleh));
+}
+
+async function aksiMassalTerkunci(db, daftar, aksi, lingkup, oleh) {
+  const barang = [];
+  for (const id of daftar) {
     const b = await db.prepare('SELECT id, kode, perusahaan_id, dihapus_pada FROM barang WHERE id = ?').get(id || 0);
     if (!b || b.dihapus_pada || (lingkup && b.perusahaan_id !== lingkup)) throw new Error('Ada barang yang tidak ditemukan atau bukan milik perusahaan yang sedang dibuka. Muat ulang halaman.');
-    return await stok.ambilBarang(db, b.id);
-  }));
+    barang.push(await stok.ambilBarang(db, b.id));
+  }
   if (aksi === 'hapus') {
-    const ditolak = (await Promise.all(barang.map(async (b) => [b.kode, await alasanTidakBolehHapus(db, b)]))).filter(([, a]) => a);
+    const ditolak = [];
+    for (const b of barang) { const a = await alasanTidakBolehHapus(db, b); if (a) ditolak.push([b.kode, a]); }
     if (ditolak.length) throw new Error(`Tidak ada yang dihapus. ${ditolak.slice(0, 10).map(([k, a]) => `${k}: ${a}`).join('; ')}${ditolak.length > 10 ? `; dan ${ditolak.length - 10} lainnya` : ''}.`);
   }
   const kini = require('./waktu').sekarang();
@@ -185,7 +203,7 @@ async function aksiMassal(db, ids, aksi, idP, oleh = '') {
     nonaktifkan: db.prepare('UPDATE barang SET aktif = 0 WHERE id = ?'),
     hapus: db.prepare('UPDATE barang SET aktif = 0, dihapus_pada = ?, dihapus_oleh = ? WHERE id = ?'),
   }[aksi];
-  for (const b of barang) { if (aksi === 'hapus') ubah.run(kini, oleh, b.id); else ubah.run(b.id); }
+  for (const b of barang) { if (aksi === 'hapus') await ubah.run(kini, oleh, b.id); else await ubah.run(b.id); }
   await riwayat.catat(db, oleh, AKSI[aksi], `${barang.length} barang: ${barang.slice(0, 20).map((b) => b.kode).join(', ')}${barang.length > 20 ? ', …' : ''}`);
   return { jumlah: barang.length };
 }
@@ -197,33 +215,36 @@ async function aksiMassal(db, ids, aksi, idP, oleh = '') {
  */
 async function ambilDariDesty(db, skus, idP, oleh = '') {
   const p = idP || await perusahaan.utama(db);
+  const daftar = (Array.isArray(skus) ? skus : []).slice(0, 500).map(rapikanSku);
+  return stok.denganKunciBarang(db, await idBarangLama(db, daftar, p), async () => ambilDariDestyTerkunci(db, daftar, p, oleh));
+}
+
+async function ambilDariDestyTerkunci(db, daftar, p, oleh) {
   const hasil = { dibuat: [], ditolak: [], foto: [] };
-  for (const mentah of (Array.isArray(skus) ? skus : []).slice(0, 500)) {
-    const sku = rapikanSku(mentah);
+  for (const sku of daftar) {
     const r = await db.prepare('SELECT data FROM sku_tunggu WHERE sku = ? AND perusahaan_id IS NOT DISTINCT FROM ?').get(sku, p);
     if (!r) { hasil.ditolak.push({ sku, alasan: 'Tidak ada data Desty, daftarkan manual.' }); continue; }
     const d = JSON.parse(r.data);
-    await db.exec('SAVEPOINT ambil_desty');
     try {
-      const tambah = async (isian) => {
-        const h = await simpanBarang(db, isian, { perusahaan: p, oleh });
-        if (isian.foto && !(await stok.ambilBarang(db, h.id)).foto) hasil.foto.push({ id: h.id, baris: hasil.foto.length + 1, susulan: { foto: isian.foto } });
-        return h;
-      };
-      if (d.bundle) {
-        if (!d.isi || !d.isi.length) throw new Error('Data isi bundle dari Desty kosong, daftarkan manual.');
-        for (const c of d.isi) if (!await stok.cariBarang(db, c.kode, p)) await tambah({ kode: c.kode, nama: c.nama });
-      }
-      const h = await tambah({ kode: sku, nama: d.nama, harga_jual: d.harga || '', satuan: d.satuan, foto: d.foto });
-      if (d.bundle) await produk.simpanRincian(db, h.id, { jenis: 'bundle', isi: d.isi.map((c) => ({ kode: c.kode, jumlah: c.jumlah })) });
-      await db.prepare('DELETE FROM sku_tunggu WHERE sku = ? AND perusahaan_id IS NOT DISTINCT FROM ?').run(sku, p);
-      await db.exec('RELEASE ambil_desty');
+      await titikSimpan(db, 'ambil_desty', async () => {
+        const tambah = async (isian) => {
+          const h = await simpanBarang(db, isian, { perusahaan: p, oleh });
+          if (isian.foto && !(await stok.ambilBarang(db, h.id)).foto) hasil.foto.push({ id: h.id, baris: hasil.foto.length + 1, susulan: { foto: isian.foto } });
+          return h;
+        };
+        if (d.bundle) {
+          if (!d.isi || !d.isi.length) throw new Error('Data isi bundle dari Desty kosong, daftarkan manual.');
+          for (const c of d.isi) if (!await stok.cariBarang(db, c.kode, p)) await tambah({ kode: c.kode, nama: c.nama });
+        }
+        const h = await tambah({ kode: sku, nama: d.nama, harga_jual: d.harga || '', satuan: d.satuan, foto: d.foto });
+        if (d.bundle) await produk.simpanRincian(db, h.id, { jenis: 'bundle', isi: d.isi.map((c) => ({ kode: c.kode, jumlah: c.jumlah })) });
+        await db.prepare('DELETE FROM sku_tunggu WHERE sku = ? AND perusahaan_id IS NOT DISTINCT FROM ?').run(sku, p);
+      });
       hasil.dibuat.push(sku);
     } catch (e) {
-      await db.exec('ROLLBACK TO ambil_desty'); await db.exec('RELEASE ambil_desty');
-      const fotoBaru = [];
-      for (const f of hasil.foto) { if (await db.prepare('SELECT 1 AS x FROM barang WHERE id = ?').get(f.id)) fotoBaru.push(f); }
-      hasil.foto = fotoBaru;
+      const tetap = [];
+      for (const f of hasil.foto) if (await db.prepare('SELECT 1 AS x FROM barang WHERE id = ?').get(f.id)) tetap.push(f);
+      hasil.foto = tetap;
       hasil.ditolak.push({ sku, alasan: e.message });
     }
   }
@@ -246,4 +267,4 @@ async function unduhFotoSusulan(db, folder, rincian, ambilFoto = fetch) {
   return gagal;
 }
 
-module.exports = { periksaUnik, aksiMassal, ambilDariDesty, unduhFotoSusulan, periksaZipFoto, simpanZipFoto, rapikanSku, simpanBarang, simpanRincianSilang, simpanBundle };
+module.exports = { periksaUnik, aksiMassal, ambilDariDesty, idBarangLama, unduhFotoSusulan, periksaZipFoto, simpanZipFoto, rapikanSku, simpanBarang, simpanRincianSilang, simpanBundle };

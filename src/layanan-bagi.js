@@ -91,12 +91,16 @@ function sqlIkut(jenis, alias, lingkup) {
   const n = parseInt(lingkup, 10) || 0;
   return n === 0 ? '' : `${sqlPersen(jenis, alias, n)} > 0`;
 }
-const ikut = async (db, jenis, refId, lingkup) => (parseInt(lingkup, 10) || 0) === 0 || (await persenUntuk(db, jenis, refId, parseInt(lingkup, 10))) > 0;
+const ikut = async (db, jenis, refId, lingkup) => (parseInt(lingkup, 10) || 0) === 0 || await persenUntuk(db, jenis, refId, parseInt(lingkup, 10)) > 0;
 
 // ---------- Pola pembagian tersimpan ----------
 async function daftarPola(db, { semua = false } = {}) {
-  const daftar = await db.prepare(`SELECT id, nama, aktif FROM pola_bagi ${semua ? '' : 'WHERE aktif = 1'} ORDER BY aktif DESC, nama`).all();
-  return await Promise.all(daftar.map(async (p) => { const bagi = await ambil(db, 'pola', p.id); return { ...p, bagi, tulisan: tulis(bagi) }; }));
+  const hasil = [];
+  for (const p of await db.prepare(`SELECT id, nama, aktif FROM pola_bagi ${semua ? '' : 'WHERE aktif = 1'} ORDER BY aktif DESC, nama`).all()) {
+    const bagi = await ambil(db, 'pola', p.id);
+    hasil.push({ ...p, bagi, tulisan: tulis(bagi) });
+  }
+  return hasil;
 }
 
 async function simpanPola(db, id, isian) {

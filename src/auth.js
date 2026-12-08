@@ -1,5 +1,6 @@
 const crypto = require('node:crypto');
 const { sekarang } = require('./waktu');
+const { denganKunci } = require('./db');
 
 const UMUR_SESI = 30 * 24 * 60 * 60 * 1000; // 30 hari
 const NAMA_KUKI = 'dpo_sesi';
@@ -11,13 +12,11 @@ function acakSandi(sandi) {
   return `${garam}:${hasil}`;
 }
 
+/** scrypt async: tidak menahan permintaan lain selama ~50 ms hitungan sandi. */
 async function cocokSandi(sandi, tersimpan) {
   const [garam, hasil] = String(tersimpan || '').split(':');
   if (!garam || !hasil) return false;
-  // scrypt async agar tidak memblokir event loop saat banyak orang masuk bersamaan.
-  const coba = await new Promise((selesai, tolak) => {
-    crypto.scrypt(String(sandi), garam, 64, (err, kunci) => err ? tolak(err) : selesai(kunci));
-  });
+  const coba = await new Promise((selesai, tolak) => crypto.scrypt(String(sandi), garam, 64, (e, k) => (e ? tolak(e) : selesai(k))));
   const asli = Buffer.from(hasil, 'hex');
   return asli.length === coba.length && crypto.timingSafeEqual(asli, coba);
 }
@@ -58,19 +57,22 @@ async function buatPengguna(db, isian) {
  * bagi pemakai aplikasi, akun tertinggi yang terlihat adalah admin / direktur mereka sendiri.
  */
 async function daftarPengguna(db, { denganPengembang = false } = {}) {
-  return (await db.prepare(`SELECT id, username, nama, peran, aktif, dibuat, pengembang FROM pengguna ${denganPengembang ? '' : 'WHERE pengembang = 0'} ORDER BY id`).all()).map((p) => (denganPengembang ? p : { ...p, pengembang: undefined }));
+  return (await db.prepare(`SELECT id, username, nama, peran, aktif, dibuat, pengembang FROM pengguna ${denganPengembang ? '' : 'WHERE pengembang = 0'} ORDER BY id`).all())
+    .map((p) => (denganPengembang ? p : { ...p, pengembang: undefined }));
 }
 
 async function ubahPengguna(db, id, { nama, sandi, peran, aktif }, idSendiri) {
-  const p = await db.prepare('SELECT * FROM pengguna WHERE id = ?').get(id);
-  if (!p) throw new Error('Pengguna tidak ditemukan.');
-  const d = await periksaIsian(db, { username: p.username, nama: nama ?? p.nama, sandi, peran: peran ?? p.peran }, { sandiWajib: false });
-  const aktifBaru = aktif === undefined ? p.aktif : (aktif ? 1 : 0);
-  if (id === idSendiri && (d.peran !== 'admin' || !aktifBaru)) throw new Error('Tidak bisa menurunkan atau menonaktifkan akun sendiri.');
-  await db.prepare('UPDATE pengguna SET nama = ?, peran = ?, aktif = ?, sandi = ? WHERE id = ?')
-    .run(d.nama, d.peran, aktifBaru, sandi ? acakSandi(sandi) : p.sandi, id);
-  // Ganti sandi / dinonaktifkan -> semua perangkat yang masih masuk dikeluarkan.
-  if (sandi || !aktifBaru) await db.prepare('DELETE FROM sesi WHERE pengguna_id = ?').run(id);
+  return denganKunci(db, 'pengguna', id, async () => {
+    const p = await db.prepare('SELECT * FROM pengguna WHERE id = ?').get(id);
+    if (!p) throw new Error('Pengguna tidak ditemukan.');
+    const d = await periksaIsian(db, { username: p.username, nama: nama ?? p.nama, sandi, peran: peran ?? p.peran }, { sandiWajib: false });
+    const aktifBaru = aktif === undefined ? p.aktif : (aktif ? 1 : 0);
+    if (id === idSendiri && (d.peran !== 'admin' || !aktifBaru)) throw new Error('Tidak bisa menurunkan atau menonaktifkan akun sendiri.');
+    await db.prepare('UPDATE pengguna SET nama = ?, peran = ?, aktif = ?, sandi = ? WHERE id = ?')
+      .run(d.nama, d.peran, aktifBaru, sandi ? acakSandi(sandi) : p.sandi, id);
+    // Ganti sandi / dinonaktifkan -> semua perangkat yang masih masuk dikeluarkan.
+    if (sandi || !aktifBaru) await db.prepare('DELETE FROM sesi WHERE pengguna_id = ?').run(id);
+  });
 }
 
 /**
@@ -79,7 +81,7 @@ async function ubahPengguna(db, id, { nama, sandi, peran, aktif }, idSendiri) {
  */
 async function gantiSandiSendiri(db, idPengguna, lama, baru, tokenSekarang) {
   const p = await db.prepare('SELECT * FROM pengguna WHERE id = ?').get(idPengguna);
-  if (!p || !(await cocokSandi(lama, p.sandi))) throw new Error('Kata sandi lama salah.');
+  if (!p || !await cocokSandi(lama, p.sandi)) throw new Error('Kata sandi lama salah.');
   if (String(baru || '').length < 8) throw new Error('Kata sandi baru minimal 8 karakter.');
   if (String(baru) === String(lama)) throw new Error('Kata sandi baru harus berbeda dari yang lama.');
   await db.prepare('UPDATE pengguna SET sandi = ? WHERE id = ?').run(acakSandi(baru), idPengguna);
@@ -87,10 +89,10 @@ async function gantiSandiSendiri(db, idPengguna, lama, baru, tokenSekarang) {
 }
 
 async function masuk(db, username, sandi) {
-  const p = await db.prepare('SELECT * FROM pengguna WHERE username = ?').get(String(username || '').trim().toLowerCase());
+  const p = await db.prepare('SELECT * FROM pengguna WHERE username = ?').get(String(username || '').trim());
   // Username yang tidak ada tetap dihitung seperti biasa, supaya lama jawabannya tidak membocorkan username mana yang terdaftar.
   if (!p) { await cocokSandi(sandi, SANDI_TIRUAN); return null; }
-  if (!p.aktif || !(await cocokSandi(sandi, p.sandi))) return null;
+  if (!p.aktif || !await cocokSandi(sandi, p.sandi)) return null;
   const token = crypto.randomBytes(32).toString('hex');
   await db.prepare('DELETE FROM sesi WHERE kedaluwarsa < ?').run(Date.now());
   await db.prepare('INSERT INTO sesi (token, pengguna_id, kedaluwarsa) VALUES (?, ?, ?)').run(token, p.id, Date.now() + UMUR_SESI);
@@ -104,7 +106,7 @@ async function masuk(db, username, sandi) {
 async function cekPengelola(db, username, sandi) {
   const p = await db.prepare('SELECT * FROM pengguna WHERE username = ?').get(String(username || '').trim().toLowerCase());
   if (!p) { await cocokSandi(sandi, SANDI_TIRUAN); return null; }
-  if (!p.aktif || p.peran !== 'admin' || !(await cocokSandi(sandi, p.sandi))) return null;
+  if (!p.aktif || p.peran !== 'admin' || !await cocokSandi(sandi, p.sandi)) return null;
   return { id: p.id, nama: p.nama };
 }
 
@@ -128,9 +130,7 @@ function bacaKuki(req) {
 }
 
 function pasangKuki(req, res, token) {
-  // Hanya req.secure yang dipercaya: Express menurunkannya dari TRUST_PROXY yang benar.
-  // Kepala x-forwarded-proto mentah tidak dipercaya karena bisa dipalsukan klien.
-  const aman = !!req.secure;
+  const aman = !!req.secure; // x-forwarded-proto mentah bisa dipalsukan; req.secure mengikuti TRUST_PROXY
   const umur = token ? Math.floor(UMUR_SESI / 1000) : 0;
   res.setHeader('Set-Cookie', `${NAMA_KUKI}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${umur}${aman ? '; Secure' : ''}`);
 }
@@ -138,11 +138,7 @@ function pasangKuki(req, res, token) {
 /** Pembatas percobaan masuk: maksimal 8 kali salah per 15 menit per alamat. */
 function buatPembatas(maks = 8, jendela = 15 * 60 * 1000) {
   const catatan = new Map();
-  // Bersihkan catatan yang sudah kedaluwarsa supaya memori tidak menumpuk.
-  const bersih = () => {
-    const now = Date.now();
-    for (const [k, c] of catatan) if (now - c.mulai > jendela) catatan.delete(k);
-  };
+  const bersih = () => { const kini = Date.now(); for (const [k, c] of catatan) if (kini - c.mulai > jendela) catatan.delete(k); }; // kunci yang tak kembali tidak menumpuk
   return {
     diblokir(kunci) {
       bersih();

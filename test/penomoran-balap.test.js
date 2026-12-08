@@ -28,8 +28,8 @@ test('kasir: 15 penjualan bersamaan mendapat nomor yang berbeda', async () => {
   const kasir = { id: 1, nama: 'Kasir', lingkup: idP };
   const jaga = await pos.mulaiJaga(db, { toko_id: toko, uang_awal: 0 }, kasir);
 
-  const hasil = await Promise.all(Array.from({ length: 15 }, () =>
-    pos.jual(db, jaga, { items: [{ barang_id: brg, jumlah: 1 }], cara_bayar: 'tunai', dibayar: 5000 }, kasir)));
+  const hasil = await Promise.all(Array.from({ length: 15 }, async () =>
+    await pos.jual(db, jaga, { items: [{ barang_id: brg, jumlah: 1 }], cara_bayar: 'tunai', dibayar: 5000 }, kasir)));
 
   const nomor = hasil.map((f) => f.nomor);
   assert.strictEqual(new Set(nomor).size, nomor.length, `nomor kembar: ${nomor.sort().join(', ')}`);
@@ -53,7 +53,7 @@ test('PO: 12 PO diterbitkan bersamaan mendapat nomor yang berbeda', async () => 
       pemasok_id: pemasok, tanggal: '2026-12-04', items: [{ kode: 'BLP2', jumlah: 1, harga: 1000 }], perusahaan_id: idP,
     }, 'uji'));
   }
-  const nomor = await Promise.all(draf.map((id) => po.pesan(db, id, 'uji')));
+  const nomor = await Promise.all(draf.map(async (id) => await po.pesan(db, id, 'uji')));
   assert.strictEqual(new Set(nomor).size, nomor.length, `nomor kembar: ${nomor.sort().join(', ')}`);
   assert.strictEqual((await db.prepare("SELECT COUNT(*) AS n FROM po WHERE nomor IS NOT NULL").get()).n, 12);
   const awalan = nomor[0].slice(0, nomor[0].lastIndexOf('/') + 1);

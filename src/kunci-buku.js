@@ -1,12 +1,20 @@
+// Tutup buku: setelah buku ditutup sampai tanggal tertentu, dokumen keuangan bertanggal itu atau sebelumnya
+// tidak bisa lagi dibuat, dibatalkan, atau dihapus. Diatur di menu Keuangan > Buku Besar.
+// Ada dua tingkat (dipakai bersamaan, yang berlaku adalah tanggal yang paling akhir):
+//   - tanggal untuk SEMUA perusahaan (pengaturan buku_tutup_sampai), diatur direktur / admin;
+//   - tanggal milik SATU perusahaan (perusahaan.tutup_sampai).
+// Yang TIDAK ikut terkunci: data dari file marketplace (pesanan, pencairan) dan gerak stok gudang.
 const { nilaiPengaturan, simpanPengaturan } = require('./db');
 
 const sah = (t) => (/^\d{4}-\d{2}-\d{2}$/.test(String(t || '')) && !Number.isNaN(Date.parse(t)) ? String(t) : '');
 const tampil = (t) => t.split('-').reverse().join('-');
 
+/** Tanggal tutup buku untuk semua perusahaan. */
 async function tutupSampai(db) {
   return sah(await nilaiPengaturan(db, 'buku_tutup_sampai'));
 }
 
+/** Tanggal tutup buku yang berlaku untuk satu perusahaan (yang paling akhir dari tanggal bersama dan tanggalnya sendiri). */
 async function tutupPerusahaan(db, idPerusahaan) {
   const p = await db.prepare('SELECT nama, tutup_sampai FROM perusahaan WHERE id = ?').get(parseInt(idPerusahaan, 10) || 0);
   const sendiri = p ? sah(p.tutup_sampai) : '';
@@ -14,6 +22,11 @@ async function tutupPerusahaan(db, idPerusahaan) {
   return { nama: p ? p.nama : '', sendiri, bersama, berlaku: sendiri > bersama ? sendiri : bersama };
 }
 
+/**
+ * Lempar kesalahan kalau `tanggal` berada di periode yang bukunya sudah ditutup.
+ * `untuk` = nomor perusahaan atau daftar nomor perusahaan pemilik dokumennya. Tanpa `untuk`, hanya tanggal bersama
+ * yang diperiksa (pemanggil yang tahu perusahaannya memeriksa lagi dengan `untuk`).
+ */
 async function pastikanTerbuka(db, tanggal, untuk) {
   const tgl = String(tanggal || '').slice(0, 10);
   if (!tgl) return;
@@ -30,6 +43,7 @@ async function pastikanTerbuka(db, tanggal, untuk) {
   }
 }
 
+/** Tutup buku sampai `tanggal`. `perusahaan` = 0: untuk semua perusahaan; selain itu hanya perusahaan itu. Kosong = buka kembali. */
 async function aturTutup(db, tanggal, perusahaan = 0) {
   const t = String(tanggal || '');
   if (t && !sah(t)) throw new Error('Tanggal tutup buku tidak sah.');
@@ -41,10 +55,9 @@ async function aturTutup(db, tanggal, perusahaan = 0) {
   return t;
 }
 
+/** Ringkasan untuk layar: tanggal bersama dan tanggal tiap perusahaan. */
 async function daftarTutup(db) {
-  const bersama = await tutupSampai(db);
-  const rows = await db.prepare('SELECT id, nama, tutup_sampai FROM perusahaan WHERE aktif = 1 ORDER BY nama').all();
-  return { bersama, perusahaan: rows.map((p) => ({ id: p.id, nama: p.nama, sendiri: sah(p.tutup_sampai) })) };
+  return { bersama: await tutupSampai(db), perusahaan: (await db.prepare('SELECT id, nama, tutup_sampai FROM perusahaan WHERE aktif = 1 ORDER BY nama').all()).map((p) => ({ id: p.id, nama: p.nama, sendiri: sah(p.tutup_sampai) })) };
 }
 
 module.exports = { tutupSampai, tutupPerusahaan, pastikanTerbuka, aturTutup, daftarTutup };

@@ -32,7 +32,7 @@ async function penghitungHpp(db) {
   const menurutId = new Map();
   // Kode yang sama bisa ada di beberapa perusahaan, jadi kuncinya "perusahaan|kode".
   for (const b of await db.prepare('SELECT id, kode, modal, jenis, perusahaan_id FROM barang').all()) { barang.set(`${b.perusahaan_id}|${b.kode.toLowerCase()}`, b); menurutId.set(b.id, b); }
-  const milikPesanan = (orderId) => require('./layanan-perusahaan').milikPesanan(db, orderId);
+  const milikPesanan = async (orderId) => await require('./layanan-perusahaan').milikPesanan(db, orderId);
   const isiBundle = new Map();
   for (const i of await db.prepare('SELECT bundle_id, barang_id, jumlah FROM bundle_isi').all()) {
     if (!isiBundle.has(i.bundle_id)) isiBundle.set(i.bundle_id, []);
@@ -57,7 +57,7 @@ async function penghitungHpp(db) {
       if (!m) lengkap = false;
       total += m * d.jumlah;
     }
-    const pemilik = potret.length ? 0 : milikPesanan(orderId);
+    const pemilik = potret.length ? 0 : await milikPesanan(orderId);
     for (const it of await ambilItem.all(orderId)) {
       const kode = pecahSku(it.sku);
       if (!kode.length) lengkap = false;
@@ -110,7 +110,7 @@ async function laporanKeuangan(db, { bulan, toko = '', perusahaan = 0 } = {}) {
 
   // 1. Pesanan selesai: uangnya cair di bulan ini.
   let tanpaModal = 0;
-  const selesai = await db.prepare(`SELECT ${kolom} FROM orders o WHERE o.status = 'selesai' AND o.cair_pada LIKE ? ${saring} ORDER BY o.cair_pada DESC, o.id DESC`)
+  const selesai = await db.prepare(`SELECT ${kolom} FROM orders o WHERE o.status = 'selesai' AND o.cair_pada ILIKE ? ESCAPE '' ${saring} ORDER BY o.cair_pada DESC, o.id DESC`)
     .all(`${bln}%`, ...nilaiToko);
   for (const o of selesai) {
     const h = await hpp(o.id);
@@ -138,7 +138,7 @@ async function laporanKeuangan(db, { bulan, toko = '', perusahaan = 0 } = {}) {
   }
 
   // 2. Retur yang barangnya diterima di bulan ini.
-  for (const o of await db.prepare(`SELECT ${kolom}, o.retur_kondisi FROM orders o WHERE o.retur_diterima_pada LIKE ? ${saring}`).all(`${bln}%`, ...nilaiToko)) {
+  for (const o of await db.prepare(`SELECT ${kolom}, o.retur_kondisi FROM orders o WHERE o.retur_diterima_pada ILIKE ? ESCAPE '' ${saring}`).all(`${bln}%`, ...nilaiToko)) {
     // Pesanan tanpa catatan rijek (misalnya SKU-nya kosong) tetap dihitung rugi sebesar modalnya.
     const rugi = o.retur_kondisi === 'rijek' ? (await rijek.rugiRetur(db, o.id) ?? (await hpp(o.id)).total) : 0;
     // Dus pesanan retur tidak kembali ke stok: nilainya menjadi beban, apa pun kondisi barangnya.
@@ -152,7 +152,7 @@ async function laporanKeuangan(db, { bulan, toko = '', perusahaan = 0 } = {}) {
   // 2b. Uang kembali tanpa barang kembali (dari Desty) yang selesai di bulan ini: barangnya tidak kembali dan uangnya
   // tidak cair, jadi modalnya menjadi rugi. Pesanan yang tetap cair (uang kembali sebagian) sudah dihitung di bagian 1.
   const returUang = { pesanan: 0, rugi: 0 };
-  for (const o of await db.prepare(`SELECT ${kolom} FROM orders o WHERE ${syaratRugiUang()} AND o.retur_tb_pada LIKE ? ${saring}`).all(`${bln}%`, ...nilaiToko)) {
+  for (const o of await db.prepare(`SELECT ${kolom} FROM orders o WHERE ${syaratRugiUang()} AND o.retur_tb_pada ILIKE ? ESCAPE '' ${saring}`).all(`${bln}%`, ...nilaiToko)) {
     const rugi = (await hpp(o.id)).total;
     for (const w of [total, wadahToko(o)]) { w.rijek++; w.rugiRijek += rugi; }
     returUang.pesanan++; returUang.rugi += rugi;
@@ -190,7 +190,7 @@ async function laporanKeuangan(db, { bulan, toko = '', perusahaan = 0 } = {}) {
     tanpaModal,
     belumCair: { pesanan: jalan.n, nilai: jalan.nilai },
     // Perkiraan pajak dari nilai jual bulan ini, memakai tarif di Admin > Pengaturan Pajak.
-    pajak: (async () => {
+    pajak: await (async () => {
       const p = { ...await ambilPajak(db, perusahaan), ...perkiraanPajak(await ambilPajak(db, perusahaan), total.nilaiJual) };
       // PPN masukan = PPN yang dibayar ke pemasok (dari tagihan bulan ini). Hanya usaha PKP yang bisa mengkreditkannya.
       p.ppnMasukan = await require('./layanan-tagihan').ppnMasukan(db, bln, perusahaan);

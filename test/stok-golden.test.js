@@ -1,4 +1,4 @@
-// Kebenaran batched stok: kebutuhanMasuk() harus menghasilkan peta yang IDENTIK dengan
+// Kebenaran batched stok: daftarStok() (kolom dibutuhkan) harus menghasilkan peta yang IDENTIK dengan
 // algoritme per-pesanan lama (kebutuhanOrder() + kemasanUntuk() dijumlahkan per pesanan).
 // Tes ini mengunci refactor N+1 di layanan-stok.js: kalau implementasi batched menyimpang
 // (mis. lupa dus, bundle, atau potret), tes ini gagal.
@@ -15,7 +15,7 @@ function petaSama(a, b) {
   return { ok: true };
 }
 
-test('kebutuhanMasuk identik dengan loop per-pesanan (bundle, dus, potret)', async () => {
+test('dibutuhkan di daftarStok identik dengan loop per-pesanan (bundle, dus, potret)', async () => {
   const { db, idP } = await dbUji();
   const P = idP;
 
@@ -57,9 +57,9 @@ test('kebutuhanMasuk identik dengan loop per-pesanan (bundle, dus, potret)', asy
     tambah(dus);
   }
 
-  const batched = await stok.kebutuhanMasuk(db);
+  // daftarStok menjumlahkan kebutuhan semua pesanan masuk sekaligus
+  const batched = new Map((await stok.daftarStok(db)).baris.filter((b) => b.dibutuhkan).map((b) => [b.id, b.dibutuhkan]));
   const hasil = petaSama(batched, ref);
   assert.ok(hasil.ok, hasil.alasan);
 
-  await db.close();
 });
