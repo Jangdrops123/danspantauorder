@@ -25,6 +25,8 @@ const AKSI = [
   [/^\/pos\/jaga\/mulai$/, 'Kasir: mulai jaga'],
   [/^\/pos\/jaga\/selesai$/, 'Kasir: selesai jaga'],
   [/^\/pos\/jual\/\d+\/batal$/, 'Kasir: batalkan penjualan'],
+  [/^\/pos\/jual\/\d+\/ubah$/, 'Kasir: ubah pelanggan/catatan penjualan'],
+  [/^\/pos\/jual\/\d+\/batal-riwayat$/, 'Kasir: batalkan penjualan (riwayat)'],
   [/^\/lokasi$/, 'Tambah lokasi rak', 'stok'],
   [/^\/lokasi\/berurutan$/, 'Tambah banyak lokasi rak', 'stok'],
   [/^\/lokasi\/\d+$/, 'Ubah lokasi rak', 'stok'],

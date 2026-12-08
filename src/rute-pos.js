@@ -1,4 +1,5 @@
-const { bolehModal } = require('./layanan-peran');
+const peran = require('./layanan-peran');
+const { bolehModal } = peran;
 const pos = require('./layanan-pos');
 const auth = require('./auth');
 const pelanggan = require('./layanan-pelanggan');
@@ -42,12 +43,17 @@ function pasangRutePos(r, db, khususAdmin, butuh) {
     const j = await pos.jagaAktif(db, req.pengguna.id);
     res.json(j ? await pos.daftarJual(db, { jaga_id: j.id, batas: 200 }) : []);
   });
-  r.get('/pos/jual/:id', butuh('kasir', 'kasir-laporan'), async (req, res) => {
-    const f = await pos.detailJual(db, id(req), { denganHpp: bolehModal(req) });
-    // Faktur perusahaan lain diperlakukan seperti tidak ada.
-    if (req.lingkup !== 0 && f.perusahaan_id !== req.lingkup) return res.status(404).json({ pesan: 'Penjualan tidak ditemukan.' });
+  // Faktur perusahaan lain diperlakukan seperti tidak ada (null = sudah dijawab 404).
+  const jualSaya = async (req, res, opsi) => {
+    const f = await pos.detailJual(db, id(req), opsi);
+    if (req.lingkup !== 0 && f.perusahaan_id !== req.lingkup) { res.status(404).json({ pesan: 'Penjualan tidak ditemukan.' }); return null; }
+    return f;
+  };
+  r.get('/pos/jual/:id', butuh('kasir', 'kasir-laporan', 'kasir-riwayat'), async (req, res) => {
+    const f = await jualSaya(req, res, { denganHpp: bolehModal(req) });
+    if (!f) return undefined;
     // Kasir hanya boleh membuka fakturnya sendiri pada giliran yang sedang berjalan.
-    if (!(req.izin === null || req.izin.includes('kasir-laporan'))) {
+    if (!peran.boleh(req.izin, 'kasir-laporan', 'kasir-riwayat')) {
       const j = await pos.jagaAktif(db, req.pengguna.id);
       if (!j || f.jaga_id !== j.id) return res.status(403).json({ pesan: 'Faktur ini bukan dari giliran jaga yang sedang berjalan.' });
     }
@@ -64,8 +70,23 @@ function pasangRutePos(r, db, khususAdmin, butuh) {
     return res.json({ faktur: f, jaga: await pos.jagaAktif(db, req.pengguna.id) });
   });
 
+  // Kasir > Riwayat Penjualan: penjualan semua tanggal. Ubah pelanggan/catatan dan batal butuh izin "kasir-riwayat-ubah"
+  // (tanpa sandi admin; giliran yang sudah ditutup juga boleh). Tanpa HPP/laba dan angka laci.
+  r.get('/pos/riwayat', butuh('kasir-riwayat'), async (req, res) => res.json({
+    jual: await pos.daftarJual(db, { dari: req.query.dari, sampai: req.query.sampai, cari: String(req.query.cari || ''), lingkup: req.lingkup }),
+    bolehUbah: peran.boleh(req.izin, 'kasir-riwayat-ubah'),
+  }));
+  r.post('/pos/jual/:id/ubah', butuh('kasir-riwayat-ubah'), async (req, res) => {
+    if (!await jualSaya(req, res)) return undefined;
+    return res.json(await pos.ubahJual(db, id(req), { pelanggan_id: req.body.pelanggan_id, pelanggan: req.body.pelanggan, catatan: req.body.catatan }));
+  });
+  r.post('/pos/jual/:id/batal-riwayat', butuh('kasir-riwayat-ubah'), async (req, res) => {
+    if (!await jualSaya(req, res)) return undefined;
+    return res.json(await pos.batalJual(db, id(req), { alasan: req.body.alasan }, req.pengguna.nama, { bolehTertutup: true }));
+  });
+
   // Kasir > Pelanggan. Kasir juga boleh mencari & menambah dari layar kasir; ubah / nonaktifkan hanya menu Pelanggan.
-  r.get('/pelanggan', butuh('pelanggan', 'kasir'), async (req, res) => res.json(await pelanggan.daftar(db, { cari: String(req.query.cari || '') })));
+  r.get('/pelanggan', butuh('pelanggan', 'kasir', 'kasir-riwayat-ubah'), async (req, res) => res.json(await pelanggan.daftar(db, { cari: String(req.query.cari || '') })));
   r.post('/pelanggan', butuh('pelanggan', 'kasir'), async (req, res) => res.json({ id: await pelanggan.simpan(db, 0, req.body) }));
   r.post('/pelanggan/:id', butuh('pelanggan'), async (req, res) => res.json({ id: await pelanggan.simpan(db, id(req), req.body) }));
 
