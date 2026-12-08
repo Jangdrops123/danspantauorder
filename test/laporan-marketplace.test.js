@@ -25,6 +25,19 @@ test('mp barang sku gabungan', async () => {
   assert.strictEqual(angka(l, 'Omzet'), 250);
 });
 
+test('marketplace satu baris per barang', async () => {
+  const { db, idP } = await dbUji();
+  const t = await toko(db, 'T', idP);
+  await pesanan(db, t, 300, {}, [['A', 2, 100], ['B', 1, 100]]);
+  await pesanan(db, t, 50, {}, []); // tanpa item
+  const l = await lap.laporan(db, 'marketplace', HARI);
+  assert.deepStrictEqual(l.kolom.map((k) => k.judul), ['No. pesanan', 'Tanggal', 'Marketplace', 'Toko', 'Barang', 'Qty', 'Total', 'Status', 'Tanda']);
+  const rows = l.baris.map((b) => [b.barang ?? null, b.qty ?? null, b.total ?? null]);
+  assert.deepStrictEqual(rows.sort((x, y) => String(x[0]).localeCompare(String(y[0]))), [['A', 2, 300], ['B', 1, null], [null, null, 50]]);
+  assert.strictEqual(l.total_baris, 3);
+  assert.strictEqual(angka(l, 'Nilai bersih'), 350); // ringkasan tidak berubah
+});
+
 test('mp per perusahaan', async () => {
   const { db, idP } = await dbUji();
   const lain = Number((await db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Dua', '2026-12-01')").run()).lastInsertRowid);

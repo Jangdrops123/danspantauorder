@@ -317,6 +317,7 @@ async function laporanMarketplace(db, opsi) {
   const { sql: dari_, nilai } = dariPesanan(TGL_PESANAN, opsi);
   const BATAL = SQL_BATAL; const BERSIH = SQL_BERSIH;
   const BELUM = `(o.mp_belum_bayar = 1 AND NOT ${BATAL})`;
+  const perBarang = dari_.replace('FROM orders o WHERE', 'FROM orders o LEFT JOIN order_items i ON i.order_id = o.id WHERE');
   const r = await db.prepare(`SELECT COUNT(*) AS pesanan, COALESCE(SUM(CASE WHEN ${BERSIH} THEN o.total END), 0) AS bersih,
       SUM((${BATAL})::int) AS batal, SUM((${BELUM})::int) AS belum, SUM((o.status = 'retur' OR o.mp_retur = 1)::int) AS retur ${dari_}`).get(...nilai);
   const rekap = await db.prepare(`SELECT o.marketplace, COALESCE((SELECT x.nama FROM toko x WHERE x.id = o.toko_id), '-') AS toko, COUNT(*) AS n, SUM(o.total) AS nilai
@@ -325,12 +326,14 @@ async function laporanMarketplace(db, opsi) {
     ringkasan: [angka('Pesanan', r.pesanan), rupiah('Nilai bersih', r.bersih), angka('Batal', r.batal), angka('Belum dibayar', r.belum), angka('Retur', r.retur)],
     rekap: { judul: 'Per marketplace dan toko (tanpa batal dan belum dibayar)', kolom: [{ judul: 'Marketplace', format: 'teks' }, { judul: 'Toko', format: 'teks' }, { judul: 'Pesanan', format: 'angka' }, { judul: 'Nilai', format: 'rupiah' }],
       baris: rekap.map((x) => [x.marketplace, x.toko, x.n, x.nilai]) },
-    kolom: [k('no', 'No. pesanan'), k('tanggal', 'Tanggal'), k('marketplace', 'Marketplace'), k('toko', 'Toko'), k('barang', 'Barang'), k('total', 'Total', 'rupiah'), k('status', 'Status'), k('tanda', 'Tanda')],
-    total_baris: r.pesanan,
+    kolom: [k('no', 'No. pesanan'), k('tanggal', 'Tanggal'), k('marketplace', 'Marketplace'), k('toko', 'Toko'), k('barang', 'Barang'), k('qty', 'Qty', 'angka'), k('total', 'Total', 'rupiah'), k('status', 'Status'), k('tanda', 'Tanda')],
+    // Rincian satu baris per barang; Total hanya di baris pertama tiap pesanan supaya jumlahnya di Excel tidak dobel.
+    total_baris: (await db.prepare(`SELECT COUNT(*) AS n ${perBarang}`).get(...nilai)).n,
     baris: await db.prepare(`SELECT o.no_pesanan AS no, substr(COALESCE(NULLIF(o.waktu_pesanan, ''), o.dibuat), 1, 16) AS tanggal, o.marketplace,
-        (SELECT x.nama FROM toko x WHERE x.id = o.toko_id) AS toko, (SELECT string_agg(i.sku || ' x' || i.jumlah, ', ' ORDER BY i.id) FROM order_items i WHERE i.order_id = o.id) AS barang,
-        o.total, o.status, CASE WHEN ${BATAL} THEN 'Batal' WHEN ${BELUM} THEN 'Belum dibayar' WHEN o.status = 'retur' OR o.mp_retur = 1 THEN 'Retur' ELSE '' END AS tanda
-      ${dari_} ORDER BY tanggal DESC LIMIT ?`).all(...nilai, opsi.batas),
+        (SELECT x.nama FROM toko x WHERE x.id = o.toko_id) AS toko, i.sku AS barang, i.jumlah AS qty,
+        CASE WHEN i.id IS NULL OR i.id = (SELECT MIN(x.id) FROM order_items x WHERE x.order_id = o.id) THEN o.total END AS total,
+        o.status, CASE WHEN ${BATAL} THEN 'Batal' WHEN ${BELUM} THEN 'Belum dibayar' WHEN o.status = 'retur' OR o.mp_retur = 1 THEN 'Retur' ELSE '' END AS tanda
+      ${perBarang} ORDER BY tanggal DESC, o.id, i.id LIMIT ?`).all(...nilai, opsi.batas),
   };
 }
 

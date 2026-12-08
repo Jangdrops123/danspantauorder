@@ -19,7 +19,7 @@ function periodeCepat(jenis, kini = new Date()) {
 const perusahaanCetak = () => (typeof PERUSAHAAN_AKTIF !== 'undefined' && PERUSAHAAN_AKTIF ? Number(PERUSAHAAN_AKTIF) : undefined);
 
 /** Nilai satu sel menurut formatnya. */
-const isiSel = (v, format) => (format === 'rupiah' ? rp(v) : format === 'angka' ? (Number(v) || 0).toLocaleString('id-ID') : esc(v ?? ''));
+const isiSel = (v, format) => (v == null ? '' : format === 'rupiah' ? rp(v) : format === 'angka' ? (Number(v) || 0).toLocaleString('id-ID') : esc(v ?? ''));
 
 /** HTML laporan (ringkasan + rekap + rincian) — dipakai layar, PDF, dan gambar. `cetak` = tanpa kelas layar. */
 function htmlLaporan(l, cetak = false) {
