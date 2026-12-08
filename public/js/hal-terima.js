@@ -23,9 +23,10 @@ HAL['barang-masuk'] = {
       const muat = async () => {
         info = await api(`/terima?${new URLSearchParams(st)}`);
         document.getElementById('saring-terima').innerHTML = pilSaring([['', 'Semua'], ['draf', 'Draf'], ['selesai', 'Sudah diposting'], ['batal', 'Dibatalkan']], st.status);
+        const pg = potongLayar('barang-masuk', info.baris, muat);
         tabel.innerHTML = info.baris.length ? `<div class="bungkus-tabel"><table>
           <tr><th>Nomor</th><th>Tanggal</th><th>Asal</th><th>Pemasok / surat jalan</th><th class="kanan">Jenis</th><th class="kanan">Jumlah (pcs)</th>${info.bolehHarga ? '<th class="kanan">Nilai</th>' : ''}<th>Status</th><th></th></tr>
-          ${info.baris.map((t) => `<tr>
+          ${pg.baris.map((t) => `<tr>
             <td><b class="mono">${esc(t.nomor || '(draf)')}</b></td><td>${tgl(t.tanggal, false)}</td><td>${esc(t.nama_sumber)}</td>
             <td>${esc(t.pemasok || '-')}${t.referensi || t.nomor_po ? `<br><span class="redup kecil-teks mono">${esc([t.nomor_po, t.referensi].filter(Boolean).join(' · '))}</span>` : ''}</td>
             <td class="kanan">${t.jenis}</td><td class="kanan"><b>${t.total_pcs}</b></td>
@@ -33,7 +34,8 @@ HAL['barang-masuk'] = {
             <td>${lencana(t.status)}</td>
             <td class="kanan"><button class="tombol kecil ${t.status === 'draf' ? 'utama' : ''}" data-buka="${t.id}">${t.status === 'draf' ? 'Lanjutkan' : 'Lihat'}</button></td>
           </tr>`).join('')}
-        </table></div>` : '<p class="redup">Belum ada dokumen barang masuk yang cocok.</p>';
+        </table></div>${pg.html}` : '<p class="redup">Belum ada dokumen barang masuk yang cocok.</p>';
+        pg.pasang();
       };
       let tunda;
       document.getElementById('cari-terima').addEventListener('input', (e) => { clearTimeout(tunda); tunda = setTimeout(() => { st.cari = e.target.value; muat(); }, 300); });

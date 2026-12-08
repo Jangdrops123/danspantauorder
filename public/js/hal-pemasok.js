@@ -14,9 +14,10 @@ HAL.pemasok = {
 
     const muat = async () => {
       data = await api(`/pemasok?cari=${encodeURIComponent(document.getElementById('cari-pemasok').value)}`);
+      const pg = potongLayar('pemasok', data, muat);
       tabel.innerHTML = data.length ? `<div class="bungkus-tabel"><table>
         <tr><th>Pemasok</th><th>Kontak</th><th class="kanan">Termin</th><th class="kanan">PO</th><th class="kanan">Total pembelian</th><th class="kanan">Hutang</th><th></th></tr>
-        ${data.map((p) => `<tr ${p.aktif ? '' : 'style="opacity:.5"'}>
+        ${pg.baris.map((p) => `<tr ${p.aktif ? '' : 'style="opacity:.5"'}>
           <td><b>${esc(p.nama)}</b>${p.aktif ? '' : ' <span class="lencana s-batal">Nonaktif</span>'}${p.alamat ? `<br><span class="redup kecil-teks">${esc(p.alamat)}</span>` : ''}</td>
           <td>${esc(p.kontak || '-')}${p.telepon ? `<br><span class="mono kecil-teks">${esc(p.telepon)}</span>` : ''}</td>
           <td class="kanan">${p.termin_hari ? `${p.termin_hari} hari` : 'tunai'}</td>
@@ -24,7 +25,8 @@ HAL.pemasok = {
           <td class="kanan">${p.hutang > 0 ? `<b class="galat">${rp(p.hutang)}</b>` : '-'}</td>
           <td class="kanan"><button class="tombol kecil" data-ubah="${p.id}">Ubah</button></td>
         </tr>`).join('')}
-      </table></div>` : '<p class="redup">Belum ada pemasok yang cocok.</p>';
+      </table></div>${pg.html}` : '<p class="redup">Belum ada pemasok yang cocok.</p>';
+      pg.pasang();
     };
 
     const form = (p) => {

@@ -59,7 +59,7 @@ async function daftar(db, { status = '', cari = '', kini = hariIni(), perusahaan
       (SELECT COUNT(*) FROM lampiran l WHERE l.jenis = 'tagihan' AND l.ref_id = t.id) AS lampiran,
       (SELECT nomor FROM po WHERE po.id = t.po_id) AS nomor_po, ${SQL_DIBAYAR} AS dibayar
     FROM tagihan t JOIN pemasok s ON s.id = t.pemasok_id
-    WHERE (? = '' OR t.nomor ILIKE ? ESCAPE '' OR t.no_faktur ILIKE ? ESCAPE '' OR s.nama ILIKE ? ESCAPE '') AND (${idP} = 0 OR t.perusahaan_id = ${idP}) ORDER BY t.batal, t.jatuh_tempo, t.id LIMIT 1000`)
+    WHERE (? = '' OR t.nomor ILIKE ? ESCAPE '' OR t.no_faktur ILIKE ? ESCAPE '' OR s.nama ILIKE ? ESCAPE '') AND (${idP} = 0 OR t.perusahaan_id = ${idP}) ORDER BY t.batal, t.jatuh_tempo, t.id LIMIT 5000`)
     .all(kata, `%${kata}%`, `%${kata}%`, `%${kata}%`)).map((t) => lengkapi(t, kini));
   const hidup = semua.filter((t) => !t.batal);
   const terbuka = hidup.filter((t) => t.sisa > 0);

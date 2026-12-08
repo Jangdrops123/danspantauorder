@@ -34,7 +34,7 @@ function htmlLaporan(l, cetak = false) {
     ${l.rekap && l.rekap.baris.length ? `<h3>${esc(l.rekap.judul)}</h3>${tabel(l.rekap.kolom, l.rekap.baris)}` : ''}
     <h3>Rincian (${l.total_baris})</h3>
     ${l.baris.length ? tabel(l.kolom, l.baris) : '<p class="redup">Tidak ada data di periode ini.</p>'}
-    ${l.terpotong ? `<p class="redup kecil-teks">Menampilkan ${l.baris.length} dari ${l.total_baris} baris. Excel memuat ${l.total_baris > 20000 ? 'hingga 20.000' : 'semua'} baris.</p>` : ''}`;
+    ${l.terpotong ? `<p class="redup kecil-teks">Menampilkan ${l.dimuat ?? l.baris.length} dari ${l.total_baris} baris. Excel memuat ${l.total_baris > 20000 ? 'hingga 20.000' : 'semua'} baris.</p>` : ''}`;
 }
 
 const NAMA_KELOMPOK_LAPORAN = { inventaris: 'Inventaris', pembelian: 'Pembelian', marketplace: 'Penjualan Marketplace', offline: 'Penjualan Offline' };
@@ -98,8 +98,14 @@ HAL.laporan = {
         const hasil = await api(`/laporan/${st.jenis}?${kueri()}`);
         if (!masihBerlaku(n)) return;
         data = hasil;
-        document.getElementById('isi-laporan').innerHTML = htmlLaporan(data);
+        gambarLaporan();
       } catch (e) { if (masihBerlaku(n)) { data = null; galat.textContent = e.message; galat.hidden = false; } }
+    };
+    // Rincian di layar dibagi per halaman; PDF / gambar tetap memuat semua baris yang dimuat.
+    const gambarLaporan = () => {
+      const pg = potongLayar('laporan', data.baris, gambarLaporan);
+      document.getElementById('isi-laporan').innerHTML = htmlLaporan({ ...data, baris: pg.baris, dimuat: data.baris.length }) + pg.html;
+      pg.pasang();
     };
     document.getElementById('tab-laporan').onclick = (e) => { const j = e.target.dataset.jenis; if (j) { st.jenis = j; muat(); } };
     document.getElementById('periode-laporan').onclick = (e) => { const c = e.target.dataset.cepat; if (c) { Object.assign(st, { cepat: c }, periodeCepat(c)); muat(); } };

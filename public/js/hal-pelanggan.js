@@ -43,15 +43,17 @@ HAL.pelanggan = {
     const tabel = document.getElementById('tabel-pelanggan');
     const muat = async () => {
       data = await api(`/pelanggan?cari=${encodeURIComponent(document.getElementById('cari-pelanggan').value)}`);
+      const pg = potongLayar('pelanggan', data, muat);
       tabel.innerHTML = data.length ? `<div class="bungkus-tabel"><table>
         <tr><th>Pelanggan</th><th>HP</th><th class="kanan">Transaksi</th><th class="kanan">Total belanja</th><th>Terakhir belanja</th><th></th></tr>
-        ${data.map((p) => `<tr ${p.aktif ? '' : 'style="opacity:.5"'}>
+        ${pg.baris.map((p) => `<tr ${p.aktif ? '' : 'style="opacity:.5"'}>
           <td><b>${esc(p.nama)}</b>${p.aktif ? '' : ' <span class="lencana s-batal">Nonaktif</span>'}${p.catatan ? `<br><span class="redup kecil-teks">${esc(p.catatan)}</span>` : ''}</td>
           <td class="mono">${esc(p.hp || '-')}</td><td class="kanan">${p.transaksi}</td><td class="kanan">${p.total ? rp(p.total) : '-'}</td>
           <td>${esc(p.terakhir || '-')}</td>
           <td class="kanan"><button class="tombol kecil" data-ubah="${p.id}">Ubah</button></td>
         </tr>`).join('')}
-      </table></div>` : '<p class="redup">Belum ada pelanggan yang cocok.</p>';
+      </table></div>${pg.html}` : '<p class="redup">Belum ada pelanggan yang cocok.</p>';
+      pg.pasang();
     };
     let tunda;
     document.getElementById('cari-pelanggan').addEventListener('input', () => { clearTimeout(tunda); tunda = setTimeout(muat, 300); });

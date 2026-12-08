@@ -29,3 +29,13 @@ test('potongHalaman dan perHalaman tersimpan', () => {
   assert.strictEqual(ctx.simpanPerHalaman('x', 9999), 500);
   assert.strictEqual(ctx.perHalamanTersimpan('belum-ada'), 50);
 });
+
+test('potongLayar mengingat halaman, kembali ke 1 bila jumlah baris berubah', () => {
+  ctx.document = { getElementById: () => null };
+  ctx.simpanPerHalaman('uji', 2);
+  const data = [1, 2, 3, 4, 5];
+  assert.deepStrictEqual([...ctx.potongLayar('uji', data, () => {}).baris], [1, 2]);
+  ctx.keadaanLayar.uji.halaman = 3;
+  assert.deepStrictEqual([...ctx.potongLayar('uji', [...data], () => {}).baris], [5]); // jumlah sama: tetap halaman 3
+  assert.deepStrictEqual([...ctx.potongLayar('uji', [1, 2, 3], () => {}).baris], [1, 2]); // jumlah berubah: halaman 1
+});

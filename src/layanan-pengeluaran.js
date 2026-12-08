@@ -181,7 +181,7 @@ async function daftar(db, { bulan = '', kategori = '', status = '', cari = '', k
       k.nama AS kategori, ${SQL_DIBAYAR} AS dibayar, ${bagi.sqlPersen('pengeluaran', 'p', perusahaan)} AS persen,
       (SELECT COUNT(*) FROM lampiran l WHERE l.jenis = 'pengeluaran' AND l.ref_id = p.id) AS lampiran
     FROM pengeluaran p JOIN biaya_kategori k ON k.id = p.kategori_id ${syarat.length ? `WHERE ${syarat.join(' AND ')}` : ''}
-    ORDER BY p.tanggal DESC, p.id DESC LIMIT 1000`).all(...nilai)).map((p) => lengkapi(p, kini));
+    ORDER BY p.tanggal DESC, p.id DESC LIMIT 5000`).all(...nilai)).map((p) => lengkapi(p, kini));
   if (banyak) for (const [i, p] of semua.entries()) semua[i] = { ...p, untuk: bagi.tulis(await bagi.ambil(db, 'pengeluaran', p.id)), bagian_saya: porsi(p, p.jumlah) };
   const saring = { terbuka: (p) => !p.batal && p.sisa > 0, lunas: (p) => p.status === 'lunas', batal: (p) => !!p.batal }[status];
   const baris = saring ? semua.filter(saring) : semua;

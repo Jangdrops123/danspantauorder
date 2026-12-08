@@ -59,7 +59,7 @@ async function daftar(db, { status = '', cari = '', dari = '', sampai = '', deng
       (SELECT COUNT(*) FROM terima_item i WHERE i.terima_id = t.id) AS jenis,
       (SELECT COALESCE(SUM(i.jumlah), 0) FROM terima_item i WHERE i.terima_id = t.id) AS total_pcs,
       (SELECT COALESCE(SUM(i.jumlah * COALESCE(i.harga, 0)), 0) FROM terima_item i WHERE i.terima_id = t.id) AS total_nilai
-    FROM terima t ${syarat.length ? `WHERE ${syarat.join(' AND ')}` : ''} ORDER BY t.id DESC LIMIT 300`).all(...nilai);
+    FROM terima t ${syarat.length ? `WHERE ${syarat.join(' AND ')}` : ''} ORDER BY t.id DESC LIMIT 5000`).all(...nilai);
   for (const b of baris) {
     b.nama_sumber = SUMBER[b.sumber] || b.sumber;
     if (!denganHarga) delete b.total_nilai;

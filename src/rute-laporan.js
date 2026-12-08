@@ -28,7 +28,7 @@ function pasangRuteLaporan(r, db) {
     if (kelompok === 'pembelian') return res.json({ pemasok: await db.prepare('SELECT id, nama FROM pemasok ORDER BY nama').all() });
     return res.json({});
   });
-  r.get('/laporan/:jenis', jaga, async (req, res) => res.json(await ambil(req, 500)));
+  r.get('/laporan/:jenis', jaga, async (req, res) => res.json(await ambil(req, 5000)));
   r.get('/laporan/:jenis/excel', jaga, async (req, res) => {
     const l = await ambil(req, 20000);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');

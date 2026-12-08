@@ -40,9 +40,10 @@ HAL['purchase-order'] = {
       const muat = async () => {
         const d = await api(`/po?${new URLSearchParams(st)}`);
         document.getElementById('saring-po').innerHTML = pilSaring([['', 'Semua'], ...Object.entries(d.status).map(([k, n]) => [k, n, d.hitung[k]])], st.status);
+        const pg = potongLayar('po', d.baris, muat);
         tabel.innerHTML = d.baris.length ? `<div class="bungkus-tabel"><table>
           <tr><th>Nomor</th><th>Tanggal</th><th>Pemasok</th><th>Perkiraan datang</th><th class="kanan">Datang / pesan</th><th>Penerimaan</th><th class="kanan">Nilai</th><th>Status</th><th></th></tr>
-          ${d.baris.map((p) => `<tr ${p.induk_id ? 'class="baris-susulan"' : ''}>
+          ${pg.baris.map((p) => `<tr ${p.induk_id ? 'class="baris-susulan"' : ''}>
             <td><b class="mono">${esc(p.nomor || '(draf)')}</b>${p.induk_id ? `<br><span class="lencana s-dikirim">Susulan</span> <span class="redup kecil-teks mono">${esc(p.induk_nomor || '')}</span>` : ''}</td><td>${tgl(p.tanggal, false)}</td><td>${esc(p.pemasok)}</td>
             <td>${p.tanggal_kirim ? tgl(p.tanggal_kirim, false) : '-'}</td>
             <td class="kanan">${p.total_diterima} / ${p.total_pcs}</td>
@@ -50,7 +51,8 @@ HAL['purchase-order'] = {
             <td>${lencanaDok(p.status, p.nama_status, WARNA)}</td>
             <td class="kanan"><button class="tombol kecil ${p.status === 'draf' ? 'utama' : ''}" data-buka="${p.id}" data-status="${p.status}">${p.status === 'draf' ? 'Lanjutkan' : 'Lihat'}</button></td>
           </tr>`).join('')}
-        </table></div>` : '<p class="redup">Belum ada PO yang cocok.</p>';
+        </table></div>${pg.html}` : '<p class="redup">Belum ada PO yang cocok.</p>';
+        pg.pasang();
       };
       let tunda;
       document.getElementById('cari-po').addEventListener('input', (e) => { clearTimeout(tunda); tunda = setTimeout(() => { st.cari = e.target.value; muat(); }, 300); });

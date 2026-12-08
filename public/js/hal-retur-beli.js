@@ -19,15 +19,17 @@ HAL['retur-pemasok'] = {
       const muat = async () => {
         info = await api(`/retur-beli?${new URLSearchParams(st)}`);
         document.getElementById('saring-rb').innerHTML = pilSaring([['', 'Semua'], ...Object.entries(info.status).map(([k, n]) => [k, n, info.hitung[k]])], st.status);
+        const pg = potongLayar('retur-pemasok', info.baris, muat);
         tabel.innerHTML = info.baris.length ? `<div class="bungkus-tabel"><table>
           <tr><th>Nomor</th><th>Tanggal</th><th>Pemasok</th><th>Alasan</th><th class="kanan">Jumlah (pcs)</th><th class="kanan">Nilai</th><th>Status</th><th></th></tr>
-          ${info.baris.map((r) => `<tr>
+          ${pg.baris.map((r) => `<tr>
             <td><b class="mono">${esc(r.nomor || '(draf)')}</b></td><td>${tgl(r.tanggal, false)}</td><td>${esc(r.pemasok)}</td><td>${esc(r.alasan || '')}</td>
             <td class="kanan"><b>${r.total_pcs}</b></td><td class="kanan">${r.total_nilai ? rp(r.total_nilai) : '-'}</td>
             <td>${lencanaDok(r.status, r.nama_status, WARNA)}${r.nama_penyelesaian ? `<br><span class="redup kecil-teks">${esc(r.nama_penyelesaian)}${r.nilai_selesai ? ` ${rp(r.nilai_selesai)}` : ''}</span>` : ''}</td>
             <td class="kanan"><button class="tombol kecil ${r.status === 'draf' || r.status === 'dikirim' ? 'utama' : ''}" data-buka="${r.id}" data-status="${r.status}">${r.status === 'draf' ? 'Lanjutkan' : r.status === 'dikirim' ? 'Selesaikan' : 'Lihat'}</button></td>
           </tr>`).join('')}
-        </table></div>` : '<p class="redup">Belum ada retur ke pemasok yang cocok.</p>';
+        </table></div>${pg.html}` : '<p class="redup">Belum ada retur ke pemasok yang cocok.</p>';
+        pg.pasang();
       };
       let tunda;
       document.getElementById('cari-rb').addEventListener('input', (e) => { clearTimeout(tunda); tunda = setTimeout(() => { st.cari = e.target.value; muat(); }, 300); });

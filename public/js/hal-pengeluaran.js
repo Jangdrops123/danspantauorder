@@ -41,9 +41,10 @@ HAL.pengeluaran = {
       pilih.innerHTML = `<option value="">Semua kategori</option>${d.kategori.map((k) => `<option value="${k.id}">${esc(k.nama)}${k.aktif ? '' : ' (nonaktif)'}</option>`).join('')}`;
       pilih.value = st.kategori;
       document.getElementById('saring-biaya').innerHTML = pilSaring([['', 'Per bulan'], ['terbuka', 'Belum lunas (semua bulan)', d.hitung.terbuka], ['batal', 'Dibatalkan', d.hitung.batal]], st.status);
+      const pg = potongLayar('pengeluaran', d.baris, gambar);
       tabel.innerHTML = d.baris.length ? `<div class="bungkus-tabel"><table>
         <tr><th>Nomor</th><th>Tanggal</th><th>Kategori</th><th>Keterangan</th><th class="kanan">Jumlah</th><th class="kanan">Sisa</th><th>Status</th><th></th></tr>
-        ${d.baris.map((p) => `<tr ${p.batal ? 'style="opacity:.55"' : ''}>
+        ${pg.baris.map((p) => `<tr ${p.batal ? 'style="opacity:.55"' : ''}>
           <td><b class="mono">${esc(p.nomor)}</b>${p.lampiran ? `<br><span class="redup kecil-teks">${p.lampiran} lampiran</span>` : ''}</td>
           <td>${tgl(p.tanggal, false)}</td><td>${esc(p.kategori)}</td>
           <td>${esc(p.keterangan || '')}${p.penerima ? `<br><span class="redup kecil-teks">ke ${esc(p.penerima)}</span>` : ''}${ketUntuk(p.untuk)}${p.untuk && p.bagian_saya !== p.jumlah ? ` <span class="redup kecil-teks">· bagian di sini ${rp(p.bagian_saya)}</span>` : ''}</td>
@@ -52,7 +53,8 @@ HAL.pengeluaran = {
           <td>${lencanaDok(p.status, p.nama_status, WARNA_LUNAS)}</td>
           <td class="kanan"><button class="tombol kecil ${p.sisa && !p.batal ? 'utama' : ''}" data-buka="${p.id}">${p.sisa && !p.batal ? 'Bayar / lihat' : 'Lihat'}</button></td>
         </tr>`).join('')}
-      </table></div>` : '<p class="redup">Belum ada pengeluaran pada pilihan ini.</p>';
+      </table></div>${pg.html}` : '<p class="redup">Belum ada pengeluaran pada pilihan ini.</p>';
+      pg.pasang();
       document.getElementById('rinci-kategori').innerHTML = `<h2>Per kategori</h2>${r.perKategori.length ? `<div class="bungkus-tabel"><table>
         <tr><th>Kategori</th><th class="kanan">Jumlah</th><th class="kanan">Bagian</th></tr>
         ${r.perKategori.map((k) => `<tr><td>${esc(k.nama)}</td><td class="kanan">${rp(k.jumlah)}</td><td class="kanan">${r.total ? Math.round((k.jumlah / r.total) * 100) : 0}%</td></tr>`).join('')}

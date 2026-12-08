@@ -27,9 +27,10 @@ HAL['tagihan-pemasok'] = {
         ${kartu(rp(r.segera), `Jatuh tempo 7 hari ini (${r.jumlahSegera})`, r.jumlahSegera ? 'angka-kuning' : '')}
       </div>`;
       document.getElementById('saring-tagihan').innerHTML = pilSaring([['terbuka', 'Belum lunas', d.hitung.terbuka], ['lewat', 'Lewat jatuh tempo', d.hitung.lewat], ['lunas', 'Lunas', d.hitung.lunas], ['batal', 'Dibatalkan', d.hitung.batal], ['', 'Semua']], st.status);
+      const pg = potongLayar('tagihan-pemasok', d.baris, gambar);
       tabel.innerHTML = d.baris.length ? `<div class="bungkus-tabel"><table>
         <tr><th>Nomor</th><th>Pemasok</th><th>Tanggal</th><th>Jatuh tempo</th><th class="kanan">Nilai</th><th class="kanan">Dibayar</th><th class="kanan">Sisa</th><th>Status</th><th></th></tr>
-        ${d.baris.map((t) => `<tr>
+        ${pg.baris.map((t) => `<tr>
           <td><b class="mono">${esc(t.nomor)}</b>${t.no_faktur ? `<br><span class="redup kecil-teks mono">${esc(t.no_faktur)}</span>` : ''}</td>
           <td>${esc(t.pemasok)}${t.nomor_po ? `<br><span class="redup kecil-teks mono">${esc(t.nomor_po)}</span>` : ''}</td>
           <td>${tgl(t.tanggal, false)}</td>
@@ -38,7 +39,8 @@ HAL['tagihan-pemasok'] = {
           <td>${lencanaDok(t.status, t.nama_status, WARNA)}</td>
           <td class="kanan"><button class="tombol kecil ${t.sisa && !t.batal ? 'utama' : ''}" data-buka="${t.id}">${t.sisa && !t.batal ? 'Bayar / lihat' : 'Lihat'}</button></td>
         </tr>`).join('')}
-      </table></div>` : '<p class="redup">Tidak ada tagihan yang cocok.</p>';
+      </table></div>${pg.html}` : '<p class="redup">Tidak ada tagihan yang cocok.</p>';
+      pg.pasang();
     };
     const muat = async () => { d = await api(`/tagihan?${new URLSearchParams(st)}`); gambar(); };
 

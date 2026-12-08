@@ -47,7 +47,7 @@ async function daftar(db, { status = '', cari = '', perusahaan: idP = 0 } = {}) 
   const baris = await db.prepare(`SELECT r.id, r.nomor, r.tanggal, r.status, r.alasan, r.penyelesaian, r.nilai_selesai, s.nama AS pemasok,
       (SELECT COALESCE(SUM(i.jumlah), 0) FROM retur_beli_item i WHERE i.retur_id = r.id) AS total_pcs,
       (SELECT COALESCE(SUM(i.jumlah * COALESCE(i.harga, 0)), 0) FROM retur_beli_item i WHERE i.retur_id = r.id) AS total_nilai
-    FROM retur_beli r JOIN pemasok s ON s.id = r.pemasok_id ${syarat.length ? `WHERE ${syarat.join(' AND ')}` : ''} ORDER BY r.id DESC LIMIT 300`).all(...nilai);
+    FROM retur_beli r JOIN pemasok s ON s.id = r.pemasok_id ${syarat.length ? `WHERE ${syarat.join(' AND ')}` : ''} ORDER BY r.id DESC LIMIT 5000`).all(...nilai);
   const hitung = Object.fromEntries(Object.keys(STATUS).map((k) => [k, 0]));
   for (const x of await db.prepare('SELECT status, COUNT(*) AS n FROM retur_beli GROUP BY status').all()) hitung[x.status] = x.n;
   return { baris: baris.map((b) => ({ ...b, nama_status: STATUS[b.status] || b.status, nama_penyelesaian: PENYELESAIAN[b.penyelesaian] || null })), hitung };

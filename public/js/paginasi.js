@@ -26,6 +26,29 @@ function potongHalaman(baris, halaman, perHalaman) {
 }
 
 /**
+ * Paginasi layar untuk daftar yang sudah dimuat semua. Pakai: `const pg = potongLayar('po', d.baris, muat);`,
+ * gambar `pg.baris` + `pg.html` di bawah tabel, lalu panggil `pg.pasang()` setelah HTML terpasang.
+ * Halaman diingat per nama; kembali ke halaman 1 bila jumlah barisnya berubah (saringan / pencarian baru).
+ */
+var keadaanLayar = {}; // var: global, supaya bisa diperiksa tes (vm)
+function potongLayar(nama, baris, gambarUlang) {
+  const k = keadaanLayar[nama] || (keadaanLayar[nama] = { halaman: 1, total: -1 });
+  if (k.total !== baris.length) { k.halaman = 1; k.total = baris.length; }
+  const perHalaman = perHalamanTersimpan(nama);
+  const p = potongHalaman(baris, k.halaman, perHalaman);
+  k.halaman = p.halaman;
+  const id = `pg-layar-${nama}`;
+  return {
+    baris: p.baris,
+    html: `<div class="paginasi" id="${id}"></div>`,
+    pasang: () => {
+      const el = document.getElementById(id);
+      if (el) pasangPaginasi(el, { nama, total: p.total, halaman: p.halaman, perHalaman, ubah: (h) => { k.halaman = h; gambarUlang(); } });
+    },
+  };
+}
+
+/**
  * Gambar bilah di `el`. `ubah(halaman, perHalaman)` dipanggil saat pindah halaman atau angka baris diganti
  * (angka baru disimpan dan kembali ke halaman 1). Bilah disembunyikan bila semua data muat di satu halaman
  * dan angka baris masih bawaan.

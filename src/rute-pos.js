@@ -94,7 +94,7 @@ function pasangRutePos(r, db, khususAdmin, butuh) {
   // Laporan kasir: semua giliran jaga dan penjualan pada rentang tanggal.
   r.get('/pos/laporan', butuh('kasir-laporan'), async (req, res) => {
     const saring = { dari: req.query.dari, sampai: req.query.sampai, lingkup: req.lingkup };
-    const jual = await pos.daftarJual(db, { ...saring, cari: String(req.query.cari || ''), denganHpp: bolehModal(req) });
+    const jual = await pos.daftarJual(db, { ...saring, cari: String(req.query.cari || ''), denganHpp: bolehModal(req), batas: 5000 });
     const sah = jual.filter((j) => !j.batal_pada);
     res.json({
       bolehHpp: bolehModal(req), jaga: await pos.daftarJaga(db, saring), jual,

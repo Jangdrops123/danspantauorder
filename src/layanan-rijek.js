@@ -71,7 +71,7 @@ async function daftar(db, { status = '', sumber = '', cari = '', dari = '', samp
       r.status, r.tindak_catatan, r.tindak_oleh, r.tindak_pada, r.dibuat_oleh,
       (SELECT COUNT(*) FROM rijek_foto f WHERE f.rijek_id = r.id) AS foto
     FROM rijek r JOIN barang b ON b.id = r.barang_id ${syarat.length ? `WHERE ${syarat.join(' AND ')}` : ''}
-    ORDER BY (r.status = 'baru') DESC, r.id DESC LIMIT 500`).all(...nilai);
+    ORDER BY (r.status = 'baru') DESC, r.id DESC LIMIT 5000`).all(...nilai);
   for (const r of baris) {
     r.nama_sumber = SUMBER[r.sumber] || r.sumber;
     r.nama_status = TINDAK[r.status] || r.status;

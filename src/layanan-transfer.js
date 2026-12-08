@@ -63,7 +63,7 @@ async function daftar(db, { perusahaan: idP = 0, status = '', dari = '', sampai 
       (SELECT COALESCE(SUM(i.dikirim), 0) FROM transfer_stok_item i WHERE i.transfer_id = t.id) AS total_dikirim,
       (SELECT COALESCE(SUM(i.diterima), 0) FROM transfer_stok_item i WHERE i.transfer_id = t.id) AS total_diterima,
       (SELECT COALESCE(SUM(CASE WHEN t.status = 'diterima' THEN i.diterima ELSE i.dikirim END * i.harga), 0) FROM transfer_stok_item i WHERE i.transfer_id = t.id) AS nilai
-    FROM transfer_stok t ${syarat.length ? `WHERE ${syarat.join(' AND ')}` : ''} ORDER BY (t.status IN ('diminta', 'dikirim')) DESC, t.id DESC LIMIT 300`).all(...nilai))
+    FROM transfer_stok t ${syarat.length ? `WHERE ${syarat.join(' AND ')}` : ''} ORDER BY (t.status IN ('diminta', 'dikirim')) DESC, t.id DESC LIMIT 5000`).all(...nilai))
     .map((t) => ({ ...t, nama_status: STATUS[t.status] || t.status }));
 }
 

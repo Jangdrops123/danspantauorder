@@ -29,9 +29,10 @@ HAL['transfer-stok'] = {
           ${d.antar.map((x) => `<div class="angka"><b>${rp(x.nilai)}</b><span>Nilai barang diterima ${esc(x.ke)} dari ${esc(x.dari)}<br>(${x.transfer} transfer)</span></div>`).join('')}
         </div>`;
       document.getElementById('saring-transfer').innerHTML = pilSaring([['', 'Semua'], ...Object.entries(d.status)], st.status);
+      const pg = potongLayar('transfer-stok', d.baris, gambar);
       tabel.innerHTML = d.baris.length ? `<div class="bungkus-tabel"><table>
         <tr><th>Nomor</th><th>Tanggal</th><th>Dari</th><th>Ke</th><th class="kanan">Diminta</th><th class="kanan">Dikirim</th><th class="kanan">Diterima</th><th class="kanan">Nilai</th><th>Status</th><th></th></tr>
-        ${d.baris.map((t) => `<tr>
+        ${pg.baris.map((t) => `<tr>
           <td class="mono">${esc(t.nomor)}</td><td>${tgl(t.tanggal, false)}</td><td>${esc(t.dari)}</td><td>${esc(t.ke)}</td>
           <td class="kanan">${t.total_diminta}<br><span class="redup kecil-teks">${t.jenis} barang</span></td>
           <td class="kanan">${t.status === 'diminta' ? '-' : t.total_dikirim}</td>
@@ -41,7 +42,8 @@ HAL['transfer-stok'] = {
           <td class="kanan"><button class="tombol kecil ${(t.status === 'diminta' && pengirim(t)) || (t.status === 'dikirim' && penerima(t)) ? 'utama' : ''}" data-buka="${t.id}">${
   t.status === 'diminta' && pengirim(t) ? 'Isi harga & kirim' : t.status === 'dikirim' && penerima(t) ? 'Terima barang' : 'Lihat'}</button></td>
         </tr>`).join('')}
-      </table></div>` : '<p class="redup">Belum ada transfer stok.</p>';
+      </table></div>${pg.html}` : '<p class="redup">Belum ada transfer stok.</p>';
+      pg.pasang();
     };
     const muat = async () => { d = await api(`/transfer-stok?${new URLSearchParams(st)}`); gambar(); };
     pasangSaringTanggal(document.getElementById('tgl-transfer'), st, muat);

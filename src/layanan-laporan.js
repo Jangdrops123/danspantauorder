@@ -1,6 +1,6 @@
 // Modul Laporan: 4 kelompok (Inventaris, Pembelian, Penjualan Marketplace, Penjualan Offline) dalam SATU bentuk data,
 // supaya layar, Excel, PDF, dan gambar selalu memakai angka yang sama. Ringkasan dihitung dari semua data periode;
-// rincian dibatasi `batas` baris (layar 500, Excel 20.000).
+// rincian dibatasi `batas` baris (layar 5.000, Excel 20.000).
 const XLSX = require('xlsx');
 const po = require('./layanan-po');
 const { syaratTanggal, sekarang, hariIni } = require('./waktu');

@@ -130,7 +130,7 @@ async function daftar(db, { status = '', cari = '', perusahaan: idP = 0 } = {}) 
       (SELECT COALESCE(SUM(i.jumlah), 0) FROM po_item i WHERE i.po_id = p.id) AS total_pcs,
       (SELECT COALESCE(SUM(i.jumlah * COALESCE(i.harga, 0)), 0) FROM po_item i WHERE i.po_id = p.id) AS total_nilai,
       (SELECT COALESCE(SUM(ti.jumlah), 0) FROM terima_item ti JOIN terima t ON t.id = ti.terima_id WHERE t.po_id = p.id AND t.status = 'selesai') AS total_diterima
-    FROM po p JOIN pemasok s ON s.id = p.pemasok_id ${syarat.length ? `WHERE ${syarat.join(' AND ')}` : ''} ORDER BY p.id DESC LIMIT 300`).all(...nilai);
+    FROM po p JOIN pemasok s ON s.id = p.pemasok_id ${syarat.length ? `WHERE ${syarat.join(' AND ')}` : ''} ORDER BY p.id DESC LIMIT 5000`).all(...nilai);
   const hitung = Object.fromEntries(Object.keys(STATUS).map((k) => [k, 0]));
   for (const r of await db.prepare('SELECT status, COUNT(*) AS n FROM po WHERE (? = 0 OR perusahaan_id = ?) GROUP BY status').all(p0, p0)) hitung[r.status] = r.n;
   // Susulan diletakkan tepat di bawah induknya (kalau induknya ikut tampil), urut nomor; sisanya tetap terbaru dulu.

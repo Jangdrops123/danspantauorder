@@ -33,9 +33,10 @@ HAL.rijek = {
       const pilihSumber = document.getElementById('sumber-rijek');
       pilihSumber.innerHTML = `<option value="">Semua sumber</option>${Object.entries(d.sumber).map(([k, n]) => `<option value="${k}">${esc(n)}</option>`).join('')}`;
       pilihSumber.value = st.sumber;
+      const pg = potongLayar('rijek', d.baris, gambar);
       tabel.innerHTML = d.baris.length ? `<div class="bungkus-tabel"><table>
         <tr><th>Nomor</th><th>Tanggal</th><th>Barang</th><th class="kanan">Jumlah</th>${d.bolehNilai ? '<th class="kanan">Nilai (modal)</th>' : ''}<th>Sumber</th><th>Alasan</th><th>Status</th><th></th></tr>
-        ${d.baris.map((x) => `<tr>
+        ${pg.baris.map((x) => `<tr>
           <td class="mono">${esc(x.nomor)}</td><td>${tgl(x.tanggal, false)}</td><td>${kodeBerfoto(x.kode)}</td><td class="kanan"><b>${x.jumlah}</b></td>
           ${d.bolehNilai ? `<td class="kanan">${x.total_nilai ? rp(x.total_nilai) : '-'}</td>` : ''}
           <td>${esc(x.nama_sumber)}${x.referensi ? `<br><span class="redup kecil-teks mono">${esc(x.referensi)}</span>` : ''}</td>
@@ -48,7 +49,8 @@ HAL.rijek = {
             ${admin && x.status === 'baru' && x.sumber !== 'retur' ? `<button class="tombol kecil" data-hapus="${x.id}">Hapus</button>` : ''}
           </td>
         </tr>`).join('')}
-      </table></div>` : '<p class="redup">Tidak ada catatan yang cocok.</p>';
+      </table></div>${pg.html}` : '<p class="redup">Tidak ada catatan yang cocok.</p>';
+      pg.pasang();
     };
     const muat = async () => { d = await api(`/rijek?${new URLSearchParams(st)}`); gambar(); };
     pasangSaringTanggal(document.getElementById('tgl-rijek'), st, muat);
