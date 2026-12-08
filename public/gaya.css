@@ -190,6 +190,9 @@ label { display: block; font-weight: 600; font-size: 13px; margin-bottom: 10px; 
 label input, label select { margin-top: 4px; font-weight: 400; font-size: 15px; }
 .baris { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .baris > input, .baris > select { width: auto; flex: 1; min-width: 140px; }
+/* Kotak cari cukup selebar isian nama, bukan selebar layar. */
+.baris > input[id^="cari-"] { flex: 0 1 280px; max-width: 280px; }
+@media (max-width: 600px) { .baris > input[id^="cari-"] { flex: 1 1 100%; max-width: none; } }
 .galat { color: var(--merah-terang); font-weight: 600; }
 
 /* Layar masuk */
