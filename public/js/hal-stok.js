@@ -42,8 +42,8 @@ HAL.stok = {
 
     let data = { baris: [], ringkas: {} };
     const tabel = document.getElementById('tabel-stok');
-    const PER_HALAMAN = 50;
     let halaman = 1;
+    let perHalaman = perHalamanTersimpan('stok');
     const dipilih = new Set(); // id barang yang dicentang (aksi massal, khusus admin)
 
     const gambar = () => {
@@ -59,19 +59,11 @@ HAL.stok = {
       </div>
       ${admin && r.tanpaModal ? `<div class="peringatan kuning"><div><b>${r.tanpaModal} barang</b> modalnya belum diisi. Laporan Keuangan baru benar setelah modal diisi.</div></div>` : ''}`;
 
-      const saring = document.getElementById('saring-stok').value;
       const pilihKategori = document.getElementById('saring-kategori');
       const kategoriDipilih = pilihKategori.value;
       pilihKategori.innerHTML = `<option value="">Semua kategori</option>${(r.kategori || []).map((k) => `<option value="${esc(k)}" ${k === kategoriDipilih ? 'selected' : ''}>${esc(k)}</option>`).join('')}`;
-      // Barang nonaktif hanya tampil di saringan "Nonaktif".
-      const baris = data.baris.filter((b) => (saring === 'nonaktif' ? !b.aktif : b.aktif)).filter((b) => (saring === 'kurang' ? b.kurang > 0
-        : saring === 'menipis' ? b.menipis : saring === 'minus' ? b.stok < 0
-          : saring === 'bundle' ? b.jenis === 'bundle'
-            : saring === 'tanpa_modal' ? (b.aktif && !b.modal) : true))
-        .filter((b) => !kategoriDipilih || b.kategori === kategoriDipilih);
-      const jumlahHalaman = Math.max(1, Math.ceil(baris.length / PER_HALAMAN));
-      halaman = Math.min(Math.max(1, halaman), jumlahHalaman);
-      const tampil = baris.slice((halaman - 1) * PER_HALAMAN, halaman * PER_HALAMAN);
+      // Saringan (termasuk "Nonaktif") dan pembagian halaman dikerjakan server; yang datang hanya baris halaman ini.
+      const tampil = data.baris;
       const ikon = (aksi, label, simbol, b, kelas = '') => `<button type="button" class="tombol kecil ikon ${kelas}" data-${aksi}="${b.id}" title="${label}" aria-label="${label} ${esc(b.kode)}">${simbol}</button>`;
       tabel.innerHTML = tampil.length ? `<div class="bungkus-tabel"><table class="tabel-stok">
         <tr>${admin ? `<th class="sel-centang"><input type="checkbox" id="centang-halaman" aria-label="Pilih semua di halaman ini" ${tampil.every((b) => dipilih.has(b.id)) ? 'checked' : ''}></th>` : ''}<th class="sel-foto"></th><th>Nama Barang (SKU)</th><th>Lokasi</th><th class="kanan">Stok</th><th class="kanan">Dibutuhkan orderan masuk</th><th class="kanan">Stok min.</th><th class="kanan">Harga jual</th>${admin ? '<th class="kanan">HPP rata-rata</th>' : ''}<th></th></tr>
@@ -91,9 +83,8 @@ HAL.stok = {
           </td>
         </tr>`).join('')}
       </table></div>` : '<p class="redup">Tidak ada barang yang cocok. Barang baru ditambahkan lewat "+ Barang baru", "Impor / Ekspor", atau dari daftar SKU Menunggu.</p>';
-      document.getElementById('paginasi-stok').innerHTML = jumlahHalaman > 1 ? `<button class="tombol kecil" data-halaman="${halaman - 1}" ${halaman === 1 ? 'disabled' : ''}>‹ Sebelumnya</button>
-        <span>Halaman ${halaman} dari ${jumlahHalaman} · ${baris.length} barang</span>
-        <button class="tombol kecil" data-halaman="${halaman + 1}" ${halaman === jumlahHalaman ? 'disabled' : ''}>Berikutnya ›</button>` : (baris.length ? `<span class="redup">${baris.length} barang</span>` : '');
+      pasangPaginasi(document.getElementById('paginasi-stok'), { nama: 'stok', total: data.total, halaman: data.halaman, perHalaman: data.perHalaman,
+        ubah: (h, n) => { halaman = h; perHalaman = n; muat().then(() => tabel.scrollIntoView({ block: 'start' })); } });
       if (admin) {
         const t = document.getElementById('tanda-tunggu');
         t.hidden = !r.menunggu;
@@ -158,7 +149,7 @@ HAL.stok = {
         <h2>${duplikat ? `Duplikasi dari ${esc(asal.kode)}` : 'Barang baru'}</h2>
         <label>Nama Barang (SKU) — harus sama dengan SKU di marketplace<input name="kode" required maxlength="80" value="${esc(awal.kode || '')}" placeholder="misalnya: Aulet Cream 40"></label>
         <label>Kode Item<input name="nama" maxlength="120" value="${esc(awal.nama || '')}" placeholder="boleh dikosongkan, nanti sama dengan SKU"></label>
-        ${isianProduk(awal, data.baris, data.ringkas.kategori || [])}
+        ${isianProduk(awal, dus(), data.ringkas.kategori || [])}
         <div class="baris" data-hanya="satuan">
           <label>Harga beli / HPP (Rp)<input name="modal" type="number" min="0" value="${awal.modal || ''}"></label>
           <label>Stok awal<input name="stok" type="number" min="0"></label>
@@ -184,22 +175,19 @@ HAL.stok = {
     };
 
     const muat = async () => {
-      data = await api(`/stok?cari=${encodeURIComponent(document.getElementById('cari-stok').value)}`);
+      data = await api(`/stok?${new URLSearchParams({ cari: document.getElementById('cari-stok').value, saring: document.getElementById('saring-stok').value,
+        kategori: document.getElementById('saring-kategori').value, halaman, perHalaman })}`);
       gambar();
     };
     const barang = (id) => data.baris.find((b) => String(b.id) === String(id));
+    // Saran isian Dus: semua barang satuan aktif (dari server, bukan hanya halaman ini), kecuali barang itu sendiri.
+    const dus = (kecuali = '') => (data.kodeDus || []).filter((k) => k !== kecuali).map((kode) => ({ kode, aktif: 1 }));
     const galatDialog = (e) => { const g = document.getElementById('galat-dialog'); g.textContent = e.message; g.hidden = false; };
 
     let tunda;
     document.getElementById('cari-stok').addEventListener('input', () => { clearTimeout(tunda); tunda = setTimeout(() => { halaman = 1; muat(); }, 300); });
-    document.getElementById('saring-stok').addEventListener('change', () => { halaman = 1; gambar(); });
-    document.getElementById('saring-kategori').addEventListener('change', () => { halaman = 1; gambar(); });
-    document.getElementById('paginasi-stok').addEventListener('click', (e) => {
-      if (!e.target.dataset.halaman) return;
-      halaman = Number(e.target.dataset.halaman);
-      gambar();
-      tabel.scrollIntoView({ block: 'start' });
-    });
+    document.getElementById('saring-stok').addEventListener('change', () => { halaman = 1; muat(); });
+    document.getElementById('saring-kategori').addEventListener('change', () => { halaman = 1; muat(); });
     if (admin) {
       document.getElementById('bilah-massal').addEventListener('click', (e) => {
         const aksi = e.target.dataset.massal;
@@ -230,7 +218,7 @@ HAL.stok = {
         bukaDialog(`<form id="form-ubah-stok">
           <h2>Edit: ${esc(b.kode)}</h2>
           <label>Kode Item<input name="nama" value="${esc(b.nama)}" maxlength="120"></label>
-          ${isianProduk(b, data.baris, data.ringkas.kategori || [])}
+          ${isianProduk(b, dus(b.kode), data.ringkas.kategori || [])}
           <div class="foto-barang-atur">${b.foto ? `<img src="/api/stok/barang/${b.id}/foto?v=${encodeURIComponent(b.foto)}" alt="Foto ${esc(b.kode)}">` : '<div class="foto-kosong">Belum ada foto</div>'}
             <div><b>Foto produk</b> <span class="redup kecil-teks">(opsional)</span><br>
               <button type="button" class="tombol kecil" id="pilih-foto-barang">${b.foto ? 'Ganti foto' : 'Pasang foto'}</button>

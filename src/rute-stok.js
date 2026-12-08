@@ -1,4 +1,5 @@
 const { bolehModal } = require('./layanan-peran');
+const { bacaHalaman, adaHalaman } = require('./halaman');
 const multer = require('multer');
 const stok = require('./layanan-stok');
 const { transaksi } = require('./db');
@@ -20,7 +21,11 @@ function pasangRuteStok(r, db, khususAdmin, butuh, folderFotoBarang) {
     return next();
   });
 
-  r.get('/stok', butuh('stok'), async (req, res) => res.json(await stok.daftarStok(db, { cari: String(req.query.cari || ''), denganModal: bolehModal(req), perusahaan: req.lingkup })));
+  // Dengan ?halaman= (halaman Stok Barang): satu halaman + saringan. Tanpa itu: seluruh daftar (Stok Masuk/Keluar, beranda).
+  r.get('/stok', butuh('stok'), async (req, res) => {
+    const hasil = await stok.daftarStok(db, { cari: String(req.query.cari || ''), denganModal: bolehModal(req), perusahaan: req.lingkup });
+    res.json(adaHalaman(req.query) ? stok.halamanStok(hasil, { saring: String(req.query.saring || ''), kategori: String(req.query.kategori || ''), ...bacaHalaman(req.query) }) : hasil);
+  });
   r.get('/stok/mutasi', butuh('mutasi'), async (req, res) => res.json(await stok.semuaMutasi(db, { cari: String(req.query.cari || ''), jenis: String(req.query.jenis || ''), dari: req.query.dari, sampai: req.query.sampai, perusahaan: req.lingkup })));
   r.get('/stok/barang/:id/mutasi', butuh('stok', 'mutasi'), async (req, res) => {
     const m = await stok.riwayatMutasi(db, id(req));

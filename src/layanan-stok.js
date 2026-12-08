@@ -536,8 +536,28 @@ async function semuaMutasi(db, { cari = '', jenis = '', dari = '', sampai = '', 
     FROM mutasi_stok m JOIN barang b ON b.id = m.barang_id ${di} ORDER BY m.id DESC LIMIT ?`).all(...nilai, batas);
 }
 
+/**
+ * Satu halaman Stok Barang dari hasil daftarStok (saringan layar pindah ke sini). `saring` kosong = semua barang aktif;
+ * 'nonaktif' = hanya yang nonaktif. Ringkasan tetap atas semua barang. `kodeDus` = saran isian Dus di form barang.
+ */
+function halamanStok(hasil, { saring = '', kategori = '', halaman = 1, perHalaman = 50 } = {}) {
+  const cocok = {
+    kurang: (b) => b.kurang > 0, menipis: (b) => b.menipis, minus: (b) => b.stok < 0,
+    bundle: (b) => b.jenis === 'bundle', tanpa_modal: (b) => !b.modal,
+  }[saring] || (() => true);
+  const semua = hasil.baris.filter((b) => (saring === 'nonaktif' ? !b.aktif : b.aktif) && cocok(b) && (!kategori || b.kategori === kategori));
+  const jumlahHalaman = Math.max(1, Math.ceil(semua.length / perHalaman));
+  const hal = Math.min(Math.max(1, halaman), jumlahHalaman);
+  return {
+    ...hasil,
+    baris: semua.slice((hal - 1) * perHalaman, hal * perHalaman),
+    total: semua.length, halaman: hal, perHalaman,
+    kodeDus: hasil.baris.filter((b) => b.aktif && b.jenis !== 'bundle').map((b) => b.kode),
+  };
+}
+
 module.exports = {
-  semuaMutasi,
+  semuaMutasi, halamanStok,
   pecahSku, pastikanBarang, cariBarang, skuBelumTerdaftar, daftarTunggu, kebutuhanOrder, sinkronStokOrder, daftarStok, ambilBarang,
   denganKunciBarang, ubahBarang, stokMasuk, stokKeluar, stokMasukBanyak, stokKeluarBanyak, biayaKeluar, stokOpname, riwayatMutasi, catatMutasi, rataRata, uraiBarang, kemasanUntuk,
 };
