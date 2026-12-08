@@ -1,27 +1,50 @@
-# Runbook Hari Pindah: SQLite → PostgreSQL
+# Runbook Hari Pindah: SQLite → PostgreSQL (Docker)
 
-Langkah untuk pemilik. Jalankan di PowerShell, dari folder proyek `C:\Users\dansc\dans-pantau-order`.
-Semua perintah PostgreSQL di bawah memakai `"C:\Program Files\PostgreSQL\18\bin\..."` dan pengguna `postgres`;
-ganti `-U postgres` bila nama pengguna PostgreSQL Anda (PGUSER di `.env`) berbeda.
+Langkah untuk pemilik. Jalankan di PowerShell, dari folder proyek `C:\Users\dansc\dans-pantau-order`, dengan
+Docker Desktop menyala. Aplikasi dan PostgreSQL 17 berjalan di Docker (`docker-compose.yml`); tidak ada PostgreSQL
+yang dipasang langsung di Windows.
 
-Pegangan utama: **file SQLite produksi tidak pernah diubah**. Alat pindah hanya membacanya (lewat backup `VACUUM INTO`),
-jadi selama aplikasi belum dibuka untuk pengguna di PostgreSQL, kembali ke versi lama selalu aman.
+Pegangan utama: **file SQLite produksi (`data\pantau-order.db`) tidak pernah diubah.** Alat pindah hanya membacanya
+(lewat backup `VACUUM INTO` di `data\cadangan\`), jadi selama aplikasi belum dibuka untuk pengguna, kembali ke
+versi lama selalu aman.
+
+Yang ikut pindah: database (pesanan, stok, kas, dan lainnya) disalin ke PostgreSQL. Video, foto barang, lampiran,
+dan logo **tidak disalin**: aplikasi di Docker langsung memakai folder `data` yang sama (lewat `FOLDER_DATA`).
 
 ## 1. Gladi (H-1, disarankan)
 
-Uji alat pindah pada data produksi yang asli, tanpa menyentuh apa pun yang dipakai.
+Uji alat pindah pada salinan data produksi, di proyek Docker terpisah (`pantau-gladi`, port 3401). Aplikasi coba
+di port 3400 dan databasenya tidak disentuh.
 
-1. Buat database kosong untuk gladi:
-   `& "C:\Program Files\PostgreSQL\18\bin\createdb.exe" -U postgres pantau_gladi`
-2. Di `.env`, isi `PGDATABASE_APLIKASI=pantau_gladi`. Anda yang mengetiknya sendiri.
-3. Salin data:
-   `node --env-file=.env src/salin-ke-pg.js`
-   Hasil yang benar diakhiri: `Berhasil: 75 tabel ke database pantau_gladi, semua jumlah baris dan isi per sel sama.`
-4. Coba aplikasinya di port lain (aplikasi lama tetap jalan):
-   `$env:PORT=3499; node --env-file=.env server.js`
-   Buka http://localhost:3499, lihat-lihat, lalu tutup dengan Ctrl+C.
-5. Buang database gladi:
-   `& "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -c "DROP DATABASE pantau_gladi WITH (FORCE)"`
+1. Salin data (tanpa video) ke folder gladi:
+   ```powershell
+   New-Item -ItemType Directory -Force C:\gladi-data
+   Copy-Item data\pantau-order.db*, data\foto-barang, data\lampiran, data\logo C:\gladi-data -Recurse
+   ```
+2. Arahkan Docker ke folder gladi dan port 3401 (hanya untuk jendela PowerShell ini):
+   ```powershell
+   $env:FOLDER_DATA = "C:\gladi-data"; $env:PORT = "3401"
+   ```
+3. Nyalakan database gladi yang kosong, lalu salin data:
+   ```powershell
+   docker compose -p pantau-gladi up -d --build --wait db
+   docker compose -p pantau-gladi run --rm --no-deps app node src/salin-ke-pg.js
+   ```
+   Hasil yang benar diakhiri: `Berhasil: 75 tabel ke database pantau_order, semua jumlah baris dan isi per sel sama.`
+4. Nyalakan aplikasi gladi, buka http://localhost:3401, masuk dengan akun lama, lihat-lihat:
+   `docker compose -p pantau-gladi up -d app`
+5. Coba backup dan uji pulih:
+   ```powershell
+   docker compose -p pantau-gladi exec -T app node alat/cadangan-pg.js
+   docker compose -p pantau-gladi exec -T app node alat/cadangan-pg.js --uji-pulih /data/cadangan-pg/pantau-<tanggal>.dump
+   ```
+   Hasil yang benar: `Uji pulih berhasil: …`.
+6. Buang gladi:
+   ```powershell
+   docker compose -p pantau-gladi down -v
+   Remove-Item -Recurse -Force C:\gladi-data
+   Remove-Item Env:FOLDER_DATA, Env:PORT
+   ```
 
 Bila langkah 3 gagal, simpan pesannya. Tidak ada yang rusak, dan hari H ditunda sampai masalahnya diperbaiki.
 
@@ -35,31 +58,42 @@ Bila langkah 3 gagal, simpan pesannya. Tidak ada yang rusak, dan hari H ditunda 
    | Stok satu barang yang sering dipakai (kode: ____) | | |
    | Total satu laporan, misalnya penjualan bulan lalu | | |
 
-2. **Matikan aplikasi** (tutup jendela/servis yang menjalankan `node server.js`).
-3. **Buat database aplikasi yang kosong:**
-   `& "C:\Program Files\PostgreSQL\18\bin\createdb.exe" -U postgres pantau`
-4. Di `.env`, isi `PGDATABASE_APLIKASI=pantau`.
-5. **Ambil kode versi PostgreSQL:**
-   `git checkout fase3-kunci` (atau `master` bila branch sudah digabung), lalu `npm install`.
+2. **Matikan aplikasi lama** (jendela/servis yang menjalankan `node server.js` versi SQLite).
+3. **Matikan Docker aplikasi coba dan buang database coba-cobanya.** Isinya (barang, penjualan, akun coba) hilang;
+   akun lama ikut tersalin di langkah 6.
+   ```powershell
+   docker compose down
+   docker volume rm dans-pantau-order_postgres_data
+   ```
+4. **Di `.env`, tambahkan** (Anda yang mengetiknya sendiri): `FOLDER_DATA=./data`
+5. **Nyalakan database yang kosong:**
+   `docker compose up -d --build --wait db`
 6. **Salin data:**
-   `node --env-file=.env src/salin-ke-pg.js`
-   Hasil yang benar diakhiri: `Berhasil: 75 tabel ke database pantau, …`.
-   Bila gagal, semuanya otomatis dibatalkan dan database `pantau` tetap kosong. Lanjut ke langkah 4 (Batal).
+   `docker compose run --rm --no-deps app node src/salin-ke-pg.js`
+   Hasil yang benar diakhiri: `Berhasil: 75 tabel ke database pantau_order, …`.
+   Bila gagal, semuanya otomatis dibatalkan dan database tetap kosong. Lanjut ke bagian 4 (Batal).
 
 ## 3. Uji asap (belum untuk pengguna)
 
-1. `npm start`
-2. Masuk, buka daftar pesanan, stok barang, dan laporan yang sama dengan langkah 2.1. Isi kolom "Angka PostgreSQL".
-3. Semua angka sama → **Lanjut** (bagian 5). Ada yang beda atau galat → **Batal** (bagian 4).
+1. `docker compose up -d app`
+2. Buka http://localhost:3400, masuk dengan akun lama. Buka daftar pesanan, stok barang, dan laporan yang sama
+   dengan langkah 2.1. Isi kolom "Angka PostgreSQL". Buka juga satu video bukti dan satu foto barang.
+3. Semua angka sama dan file tampil → **Lanjut** (bagian 5). Ada yang beda atau galat → **Batal** (bagian 4).
 
 ## 4. Batal
 
-1. Matikan aplikasi.
-2. `git checkout sebelum-postgres`
-3. `node server.js` (versi lama memakai SQLite seperti biasa).
+1. `docker compose down`
+2. Hapus baris `FOLDER_DATA=./data` dari `.env`.
+3. Jalankan versi lama dari folder terpisah supaya branch PostgreSQL tidak terganggu:
+   ```powershell
+   git worktree add ..\pantau-lama sebelum-postgres
+   cd ..\pantau-lama; npm install
+   $env:DATA_DIR = "C:\Users\dansc\dans-pantau-order\data"; node server.js
+   ```
 
-Tidak ada data hilang, karena belum ada pengguna yang menulis ke PostgreSQL. Database `pantau` boleh dibuang
-(`DROP DATABASE pantau WITH (FORCE)`) sebelum mencoba lagi. Alat pindah hanya mau mengisi database yang kosong.
+Tidak ada data hilang, karena belum ada pengguna yang menulis ke PostgreSQL. Sebelum mencoba lagi, buang database
+PostgreSQL yang setengah jadi: `docker volume rm dans-pantau-order_postgres_data`. Alat pindah hanya mau mengisi
+database yang kosong.
 
 ## 5. Lanjut
 
@@ -69,18 +103,22 @@ Tidak ada data hilang, karena belum ada pengguna yang menulis ke PostgreSQL. Dat
 
 ## 6. Backup harian
 
+Backup ditulis ke `data\cadangan-pg\pantau-<tanggal>.dump` (lewat `FOLDER_DATA`, jadi ada di komputer ini).
+
 1. Coba sekali:
-   `node --env-file=.env alat/cadangan-pg.js`
-   Hasilnya `data\cadangan-pg\pantau-<tanggal>.dump`.
-2. Uji pulih file itu:
-   `node --env-file=.env alat/cadangan-pg.js --uji-pulih data\cadangan-pg\pantau-<tanggal>.dump`
+   `docker compose exec -T app node alat/cadangan-pg.js`
+2. Uji pulih file itu (dipulihkan ke database sementara, lalu jumlah baris tiap tabel dicocokkan):
+   `docker compose exec -T app node alat/cadangan-pg.js --uji-pulih /data/cadangan-pg/pantau-<tanggal>.dump`
    Hasil yang benar: `Uji pulih berhasil: …`.
-3. Jadwalkan setiap hari pukul 23.00. Path ditulis lengkap karena Task Scheduler tidak memakai folder proyek:
-   `schtasks /Create /SC DAILY /ST 23:00 /TN "Pantau cadangan PG" /TR "\"C:\Program Files\nodejs\node.exe\" --env-file=C:\Users\dansc\dans-pantau-order\.env C:\Users\dansc\dans-pantau-order\alat\cadangan-pg.js"`
-4. Hanya 14 file terakhir yang disimpan. Salin sesekali ke tempat lain (flashdisk/cloud): backup di komputer yang sama
-   tidak menolong bila disknya rusak.
+3. Jadwalkan setiap hari pukul 23.00 (Docker Desktop harus menyala; path ditulis lengkap karena Task Scheduler
+   tidak memakai folder proyek):
+   `schtasks /Create /SC DAILY /ST 23:00 /TN "Pantau cadangan PG" /TR "docker compose -f C:\Users\dansc\dans-pantau-order\docker-compose.yml exec -T app node alat/cadangan-pg.js"`
+4. Hanya 14 file terakhir yang disimpan. Salin sesekali ke tempat lain (flashdisk/cloud): backup di komputer yang
+   sama tidak menolong bila disknya rusak. Ingat juga folder `data\video`, `data\foto-barang`, `data\lampiran`,
+   dan `data\logo`: file-file itu tidak ada di dalam backup database.
 
 ## 7. Sesudah stabil
 
 - Gabung branch ke `master` (minta ke Claude/pengembang).
-- Database `pantau_cadangan` (cadangan Tahap 1) dibiarkan sebagai arsip; aplikasi menolak memakainya.
+- Volume Docker `dans-pantau-order_app_data` (folder data aplikasi coba) tidak dipakai lagi dan boleh dibuang:
+  `docker volume rm dans-pantau-order_app_data`

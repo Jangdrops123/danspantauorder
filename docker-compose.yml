@@ -21,10 +21,12 @@ services:
       db:
         condition: service_healthy
     volumes:
-      - app_data:/data
+      # Kosong = volume Docker app_data (coba-coba). Hari H: FOLDER_DATA=./data di .env, supaya video, foto,
+      # lampiran, logo, file SQLite lama, dan backup harian memakai folder data di komputer ini.
+      - ${FOLDER_DATA:-app_data}:/data
 
   db:
-    image: postgres:16
+    image: postgres:17
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${PGDATABASE:-pantau_order}
