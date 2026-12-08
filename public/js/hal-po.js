@@ -103,6 +103,7 @@ HAL['purchase-order'] = {
       const isian = pasangIsianBarang(document.getElementById('isian-po'), { harga: true, catatan: true, kode, saranHarga, items: dok ? dok.items : aju ? aju.items.map((i) => ({ kode: i.kode, jumlah: i.jumlah })) : [] });
       const galat = document.getElementById('galat-po');
       const f = document.getElementById('form-po');
+      jagaForm(f);
       f.pemasok_id.onchange = () => { const o = f.pemasok_id.selectedOptions[0]; if (o && o.dataset.termin !== undefined && f.termin_hari.value === '') f.termin_hari.placeholder = `${o.dataset.termin} hari (ikut pemasok)`; };
       document.getElementById('kembali-po').onclick = tampilDaftar;
       const buang = document.getElementById('buang-po');

@@ -196,6 +196,7 @@ HAL['barang-masuk'] = {
         try { await api(`/terima/${dok.id}/batal`, { data: {} }); tampilDaftar(); } catch (err) { galat.textContent = err.message; galat.hidden = false; }
       };
       let sedangSimpan = false;
+      const sudahDisimpan = jagaForm(document.getElementById('form-terima'));
       document.getElementById('form-terima').addEventListener('submit', async (ev) => {
         ev.preventDefault();
         if (sedangSimpan) return; // cegah klik dobel menambah stok dua kali
@@ -215,6 +216,7 @@ HAL['barang-masuk'] = {
             if (h.perluSetuju) {
               if (!(await mintaSetujuHarga(h.beda))) {
                 galat.textContent = 'Belum diposting. Drafnya sudah tersimpan; periksa harga belinya lalu posting lagi.'; galat.hidden = false;
+                sudahDisimpan();
                 sedangSimpan = false;
                 for (const b of f.querySelectorAll('button')) b.disabled = false;
                 return;

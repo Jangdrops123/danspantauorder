@@ -55,6 +55,7 @@ HAL.pengajuan = {
         } catch (err) { galat.textContent = err.message; galat.hidden = false; }
       };
       let sedang = false;
+      jagaForm(document.getElementById('form-aju'));
       document.getElementById('form-aju').onsubmit = async (ev) => {
         ev.preventDefault();
         if (sedang) return;

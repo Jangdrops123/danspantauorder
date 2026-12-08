@@ -30,6 +30,7 @@ async function halStokGerak(isi, jenis) {
     </form>`;
   const isian = pasangIsianBarang(document.getElementById('isian-gerak'), { harga: masuk && bolehHarga, catatan: true, kode: barang, labelHarga: 'Harga beli / pcs (Rp, opsional)' });
   const f = document.getElementById('form-gerak');
+  jagaForm(f);
   const galat = document.getElementById('galat-gerak');
   let sedang = false;
   f.onsubmit = async (ev) => {

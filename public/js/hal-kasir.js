@@ -11,6 +11,7 @@ HAL.kasir = {
     let keadaan = await api('/pos/keadaan');
     let produk = [];
     let keranjang = []; // [{ id, kode, nama, harga, hargaAsli, satuan, stok, jumlah }]
+    jagaIsian(() => keranjang.length > 0); // belanja belum dibayar
     let pilih = -1; // baris keranjang yang sedang dipilih dengan panah (-1 = tidak ada)
     let ketikJumlah = ''; // angka yang sedang diketik untuk baris terpilih
     let saran = []; let saranKe = 0; // jendela pilihan hasil pencarian

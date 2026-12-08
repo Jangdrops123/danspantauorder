@@ -75,7 +75,12 @@
   }
 
   let halAktif = null;
+  let hashSekarang = location.hash;
   async function pindah() {
+    // Isian belum disimpan dan pengguna memilih tetap: kembalikan alamat tanpa memuat ulang halaman.
+    if (!bolehTinggalkan()) { history.replaceState(null, '', hashSekarang); return; }
+    hashSekarang = location.hash;
+    lepasJagaan();
     const [, nama = '', ...sisa] = location.hash.split('?')[0].split('/');
     // Halaman hanya dibuka kalau akun ini berhak: halaman admin untuk admin, halaman lain
     // sesuai menu yang dicentang untuk perannya. (Server tetap menjaga datanya sendiri.)
@@ -99,6 +104,13 @@
     }
   }
 
-  document.getElementById('dialog').addEventListener('click', (e) => { if (e.target.id === 'dialog') tutupDialog(); });
+  // Jendela berisi form yang sudah diisi: klik di luar jendela atau Esc bertanya dulu, tidak langsung menutup.
+  const dlg = document.getElementById('dialog');
+  let dialogDiisi = false;
+  dlg.addEventListener('input', (e) => { if (e.target.closest('form')) dialogDiisi = true; });
+  dlg.addEventListener('close', () => { dialogDiisi = false; });
+  const bolehTutupDialog = () => !dialogDiisi || confirm('Ada isian yang belum disimpan. Tutup jendela ini?');
+  dlg.addEventListener('click', (e) => { if (e.target.id === 'dialog' && bolehTutupDialog()) tutupDialog(); });
+  dlg.addEventListener('cancel', (e) => { if (!bolehTutupDialog()) e.preventDefault(); });
   mulai();
 })();

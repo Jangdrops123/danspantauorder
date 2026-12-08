@@ -148,9 +148,13 @@ HAL.opname = {
         };
       }
 
+      let belumDisimpan = false; // hasil hitung diketik tapi belum disimpan
+      badan.addEventListener('input', () => { belumDisimpan = true; });
+      jagaIsian(() => belumDisimpan && badan.isConnected);
       const simpan = async () => {
         const baris = [...badan.querySelectorAll('input[data-barang]')].map((x) => ({ barang_id: Number(x.dataset.barang), hitung: x.value === '' ? null : Number(x.value) }));
         await api(`/opname/${o.id}/hitung`, { data: { baris } });
+        belumDisimpan = false;
       };
       const tombol = (idTombol, kerja) => { const t = document.getElementById(idTombol); if (t) t.onclick = async () => { galat.hidden = true; t.disabled = true; try { await kerja(); } catch (err) { gagal(err); } t.disabled = false; }; };
       tombol('simpan-opname', async () => { await simpan(); infoTeks.textContent = `Hitungan tersimpan pukul ${new Date().toLocaleTimeString('id-ID')}.`; });

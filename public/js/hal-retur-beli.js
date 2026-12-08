@@ -71,6 +71,7 @@ HAL['retur-pemasok'] = {
       const isian = pasangIsianBarang(document.getElementById('isian-rb'), { harga: true, kode, labelHarga: 'Harga beli / pcs (Rp)', items: dok ? dok.items : [] });
       const galat = document.getElementById('galat-rb');
       const f = document.getElementById('form-rb');
+      jagaForm(f);
       document.getElementById('kembali-rb').onclick = tampilDaftar;
       const ambil = document.getElementById('ambil-rijek');
       if (ambil) ambil.onclick = () => {
