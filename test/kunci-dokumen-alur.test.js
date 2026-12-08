@@ -172,6 +172,8 @@ test('opname, lokasi, jaga kasir, akun, peran, jurnal', T, async () => {
   await stok.catatMutasi(db, b, 5, 'masuk', 'stok awal', 'uji');
   const o = await opname.buat(db, { tanggal: '2026-12-07', perusahaan_id: idP }, 'uji');
   await opname.isiHitung(db, o, [{ barang_id: b, hitung: 4 }], 'uji');
+  const d = await opname.detail(db, o, { lihatSistem: true });
+  assert.deepStrictEqual(d.items.map((i) => [i.barang_id, i.hitung]), [[b, 4]]);
   await opname.ajukan(db, o, 'uji');
   await opname.kembalikan(db, o);
   await opname.ajukan(db, o, 'uji');

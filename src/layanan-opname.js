@@ -96,7 +96,7 @@ async function detail(db, id, { lihatSistem = false, denganNilai = false } = {})
   o.items = (await db.prepare(`SELECT i.barang_id, b.kode, b.nama, b.modal, i.stok_sistem, i.hitung, i.dihitung_oleh,
       (SELECT l.kode FROM lokasi l WHERE l.id = b.lokasi_id) AS lokasi
     FROM opname_item i JOIN barang b ON b.id = i.barang_id WHERE i.opname_id = ?
-    ORDER BY (lokasi IS NULL), lokasi, b.kode`).all(id)).map((i) => {
+    ORDER BY (b.lokasi_id IS NULL), (SELECT l.kode FROM lokasi l WHERE l.id = b.lokasi_id), b.kode`).all(id)).map((i) => {
     const b = { barang_id: i.barang_id, kode: i.kode, nama: i.nama, lokasi: i.lokasi, hitung: i.hitung, dihitung_oleh: i.dihitung_oleh };
     if (terbuka) {
       b.stok_sistem = i.stok_sistem;
