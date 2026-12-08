@@ -150,10 +150,10 @@ HAL.stok = {
 
     /**
      * Form barang baru. `asal` = isian awal: { kode } dari SKU Menunggu, atau barang yang diduplikasi
-     * (`duplikat` = true: SKU, Kode Item, dan Barcode dikosongkan karena tidak boleh sama).
+     * (`duplikat` = true: semua isian disalin, termasuk SKU, Kode Item, dan Barcode; ketiganya harus diubah karena tidak boleh kembar).
      */
     const formBarangBaru = (asal = {}, duplikat = false) => {
-      const awal = duplikat ? { ...asal, kode: '', nama: '', barcode: '' } : asal;
+      const awal = asal;
       bukaDialog(`<form id="form-barang-baru">
         <h2>${duplikat ? `Duplikasi dari ${esc(asal.kode)}` : 'Barang baru'}</h2>
         <label>Nama Barang (SKU) — harus sama dengan SKU di marketplace<input name="kode" required maxlength="80" value="${esc(awal.kode || '')}" placeholder="misalnya: Aulet Cream 40"></label>
