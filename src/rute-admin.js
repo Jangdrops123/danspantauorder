@@ -1,5 +1,6 @@
 const multer = require('multer');
 const auth = require('./auth');
+const { bacaHalaman } = require('./halaman');
 const peran = require('./layanan-peran');
 const profil = require('./layanan-profil');
 const { daftarRiwayat } = require('./riwayat');
@@ -64,7 +65,7 @@ function pasangRuteAdmin(r, db, khususAdmin, folderLogo) {
   });
 
   // ---------- Riwayat perubahan ----------
-  r.get('/riwayat', khususAdmin, async (req, res) => res.json(await daftarRiwayat(db, { cari: String(req.query.cari || ''), halaman: req.query.halaman, lihatNama: await require('./layanan-info').pengembang(db, req.pengguna.id) })));
+  r.get('/riwayat', khususAdmin, async (req, res) => res.json(await daftarRiwayat(db, { cari: String(req.query.cari || ''), ...bacaHalaman(req.query), lihatNama: await require('./layanan-info').pengembang(db, req.pengguna.id) })));
 }
 
 module.exports = { pasangRuteUmum, pasangRuteAdmin };

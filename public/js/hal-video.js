@@ -1,7 +1,7 @@
 // Video Bukti: daftar semua rekaman QC & packing dan retur, bisa dicari lewat nomor resi.
 HAL.video = {
   async muat(isi, param) {
-    const st = { jenis: param.get('jenis') || '', cari: param.get('cari') || '', halaman: 1 };
+    const st = { jenis: param.get('jenis') || '', cari: param.get('cari') || '', halaman: 1, perHalaman: perHalamanTersimpan('video') };
     const ringkas = await api('/video-ringkasan');
     const ukuran = (b) => (b >= 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : `${(b / 1048576).toFixed(1)} MB`);
     const lama = (d) => `${String(Math.floor(d / 60)).padStart(2, '0')}:${String(d % 60).padStart(2, '0')}`;
@@ -18,7 +18,6 @@ HAL.video = {
     const muat = async () => {
       for (const b of document.querySelectorAll('#saring-video button')) b.classList.toggle('aktif', b.dataset.jenis === st.jenis);
       const d = await api(`/video-daftar?${new URLSearchParams(st)}`);
-      const akhir = Math.max(1, Math.ceil(d.total / d.perHalaman));
       tabel.innerHTML = d.baris.length ? `<div class="bungkus-tabel"><table>
         <tr><th>Waktu</th><th>Jenis</th><th>File</th><th>Toko</th><th>Pesanan</th><th class="kanan">Lama</th><th class="kanan">Ukuran</th><th>Oleh</th><th></th></tr>
         ${d.baris.map((v) => `<tr>
@@ -35,11 +34,8 @@ HAL.video = {
           </td>
         </tr>`).join('')}
       </table></div>
-      <div class="baris" style="justify-content:space-between;margin-top:12px">
-        <span class="redup kecil-teks">${d.total} video · halaman ${d.halaman} dari ${akhir}</span>
-        <span><button class="tombol kecil" id="v-sebelum" ${d.halaman <= 1 ? 'disabled' : ''}>‹ Sebelumnya</button>
-        <button class="tombol kecil" id="v-berikut" ${d.halaman >= akhir ? 'disabled' : ''}>Berikutnya ›</button></span>
-      </div>` : '<p class="redup">Belum ada video. Video direkam otomatis di tab "QC & Packing" dan di menu Retur saat kamera dinyalakan.</p>';
+      <div class="paginasi" id="pg-video"></div>` : '<p class="redup">Belum ada video. Video direkam otomatis di tab "QC & Packing" dan di menu Retur saat kamera dinyalakan.</p>';
+      if (d.baris.length) pasangPaginasi(document.getElementById('pg-video'), { nama: 'video', total: d.total, halaman: d.halaman, perHalaman: d.perHalaman, ubah: (h, n) => { st.halaman = h; st.perHalaman = n; muat(); } });
     };
 
     document.getElementById('saring-video').addEventListener('click', (e) => {
@@ -55,8 +51,6 @@ HAL.video = {
     });
     tabel.addEventListener('click', (e) => {
       const t = e.target;
-      if (t.id === 'v-sebelum') { st.halaman--; return muat(); }
-      if (t.id === 'v-berikut') { st.halaman++; return muat(); }
       if (t.dataset.pesanan) return bukaRincianPesanan(t.dataset.pesanan);
       if (t.dataset.putar) {
         bukaDialog(`<div class="baris" style="justify-content:space-between"><h2 class="mono" style="margin:0">${esc(t.dataset.nama)}</h2><button class="tombol kecil" id="tutup-video">Tutup</button></div>

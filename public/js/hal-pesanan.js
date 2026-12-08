@@ -8,6 +8,7 @@ HAL.pesanan = {
       toko: param.get('toko') || '',
       cari: param.get('cari') || '',
       halaman: 1,
+      perHalaman: perHalamanTersimpan('pesanan'),
     };
     const [r, daftarToko] = await Promise.all([api('/ringkasan'), api('/toko')]);
     const pilihan = [
@@ -50,7 +51,6 @@ HAL.pesanan = {
       }
       const q = new URLSearchParams(st);
       const d = await api(`/order?${q}`);
-      const akhir = Math.max(1, Math.ceil(d.total / d.perHalaman));
       tabel.innerHTML = d.baris.length ? `
         <div class="bungkus-tabel"><table>
           <tr><th>Toko</th><th>Pesanan / Resi</th><th>Barang</th><th>Pembeli</th><th>Tanggal</th><th class="kanan">Nilai</th><th>Status</th></tr>
@@ -64,11 +64,8 @@ HAL.pesanan = {
             <td>${lencanaStatus(o)}</td>
           </tr>`).join('')}
         </table></div>
-        <div class="baris" style="justify-content:space-between;margin-top:12px">
-          <span class="redup kecil-teks">${d.total} pesanan · halaman ${d.halaman} dari ${akhir}</span>
-          <span><button class="tombol kecil" id="sebelum" ${d.halaman <= 1 ? 'disabled' : ''}>‹ Sebelumnya</button>
-          <button class="tombol kecil" id="berikut" ${d.halaman >= akhir ? 'disabled' : ''}>Berikutnya ›</button></span>
-        </div>` : '<p class="redup">Tidak ada pesanan yang cocok.</p>';
+        <div class="paginasi" id="pg-pesanan"></div>` : '<p class="redup">Tidak ada pesanan yang cocok.</p>';
+      if (d.baris.length) pasangPaginasi(document.getElementById('pg-pesanan'), { nama: 'pesanan', total: d.total, halaman: d.halaman, perHalaman: d.perHalaman, ubah: (h, n) => { st.halaman = h; st.perHalaman = n; muat(); } });
     };
 
     document.getElementById('saring-status').addEventListener('click', (e) => {
@@ -90,8 +87,6 @@ HAL.pesanan = {
       tunda = setTimeout(() => { st.cari = e.target.value; st.halaman = 1; muat(); }, 300);
     });
     tabel.addEventListener('click', (e) => {
-      if (e.target.id === 'sebelum') { st.halaman--; return muat(); }
-      if (e.target.id === 'berikut') { st.halaman++; return muat(); }
       const tr = e.target.closest('tr[data-id]');
       if (tr) bukaRincianPesanan(tr.dataset.id, muat);
     });

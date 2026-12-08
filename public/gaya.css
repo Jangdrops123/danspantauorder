@@ -369,7 +369,9 @@ dialog::backdrop { background: rgba(3, 6, 14, .7); }
 .tombol.ikon { min-width: 32px; padding: 5px 8px; }
 .tombol.bahaya { border-color: rgba(255, 107, 107, .5); color: #ffb4b4; }
 .bilah-massal { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; margin-bottom: 10px; border: 1px solid rgba(124, 108, 255, .5); border-radius: 12px; background: rgba(124, 108, 255, .12); position: sticky; top: 0; z-index: 2; }
-.paginasi { display: flex; gap: 12px; align-items: center; justify-content: center; margin: 12px 0; }
+.paginasi { display: flex; flex-direction: column; gap: 6px; align-items: center; margin: 12px 0; }
+.bilah-paginasi { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: center; }
+.bilah-paginasi .kotak-per-halaman { width: 70px; text-align: center; padding: 4px 6px; }
 .saring button.aktif { background: rgba(124, 108, 255, .34); border-color: rgba(124, 108, 255, .6); color: #fff; }
 .detail-barang { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
 .detail-barang img { width: 160px; height: 160px; object-fit: cover; border-radius: 12px; }

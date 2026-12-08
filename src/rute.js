@@ -3,6 +3,7 @@ const path = require('node:path');
 const express = require('express');
 const multer = require('multer');
 const auth = require('./auth');
+const { bacaHalaman } = require('./halaman');
 const { ambilPengaturan, simpanPengaturan, DAFTAR_TEMA, PESAN_SIBUK } = require('./db');
 const { bacaOrder } = require('./parser-order');
 const { bacaPencairan } = require('./parser-pencairan');
@@ -255,7 +256,7 @@ async function buatRute(db, { folderVideo, folderLogo, folderFoto, folderLampira
   r.get('/order', lihatPesanan, async (req, res) => {
     const q = req.query;
     const d = await order.daftarOrder(db, {
-      status: teks(q.status), marketplace: teks(q.marketplace), toko: teks(q.toko), cari: teks(q.cari), khusus: teks(q.khusus), halaman: q.halaman, lingkup: req.lingkup,
+      status: teks(q.status), marketplace: teks(q.marketplace), toko: teks(q.toko), cari: teks(q.cari), khusus: teks(q.khusus), ...bacaHalaman(q), lingkup: req.lingkup,
     });
     d.baris.forEach((o) => tanpaUang(req, o));
     res.json(d);

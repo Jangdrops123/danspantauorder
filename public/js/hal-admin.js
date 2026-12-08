@@ -92,7 +92,7 @@ HAL.profil = {
 HAL.riwayat = {
   admin: true,
   async muat(isi, param) {
-    const st = { cari: param.get('cari') || '', halaman: 1 };
+    const st = { cari: param.get('cari') || '', halaman: 1, perHalaman: perHalamanTersimpan('riwayat') };
     isi.innerHTML = `
       ${kepala('Riwayat Perubahan', 'Catatan otomatis: siapa mengubah apa, dan kapan. Scan resi tidak dicatat di sini karena jumlahnya sangat banyak.')}
       <div class="baris" style="margin-bottom:12px"><input id="cari-riwayat" placeholder="Cari nama orang, jenis perubahan, atau isinya…" value="${esc(st.cari)}"></div>
@@ -100,25 +100,17 @@ HAL.riwayat = {
     const tabel = document.getElementById('tabel-riwayat');
     const muat = async () => {
       const d = await api(`/riwayat?${new URLSearchParams(st)}`);
-      const akhir = Math.max(1, Math.ceil(d.total / d.perHalaman));
       tabel.innerHTML = d.baris.length ? `<div class="bungkus-tabel"><table>
         <tr><th>Waktu</th><th>Oleh</th><th>Perubahan</th><th>Rincian</th></tr>
         ${d.baris.map((b) => `<tr><td style="white-space:nowrap">${tgl(b.pada)}</td><td>${esc(b.oleh || '-')}</td><td><b>${esc(b.aksi)}</b></td><td class="kecil-teks redup" style="overflow-wrap:anywhere">${esc(b.rincian || '')}</td></tr>`).join('')}
       </table></div>
-      <div class="baris" style="justify-content:space-between;margin-top:12px">
-        <span class="redup kecil-teks">${d.total} catatan · halaman ${d.halaman} dari ${akhir}</span>
-        <span><button class="tombol kecil" id="r-sebelum" ${d.halaman <= 1 ? 'disabled' : ''}>‹ Sebelumnya</button>
-        <button class="tombol kecil" id="r-berikut" ${d.halaman >= akhir ? 'disabled' : ''}>Berikutnya ›</button></span>
-      </div>` : '<p class="redup">Belum ada catatan.</p>';
+      <div class="paginasi" id="pg-riwayat"></div>` : '<p class="redup">Belum ada catatan.</p>';
+      if (d.baris.length) pasangPaginasi(document.getElementById('pg-riwayat'), { nama: 'riwayat', total: d.total, halaman: d.halaman, perHalaman: d.perHalaman, ubah: (h, n) => { st.halaman = h; st.perHalaman = n; muat(); } });
     };
     let tunda;
     document.getElementById('cari-riwayat').addEventListener('input', (e) => {
       clearTimeout(tunda);
       tunda = setTimeout(() => { st.cari = e.target.value; st.halaman = 1; muat(); }, 300);
-    });
-    tabel.addEventListener('click', (e) => {
-      if (e.target.id === 'r-sebelum') { st.halaman--; muat(); }
-      if (e.target.id === 'r-berikut') { st.halaman++; muat(); }
     });
     await muat();
   },

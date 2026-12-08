@@ -1,4 +1,5 @@
 const video = require('./layanan-video');
+const { bacaHalaman } = require('./halaman');
 
 /**
  * Alamat API untuk video bukti. Dipasang setelah pemeriksaan "sudah masuk".
@@ -27,7 +28,7 @@ function pasangRuteVideo(r, db, folder, butuh) {
   r.get('/order/:id/video', bolehLihat, async (req, res) => res.json(await video.videoOrder(db, id(req))));
   r.get('/video-ringkasan', butuh('video'), async (req, res) => res.json(await video.ringkasanVideo(db)));
   r.get('/video-daftar', butuh('video'), async (req, res) => res.json(await video.daftarVideo(db, {
-    cari: String(req.query.cari || ''), jenis: String(req.query.jenis || ''), halaman: req.query.halaman, lingkup: req.lingkup,
+    cari: String(req.query.cari || ''), jenis: String(req.query.jenis || ''), ...bacaHalaman(req.query), lingkup: req.lingkup,
   })));
 
   r.get('/video/:id/file', bolehLihat, async (req, res) => {
