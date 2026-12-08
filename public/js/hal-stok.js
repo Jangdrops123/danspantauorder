@@ -28,7 +28,7 @@ HAL.stok = {
           <option value="menipis">Stok menipis</option>
           <option value="minus">Stok minus</option>
           <option value="bundle">Bundle saja</option>
-          ${admin ? '<option value="tanpa_modal">HPP belum diisi</option>' : ''}
+          ${admin ? '<option value="tanpa_modal">HPP belum diisi</option><option value="nonaktif">Nonaktif</option>' : ''}
         </select>
         <select id="saring-kategori" style="flex:0 0 190px" aria-label="Saring kategori"><option value="">Semua kategori</option></select>
         ${admin ? `<button class="tombol utama" id="tambah-barang">+ Barang baru</button>
@@ -63,7 +63,8 @@ HAL.stok = {
       const pilihKategori = document.getElementById('saring-kategori');
       const kategoriDipilih = pilihKategori.value;
       pilihKategori.innerHTML = `<option value="">Semua kategori</option>${(r.kategori || []).map((k) => `<option value="${esc(k)}" ${k === kategoriDipilih ? 'selected' : ''}>${esc(k)}</option>`).join('')}`;
-      const baris = data.baris.filter((b) => (saring === 'kurang' ? b.kurang > 0
+      // Barang nonaktif hanya tampil di saringan "Nonaktif".
+      const baris = data.baris.filter((b) => (saring === 'nonaktif' ? !b.aktif : b.aktif)).filter((b) => (saring === 'kurang' ? b.kurang > 0
         : saring === 'menipis' ? b.menipis : saring === 'minus' ? b.stok < 0
           : saring === 'bundle' ? b.jenis === 'bundle'
             : saring === 'tanpa_modal' ? (b.aktif && !b.modal) : true))
@@ -101,14 +102,17 @@ HAL.stok = {
       }
     };
 
+    // Hasil aksi massal ditulis di bilah ini (menempel di atas layar), supaya terlihat walau tabel sedang digulir.
+    let pesanMassal = '';
     const gambarMassal = () => {
       const bilah = document.getElementById('bilah-massal');
-      bilah.hidden = !dipilih.size;
-      bilah.innerHTML = `<b>${dipilih.size} dipilih</b>
+      bilah.hidden = !dipilih.size && !pesanMassal;
+      bilah.innerHTML = `${dipilih.size ? `<b>${dipilih.size} dipilih</b>
         <button class="tombol kecil" data-massal="aktifkan">Aktifkan</button>
         <button class="tombol kecil" data-massal="nonaktifkan">Nonaktifkan</button>
         <button class="tombol kecil bahaya" data-massal="hapus">Hapus</button>
-        <button class="tombol kecil" data-massal="batal">Batal pilih</button>`;
+        <button class="tombol kecil" data-massal="batal">Batal pilih</button>` : ''}
+        ${pesanMassal ? `<div style="flex-basis:100%;display:flex;gap:8px;align-items:center">${pesanMassal}<button class="tombol kecil" data-massal="tutup">Tutup</button></div>` : ''}`;
     };
     const NAMA_AKSI = { aktifkan: 'Aktifkan', nonaktifkan: 'Nonaktifkan', hapus: 'Hapus' };
     const jalankanMassal = async (ids, aksi) => {
@@ -116,13 +120,12 @@ HAL.stok = {
         ? `Hapus ${ids.length} barang? Barang hilang dari daftar, riwayatnya tetap. Hanya barang dengan stok 0 yang bukan isi bundle / dus dan tidak dibutuhkan pesanan yang bisa dihapus.`
         : `${NAMA_AKSI[aksi]} ${ids.length} barang?`;
       if (!confirm(pesan)) return;
-      const info = document.getElementById('info-stok');
       try {
         const h = await api('/stok/barang/massal', { data: { ids, aksi } });
-        info.innerHTML = `<div class="peringatan hijau"><div><b>${h.jumlah} barang</b>: ${NAMA_AKSI[aksi].toLowerCase()} berhasil.</div></div>`;
+        pesanMassal = `<div class="peringatan hijau" style="flex:1;margin:0"><div><b>${h.jumlah} barang</b>: ${NAMA_AKSI[aksi].toLowerCase()} berhasil.</div></div>`;
         dipilih.clear();
         await muat();
-      } catch (err) { info.innerHTML = `<div class="peringatan merah"><div>${esc(err.message)}</div></div>`; }
+      } catch (err) { pesanMassal = `<div class="peringatan merah" style="flex:1;margin:0"><div>${esc(err.message)}</div></div>`; gambarMassal(); }
     };
 
     /** Detail barang + kartu stok (riwayat keluar-masuk). */
@@ -201,7 +204,8 @@ HAL.stok = {
       document.getElementById('bilah-massal').addEventListener('click', (e) => {
         const aksi = e.target.dataset.massal;
         if (!aksi) return;
-        if (aksi === 'batal') { dipilih.clear(); gambar(); return; }
+        if (aksi === 'tutup') { pesanMassal = ''; gambarMassal(); return; }
+        if (aksi === 'batal') { dipilih.clear(); pesanMassal = ''; gambar(); return; }
         jalankanMassal([...dipilih], aksi);
       });
       tabel.addEventListener('change', (e) => {
@@ -211,6 +215,7 @@ HAL.stok = {
         } else if (t.dataset.pilih) {
           if (t.checked) dipilih.add(Number(t.dataset.pilih)); else dipilih.delete(Number(t.dataset.pilih));
         } else return;
+        pesanMassal = '';
         gambarMassal();
       });
     }
