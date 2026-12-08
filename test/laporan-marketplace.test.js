@@ -41,8 +41,10 @@ test('marketplace satu baris per barang', async () => {
 test('mp per perusahaan', async () => {
   const { db, idP } = await dbUji();
   const lain = Number((await db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('PT Dua', '2026-12-01')").run()).lastInsertRowid);
-  await pesanan(db, await toko(db, 'T1', idP), 100); await pesanan(db, await toko(db, 'T2', lain), 300);
-  assert.deepStrictEqual((await lap.laporan(db, 'mp-perusahaan', HARI)).baris.map((b) => [b.perusahaan, b.pesanan, b.omzet]), [['PT Dua', 1, 300], ['Perusahaan Utama', 1, 100]]);
+  await pesanan(db, await toko(db, 'T1', idP), 100); await pesanan(db, await toko(db, 'T1b', idP), 40); await pesanan(db, await toko(db, 'T2', lain), 300);
+  const l = await lap.laporan(db, 'mp-perusahaan', HARI);
+  assert.deepStrictEqual(l.rekap.baris, [['PT Dua', 1, 300], ['Perusahaan Utama', 2, 140]]);
+  assert.deepStrictEqual(l.baris.map((b) => [b.perusahaan, b.toko, b.pesanan, b.omzet]), [['PT Dua', 'T2', 1, 300], ['Perusahaan Utama', 'T1', 1, 100], ['Perusahaan Utama', 'T1b', 1, 40]]);
 });
 
 test('mp batal jenis', async () => {

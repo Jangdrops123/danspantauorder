@@ -273,11 +273,20 @@ async function laporanMpBarang(db, opsi) {
 
 async function laporanMpPerusahaan(db, opsi) {
   const d = dariPesanan(TGL_PESANAN, opsi);
-  const semua = await db.prepare(`SELECT COALESCE((SELECT p.nama FROM toko t JOIN perusahaan p ON p.id = t.perusahaan_id WHERE t.id = o.toko_id), '-') AS perusahaan,
-      COUNT(*) AS pesanan, SUM(o.total) AS omzet ${d.sql} AND ${SQL_BERSIH} GROUP BY perusahaan ORDER BY omzet DESC, perusahaan`).all(...d.nilai);
+  // Rincian per toko di bawah perusahaannya: perusahaan diurut omzetnya, toko diurut omzetnya di dalam perusahaan.
+  const sql = d.sql.replace('FROM orders o WHERE', 'FROM orders o LEFT JOIN toko t ON t.id = o.toko_id LEFT JOIN perusahaan p ON p.id = t.perusahaan_id WHERE');
+  const toko = await db.prepare(`SELECT COALESCE(p.nama, '-') AS perusahaan, COALESCE(t.nama, '-') AS toko, COUNT(*) AS pesanan, SUM(o.total) AS omzet
+    ${sql} AND ${SQL_BERSIH} GROUP BY p.nama, o.toko_id, t.nama`).all(...d.nilai);
+  const per = new Map();
+  for (const r of toko) { const x = per.get(r.perusahaan) || { pesanan: 0, omzet: 0 }; x.pesanan += r.pesanan; x.omzet += r.omzet; per.set(r.perusahaan, x); }
+  const urutP = [...per.entries()].sort((a, b) => b[1].omzet - a[1].omzet || a[0].localeCompare(b[0]));
+  const posisi = new Map(urutP.map(([nama], i) => [nama, i]));
+  const semua = toko.sort((a, b) => posisi.get(a.perusahaan) - posisi.get(b.perusahaan) || b.omzet - a.omzet || a.toko.localeCompare(b.toko));
   return {
     ringkasan: [angka('Pesanan bersih', semua.reduce((s, r) => s + r.pesanan, 0)), rupiah('Omzet', semua.reduce((s, r) => s + r.omzet, 0))],
-    kolom: [k('perusahaan', 'Perusahaan'), k('pesanan', 'Pesanan', 'angka'), k('omzet', 'Omzet', 'rupiah')],
+    rekap: { judul: 'Per perusahaan', kolom: [{ judul: 'Perusahaan', format: 'teks' }, { judul: 'Pesanan', format: 'angka' }, { judul: 'Omzet', format: 'rupiah' }],
+      baris: urutP.map(([nama, x]) => [nama, x.pesanan, x.omzet]) },
+    kolom: [k('perusahaan', 'Perusahaan'), k('toko', 'Toko'), k('pesanan', 'Pesanan', 'angka'), k('omzet', 'Omzet', 'rupiah')],
     baris: semua.slice(0, opsi.batas), total_baris: semua.length,
   };
 }
