@@ -46,9 +46,9 @@ Perbaikan:
 Hasil penelusuran: kategori, satuan, harga jual, HPP, stok minimum, jenis/isi bundle, dus ikut tersalin. Yang
 sengaja dikosongkan: Nama Barang (SKU), Kode Item, Barcode (tidak boleh kembar).
 
-Perbaikan (usul Claude, pemilik tidak keberatan): **SKU dan Kode Item diisi dari barang asal** supaya tinggal
-diubah sedikit; **Barcode tetap kosong**. Simpan tetap ditolak bila SKU / Kode Item masih kembar (aturan lama,
-pesannya sudah ada).
+Perbaikan (keputusan pemilik): **SKU, Kode Item, dan Barcode diisi dari barang asal** supaya tinggal diubah sedikit.
+Ketiganya tetap tidak boleh kembar (aturan lama), jadi Simpan ditolak dengan pesan yang sudah ada sampai ketiganya
+diubah (Barcode boleh juga dikosongkan).
 
 ### 8. Excel "Penjualan per Toko": nama barang menyatu dengan Qty
 
