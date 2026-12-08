@@ -140,7 +140,7 @@
   ```
 - [ ] **Step 2: Jalankan** — Expected: FAIL (modul tidak ada).
 - [ ] **Step 3: Implementasi** kedua file. Nilai tidak sah di `simpanPerHalaman` → 50; > 500 → 500.
-- [ ] **Step 4: Pakai** `bacaHalaman` di rute `/order` (pesanan), `/video`, `/riwayat` (layanannya sudah menerima `perHalaman`); ganti bilah buatan sendiri di `hal-pesanan.js`, `hal-video.js`, `hal-admin.js` (riwayat) dengan `pasangPaginasi` (nama `pesanan`, `video`, `riwayat`).
+- [ ] **Step 4: Pakai** `bacaHalaman` di rute `/order` (pesanan, `src/rute.js:255`), `/video-daftar` (`src/rute-video.js:29`), `/riwayat` (`src/rute-admin.js:67`) (layanannya sudah menerima `perHalaman`); ganti bilah buatan sendiri di `hal-pesanan.js`, `hal-video.js`, `hal-admin.js` (riwayat) dengan `pasangPaginasi` (nama `pesanan`, `video`, `riwayat`).
 - [ ] **Step 5: Jalankan** `test/paginasi.test.js` + `test/rute-api.test.js` — Expected: PASS. Browser: Pesanan, isi kotak 20 → 20 baris, halaman 1; muat ulang → tetap 20.
 - [ ] **Step 6: Commit** `Paginasi: komponen bersama dan jumlah baris bisa diketik`.
 
