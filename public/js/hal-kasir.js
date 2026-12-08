@@ -440,8 +440,8 @@ function cetakStruk(f) {
   const j = window.open('', '_blank', 'width=360,height=640');
   if (!j) { alert('Jendela cetak diblokir browser. Izinkan pop-up untuk alamat ini, lalu coba lagi.'); return; }
   j.document.write(`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Struk ${esc(f.nomor)}</title><style>
-    @page { size: 58mm auto; margin: 3mm; }
-    body { font: 11px/1.35 "Courier New", monospace; color: #000; margin: 0; width: 52mm; }
+    @page { size: portrait; margin: 2mm; }
+    body { font: 11px/1.35 "Courier New", monospace; color: #000; margin: 0 auto; max-width: 72mm; }
     h1 { font-size: 13px; text-align: center; margin: 0; } .t { text-align: center; } .k { text-align: right; }
     hr { border: 0; border-top: 1px dashed #000; margin: 4px 0; } table { width: 100%; border-collapse: collapse; } td { vertical-align: top; padding: 0; }
     .b { font-weight: 700; font-size: 12px; } .batal { text-align: center; font-weight: 700; border: 1px solid #000; margin: 4px 0; }
