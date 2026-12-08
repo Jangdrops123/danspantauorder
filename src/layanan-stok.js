@@ -522,7 +522,7 @@ const KELOMPOK_MUTASI = {
 };
 
 /** Buku mutasi seluruh barang, terbaru dulu. */
-async function semuaMutasi(db, { cari = '', jenis = '', dari = '', sampai = '', batas = 300, perusahaan: idP = 0 } = {}) {
+async function semuaMutasi(db, { cari = '', jenis = '', dari = '', sampai = '', batas = 300, perusahaan: idP = 0, halaman, perHalaman = 50 } = {}) {
   const syarat = [];
   const nilai = [];
   if (parseInt(idP, 10) > 0) { syarat.push('b.perusahaan_id = ?'); nilai.push(parseInt(idP, 10)); }
@@ -532,8 +532,12 @@ async function semuaMutasi(db, { cari = '', jenis = '', dari = '', sampai = '', 
   if (kata) { syarat.push('(b.kode ILIKE ? ESCAPE \'\' OR m.catatan ILIKE ? ESCAPE \'\')'); nilai.push(`%${kata}%`, `%${kata}%`); }
   syaratTanggal('substr(m.pada, 1, 10)', dari, sampai, syarat, nilai);
   const di = syarat.length ? `WHERE ${syarat.join(' AND ')}` : '';
-  return db.prepare(`SELECT m.jumlah, m.jenis, m.catatan, m.oleh, m.pada, b.kode, (SELECT p.nama FROM perusahaan p WHERE p.id = b.perusahaan_id) AS perusahaan
-    FROM mutasi_stok m JOIN barang b ON b.id = m.barang_id ${di} ORDER BY m.id DESC LIMIT ?`).all(...nilai, batas);
+  const sql = `SELECT m.jumlah, m.jenis, m.catatan, m.oleh, m.pada, b.kode, (SELECT p.nama FROM perusahaan p WHERE p.id = b.perusahaan_id) AS perusahaan
+    FROM mutasi_stok m JOIN barang b ON b.id = m.barang_id ${di} ORDER BY m.id DESC LIMIT ?`;
+  if (!halaman) return db.prepare(sql).all(...nilai, batas);
+  // Dibagi halaman (Riwayat Keluar-Masuk): satu halaman + jumlah seluruh baris saringan.
+  const total = (await db.prepare(`SELECT COUNT(*) AS n FROM mutasi_stok m JOIN barang b ON b.id = m.barang_id ${di}`).get(...nilai)).n;
+  return { baris: await db.prepare(`${sql} OFFSET ?`).all(...nilai, perHalaman, (halaman - 1) * perHalaman), total, halaman, perHalaman };
 }
 
 /**

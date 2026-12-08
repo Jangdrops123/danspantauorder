@@ -2,7 +2,7 @@
 HAL['kas-bank'] = {
   async muat(isi) {
     const admin = SAYA.peran === 'admin';
-    const st = { akun: '', bulan: hariIniTeks().slice(0, 7), cari: '' };
+    const st = { akun: '', bulan: hariIniTeks().slice(0, 7), cari: '', halaman: 1, perHalaman: perHalamanTersimpan('kas') };
     let d = { akun: [], baris: [], masuk: 0, keluar: 0, jenis: {}, kategori: { masuk: {}, keluar: {} } };
     const SUMBER = { pengeluaran: 'dari menu Pengeluaran', hp: 'dari Hutang & Piutang', hp_awal: 'dari Hutang & Piutang', tagihan: 'dari Tagihan Pemasok', retur_beli: 'dari Retur ke Pemasok', pencairan: 'otomatis dari upload Pencairan', transfer: 'transfer' };
 
@@ -22,7 +22,8 @@ HAL['kas-bank'] = {
         <input id="cari-kas" placeholder="Cari keterangan…">
       </div>
       <div id="ringkas-kas"></div>
-      <div class="kartu" id="tabel-kas"></div>`;
+      <div class="kartu" id="tabel-kas"></div>
+      <div class="paginasi" id="pg-kas"></div>`;
     const tabel = document.getElementById('tabel-kas');
 
     const gambar = () => {
@@ -50,6 +51,7 @@ HAL['kas-bank'] = {
           <td class="kanan">${admin && (m.sumber === 'manual' || m.sumber === 'transfer') ? `<button class="tombol kecil" data-hapus="${m.id}" data-transfer="${m.sumber === 'transfer' ? 1 : ''}">Hapus</button>` : ''}</td>
         </tr>`).join('')}
       </table></div>` : '<p class="redup">Belum ada mutasi pada pilihan ini.</p>';
+      pasangPaginasi(document.getElementById('pg-kas'), { nama: 'kas', total: d.total, halaman: d.halaman, perHalaman: d.perHalaman, ubah: (h, n) => { st.halaman = h; st.perHalaman = n; muat(); } });
     };
     const muat = async () => { d = await api(`/kas?${new URLSearchParams(st)}`); gambar(); };
 
@@ -162,10 +164,10 @@ HAL['kas-bank'] = {
     const tombolAkun = document.getElementById('kas-akun');
     if (tombolAkun) tombolAkun.onclick = () => formAkun(null);
     document.getElementById('kartu-kas').addEventListener('click', (e) => { if (e.target.dataset.ubahAkun) formAkun(d.akun.find((a) => String(a.id) === e.target.dataset.ubahAkun)); });
-    document.getElementById('saring-akun').addEventListener('change', (e) => { st.akun = e.target.value; muat(); });
-    document.getElementById('saring-bulan').addEventListener('change', (e) => { st.bulan = e.target.value; muat(); });
+    document.getElementById('saring-akun').addEventListener('change', (e) => { st.akun = e.target.value; st.halaman = 1; muat(); });
+    document.getElementById('saring-bulan').addEventListener('change', (e) => { st.bulan = e.target.value; st.halaman = 1; muat(); });
     let tunda;
-    document.getElementById('cari-kas').addEventListener('input', (e) => { clearTimeout(tunda); tunda = setTimeout(() => { st.cari = e.target.value; muat(); }, 300); });
+    document.getElementById('cari-kas').addEventListener('input', (e) => { clearTimeout(tunda); tunda = setTimeout(() => { st.cari = e.target.value; st.halaman = 1; muat(); }, 300); });
     tabel.addEventListener('click', async (e) => {
       const t = e.target;
       if (!t.dataset.hapus) return;

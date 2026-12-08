@@ -255,7 +255,7 @@ async function hapusDariSumber(db, sumber, refId) {
 }
 
 /** Mutasi (terbaru dulu) beserta ringkasan masuk / keluar pada rentang yang dipilih. */
-async function daftarMutasi(db, { akun = '', bulan = '', cari = '', lingkup = 0 } = {}) {
+async function daftarMutasi(db, { akun = '', bulan = '', cari = '', lingkup = 0, halaman, perHalaman = 50 } = {}) {
   const syarat = []; const nilai = [];
   if ((parseInt(lingkup, 10) || 0) !== 0) syarat.push(`m.akun_id IN (SELECT a.id FROM kas_akun a WHERE ${sqlAkunTerlihat('a', lingkup)})`);
   const banyak = (await perusahaan.daftar(db)).length > 1;
@@ -267,7 +267,7 @@ async function daftarMutasi(db, { akun = '', bulan = '', cari = '', lingkup = 0 
   const di = syarat.length ? `WHERE ${syarat.join(' AND ')}` : '';
   const baris = [];
   for (const m of await db.prepare(`SELECT m.id, m.tanggal, m.akun_id, a.nama AS akun, m.jumlah, m.kategori, m.keterangan, m.sumber, m.oleh
-    FROM kas_mutasi m JOIN kas_akun a ON a.id = m.akun_id ${di} ORDER BY m.tanggal DESC, m.id DESC LIMIT 500`).all(...nilai)) {
+    FROM kas_mutasi m JOIN kas_akun a ON a.id = m.akun_id ${di} ORDER BY m.tanggal DESC, m.id DESC LIMIT ? OFFSET ?`).all(...nilai, halaman ? perHalaman : 500, halaman ? (halaman - 1) * perHalaman : 0)) {
     // Untuk perusahaan mana (hanya ditampilkan kalau perusahaannya lebih dari satu).
     let untuk;
     if (banyak) {
@@ -282,7 +282,10 @@ async function daftarMutasi(db, { akun = '', bulan = '', cari = '', lingkup = 0 
   const jumlah = await db.prepare(`SELECT COALESCE(SUM(CASE WHEN m.jumlah > 0 THEN m.jumlah END), 0) AS masuk,
       COALESCE(SUM(CASE WHEN m.jumlah < 0 THEN -m.jumlah END), 0) AS keluar
     FROM kas_mutasi m ${di}${idAkun ? '' : `${di ? ' AND' : ' WHERE'} m.sumber <> 'transfer'`}`).get(...nilai);
-  return { baris, masuk: jumlah.masuk, keluar: jumlah.keluar };
+  const hasil = { baris, masuk: jumlah.masuk, keluar: jumlah.keluar };
+  if (!halaman) return hasil;
+  // Dibagi halaman (menu Kas): ringkasan masuk/keluar tetap atas seluruh saringan.
+  return { ...hasil, total: (await db.prepare(`SELECT COUNT(*) AS n FROM kas_mutasi m ${di}`).get(...nilai)).n, halaman, perHalaman };
 }
 
 /** Kategori untuk formulir manual: { masuk: {kunci: nama}, keluar: {...} }. */

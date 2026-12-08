@@ -2,7 +2,7 @@
 // Edit (pelanggan / catatan) dan Batalkan hanya tampil untuk akun yang punya izin "Riwayat Penjualan: ubah & batalkan".
 HAL['kasir-riwayat'] = {
   async muat(isi) {
-    const st = { dari: hariIniTeks().slice(0, 8) + '01', sampai: '', cari: '' };
+    const st = { dari: hariIniTeks().slice(0, 8) + '01', sampai: '', cari: '', halaman: 1, perHalaman: perHalamanTersimpan('kasir-riwayat') };
     isi.innerHTML = `
       ${kepala('Riwayat Penjualan', 'Penjualan kasir yang sudah lewat, lengkap dengan pelanggan dan catatannya. Struk bisa dicetak ulang.')}
       <div class="baris" style="margin-bottom:12px"><input id="cari-riwayat" placeholder="Cari nomor faktur, pelanggan, catatan, kasir, atau barang…"></div>
@@ -21,7 +21,8 @@ HAL['kasir-riwayat'] = {
           <td>${esc(j.pelanggan || '')}</td><td>${esc(j.catatan || '')}</td>
           <td class="kanan" style="white-space:nowrap"><button class="tombol kecil" data-struk="${j.id}">Struk</button>${d.bolehUbah && !j.batal_pada
     ? ` <button class="tombol kecil" data-ubah="${j.id}">Edit</button> <button class="tombol kecil merah" data-batal="${j.id}">Batalkan</button>` : ''}</td></tr>`).join('')}
-      </table></div>${d.jual.length >= 500 ? '<p class="redup kecil-teks">Menampilkan 500 penjualan terbaru. Persempit dengan tanggal.</p>' : ''}` : '<p class="redup">Tidak ada penjualan pada rentang tanggal ini.</p>';
+      </table></div><div class="paginasi" id="pg-kasir-riwayat"></div>` : '<p class="redup">Tidak ada penjualan pada rentang tanggal ini.</p>';
+      if (d.jual.length) pasangPaginasi(document.getElementById('pg-kasir-riwayat'), { nama: 'kasir-riwayat', total: d.total, halaman: d.halaman, perHalaman: d.perHalaman, ubah: (h, n) => { st.halaman = h; st.perHalaman = n; muat(); } });
     };
 
     const galat = (err) => { const g = document.getElementById('galat-dialog'); g.textContent = err.message; g.hidden = false; };
@@ -82,8 +83,8 @@ HAL['kasir-riwayat'] = {
       } catch (err) { pesan('merah', err.message); }
     });
     let tunda;
-    document.getElementById('cari-riwayat').addEventListener('input', (e) => { clearTimeout(tunda); tunda = setTimeout(() => { st.cari = e.target.value; muat(); }, 300); });
-    pasangSaringTanggal(document.getElementById('tgl-riwayat'), st, muat);
+    document.getElementById('cari-riwayat').addEventListener('input', (e) => { clearTimeout(tunda); tunda = setTimeout(() => { st.cari = e.target.value; st.halaman = 1; muat(); }, 300); });
+    pasangSaringTanggal(document.getElementById('tgl-riwayat'), st, () => { st.halaman = 1; return muat(); });
     await muat();
   },
 };

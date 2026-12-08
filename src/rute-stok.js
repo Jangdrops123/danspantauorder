@@ -26,7 +26,7 @@ function pasangRuteStok(r, db, khususAdmin, butuh, folderFotoBarang) {
     const hasil = await stok.daftarStok(db, { cari: String(req.query.cari || ''), denganModal: bolehModal(req), perusahaan: req.lingkup });
     res.json(adaHalaman(req.query) ? stok.halamanStok(hasil, { saring: String(req.query.saring || ''), kategori: String(req.query.kategori || ''), ...bacaHalaman(req.query) }) : hasil);
   });
-  r.get('/stok/mutasi', butuh('mutasi'), async (req, res) => res.json(await stok.semuaMutasi(db, { cari: String(req.query.cari || ''), jenis: String(req.query.jenis || ''), dari: req.query.dari, sampai: req.query.sampai, perusahaan: req.lingkup })));
+  r.get('/stok/mutasi', butuh('mutasi'), async (req, res) => res.json(await stok.semuaMutasi(db, { cari: String(req.query.cari || ''), jenis: String(req.query.jenis || ''), dari: req.query.dari, sampai: req.query.sampai, perusahaan: req.lingkup, ...(adaHalaman(req.query) ? bacaHalaman(req.query) : {}) })));
   r.get('/stok/barang/:id/mutasi', butuh('stok', 'mutasi'), async (req, res) => {
     const m = await stok.riwayatMutasi(db, id(req));
     if (!bolehModal(req)) for (const x of m) delete x.modal;

@@ -236,7 +236,7 @@ async function ubahJual(db, id, { pelanggan_id, pelanggan: nama = '', catatan = 
 }
 
 /** Daftar penjualan, terbaru dulu. */
-async function daftarJual(db, { jaga_id, dari = '', sampai = '', toko = '', cari = '', denganHpp = false, batas = 500, lingkup = 0 } = {}) {
+async function daftarJual(db, { jaga_id, dari = '', sampai = '', toko = '', cari = '', denganHpp = false, batas = 500, lingkup = 0, halaman, perHalaman = 50 } = {}) {
   const syarat = []; const nilai = [];
   if (syaratLingkup(lingkup)) syarat.push(syaratLingkup(lingkup, 'j.'));
   if (parseInt(jaga_id, 10)) { syarat.push('j.jaga_id = ?'); nilai.push(parseInt(jaga_id, 10)); }
@@ -247,13 +247,17 @@ async function daftarJual(db, { jaga_id, dari = '', sampai = '', toko = '', cari
     syarat.push('(j.nomor ILIKE ? ESCAPE \'\' OR j.pelanggan ILIKE ? ESCAPE \'\' OR j.kasir ILIKE ? ESCAPE \'\' OR j.catatan ILIKE ? ESCAPE \'\' OR EXISTS (SELECT 1 FROM pos_jual_item i WHERE i.jual_id = j.id AND (i.kode ILIKE ? ESCAPE \'\' OR i.nama ILIKE ? ESCAPE \'\')))');
     nilai.push(`%${kata}%`, `%${kata}%`, `%${kata}%`, `%${kata}%`, `%${kata}%`, `%${kata}%`);
   }
-  return (await db.prepare(`SELECT j.id, j.nomor, j.waktu, j.kasir, j.pelanggan, j.catatan, j.total, j.total_qty, j.cara_bayar, j.dibayar, j.kembali, j.batal_pada, j.batal_oleh, j.batal_alasan,
+  const di = syarat.length ? `WHERE ${syarat.join(' AND ')}` : '';
+  const baris = (await db.prepare(`SELECT j.id, j.nomor, j.waktu, j.kasir, j.pelanggan, j.catatan, j.total, j.total_qty, j.cara_bayar, j.dibayar, j.kembali, j.batal_pada, j.batal_oleh, j.batal_alasan,
       ${denganHpp ? 'j.hpp,' : ''} (SELECT t.nama FROM toko t WHERE t.id = j.toko_id) AS toko, (SELECT a.nama FROM kas_akun a WHERE a.id = j.akun_id) AS akun,
       (SELECT string_agg(i.kode || ' x' || i.jumlah, ', ' ORDER BY i.id) FROM pos_jual_item i WHERE i.jual_id = j.id) AS barang,
       (SELECT COUNT(*) FROM pos_jual_item i WHERE i.jual_id = j.id AND i.harga_master IS NOT NULL AND i.harga <> i.harga_master) AS harga_diubah,
       (SELECT COALESCE(SUM((i.harga - i.harga_master) * i.jumlah), 0) FROM pos_jual_item i WHERE i.jual_id = j.id AND i.harga_master IS NOT NULL) AS selisih_harga
-    FROM pos_jual j ${syarat.length ? `WHERE ${syarat.join(' AND ')}` : ''} ORDER BY j.id DESC LIMIT ?`).all(...nilai, batas))
+    FROM pos_jual j ${di} ORDER BY j.id DESC LIMIT ? OFFSET ?`).all(...nilai, halaman ? perHalaman : batas, halaman ? (halaman - 1) * perHalaman : 0))
     .map((j) => ({ ...j, nama_cara: CARA[j.cara_bayar] || j.cara_bayar }));
+  if (!halaman) return baris;
+  // Dibagi halaman (Riwayat Penjualan): satu halaman + jumlah seluruh baris saringan.
+  return { baris, total: (await db.prepare(`SELECT COUNT(*) AS n FROM pos_jual j ${di}`).get(...nilai)).n, halaman, perHalaman };
 }
 
 /** Daftar giliran jaga (laporan kasir), terbaru dulu, dengan angkanya masing-masing. */

@@ -1,7 +1,7 @@
 // Riwayat keluar-masuk stok seluruh barang (buku mutasi), terbaru di atas.
 HAL.mutasi = {
   async muat(isi, param) {
-    const st = { cari: param.get('cari') || '', jenis: '', dari: '', sampai: '' };
+    const st = { cari: param.get('cari') || '', jenis: '', dari: '', sampai: '', halaman: 1, perHalaman: perHalamanTersimpan('mutasi') };
     isi.innerHTML = `
       ${kepala('Riwayat Keluar-Masuk', 'Setiap perubahan stok tercatat di sini: barang masuk, diambil untuk pesanan, kembali dari paket sisa atau retur, barang rijek, dan koreksi.')}
       <div class="baris" style="margin-bottom:12px">
@@ -25,24 +25,25 @@ HAL.mutasi = {
     const tabel = document.getElementById('tabel-mutasi');
     const muat = async () => {
       const d = await api(`/stok/mutasi?${new URLSearchParams(st)}`);
-      tabel.innerHTML = d.length ? `<div class="bungkus-tabel"><table>
+      tabel.innerHTML = d.baris.length ? `<div class="bungkus-tabel"><table>
         <tr><th>Waktu</th><th>Barang</th><th>Kejadian</th><th class="kanan">Jumlah</th><th>Catatan / resi</th><th>Oleh</th></tr>
-        ${d.map((m) => `<tr>
+        ${d.baris.map((m) => `<tr>
           <td>${tgl(m.pada)}</td><td>${kodeBerfoto(m.kode)}${semuaPerusahaanDibuka() && m.perusahaan ? `<br><span class="redup kecil-teks">${esc(m.perusahaan)}</span>` : ''}</td><td>${esc(NAMA_MUTASI[m.jenis] || m.jenis)}</td>
           <td class="kanan"><b class="${m.jumlah < 0 ? 'galat' : ''}" style="${m.jumlah > 0 ? 'color:var(--hijau-terang)' : ''}">${m.jumlah > 0 ? '+' : ''}${m.jumlah}</b></td>
           <td class="mono">${esc(m.catatan || '')}</td><td>${esc(m.oleh || 'otomatis')}</td>
         </tr>`).join('')}
       </table></div>
-      <p class="redup kecil-teks" style="margin:12px 0 0">Menampilkan ${d.length} catatan terbaru${d.length >= 300 ? ' (paling banyak 300; persempit dengan tanggal atau pencarian)' : ''}.</p>` : '<p class="redup">Belum ada catatan yang cocok.</p>';
+      <div class="paginasi" id="pg-mutasi"></div>` : '<p class="redup">Belum ada catatan yang cocok.</p>';
+      if (d.baris.length) pasangPaginasi(document.getElementById('pg-mutasi'), { nama: 'mutasi', total: d.total, halaman: d.halaman, perHalaman: d.perHalaman, ubah: (h, n) => { st.halaman = h; st.perHalaman = n; muat(); } });
     };
 
     let tunda;
     document.getElementById('cari-mutasi').addEventListener('input', (e) => {
       clearTimeout(tunda);
-      tunda = setTimeout(() => { st.cari = e.target.value; muat(); }, 300);
+      tunda = setTimeout(() => { st.cari = e.target.value; st.halaman = 1; muat(); }, 300);
     });
-    document.getElementById('jenis-mutasi').addEventListener('change', (e) => { st.jenis = e.target.value; muat(); });
-    pasangSaringTanggal(document.getElementById('tgl-mutasi'), st, muat);
+    document.getElementById('jenis-mutasi').addEventListener('change', (e) => { st.jenis = e.target.value; st.halaman = 1; muat(); });
+    pasangSaringTanggal(document.getElementById('tgl-mutasi'), st, () => { st.halaman = 1; return muat(); });
     await muat();
   },
 };

@@ -1,4 +1,5 @@
 const peran = require('./layanan-peran');
+const { bacaHalaman } = require('./halaman');
 const { bolehModal } = peran;
 const pos = require('./layanan-pos');
 const auth = require('./auth');
@@ -72,10 +73,10 @@ function pasangRutePos(r, db, khususAdmin, butuh) {
 
   // Kasir > Riwayat Penjualan: penjualan semua tanggal. Ubah pelanggan/catatan dan batal butuh izin "kasir-riwayat-ubah"
   // (tanpa sandi admin; giliran yang sudah ditutup juga boleh). Tanpa HPP/laba dan angka laci.
-  r.get('/pos/riwayat', butuh('kasir-riwayat'), async (req, res) => res.json({
-    jual: await pos.daftarJual(db, { dari: req.query.dari, sampai: req.query.sampai, cari: String(req.query.cari || ''), lingkup: req.lingkup }),
-    bolehUbah: peran.boleh(req.izin, 'kasir-riwayat-ubah'),
-  }));
+  r.get('/pos/riwayat', butuh('kasir-riwayat'), async (req, res) => {
+    const d = await pos.daftarJual(db, { dari: req.query.dari, sampai: req.query.sampai, cari: String(req.query.cari || ''), lingkup: req.lingkup, ...bacaHalaman(req.query) });
+    res.json({ jual: d.baris, total: d.total, halaman: d.halaman, perHalaman: d.perHalaman, bolehUbah: peran.boleh(req.izin, 'kasir-riwayat-ubah') });
+  });
   r.post('/pos/jual/:id/ubah', butuh('kasir-riwayat-ubah'), async (req, res) => {
     if (!await jualSaya(req, res)) return undefined;
     return res.json(await pos.ubahJual(db, id(req), { pelanggan_id: req.body.pelanggan_id, pelanggan: req.body.pelanggan, catatan: req.body.catatan }));

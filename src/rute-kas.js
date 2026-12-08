@@ -1,4 +1,5 @@
 const { transaksi } = require('./db');
+const { bacaHalaman, adaHalaman } = require('./halaman');
 const kas = require('./layanan-kas');
 const peran = require('./layanan-peran');
 const bagi = require('./layanan-bagi');
@@ -14,7 +15,7 @@ function pasangRuteKas(r, db, khususAdmin, butuh) {
 
   r.get('/kas', butuh('kas-bank'), async (req, res) => res.json({
     jenis: kas.JENIS, kategori: kas.kategoriManual(), akun: await kas.daftarAkun(db, { lingkup: req.lingkup }),
-    ...await kas.daftarMutasi(db, { akun: String(req.query.akun || ''), bulan: String(req.query.bulan || ''), cari: String(req.query.cari || ''), lingkup: req.lingkup }),
+    ...await kas.daftarMutasi(db, { akun: String(req.query.akun || ''), bulan: String(req.query.bulan || ''), cari: String(req.query.cari || ''), lingkup: req.lingkup, ...(adaHalaman(req.query) ? bacaHalaman(req.query) : {}) }),
   }));
   // Nama akun dan saldonya, untuk pilihan "dibayar dari" di menu Pembelian.
   r.get('/kas/pilihan', butuh('kas-bank', 'tagihan-pemasok', 'retur-pemasok', 'pengeluaran', 'hutang-piutang', 'kasbon', 'penggajian', 'rekonsiliasi'), async (req, res) => {
