@@ -52,7 +52,7 @@ function umur(baris) {
 }
 
 async function daftar(db, jenis, refId) {
-  return db.prepare(`SELECT l.id, l.tanggal, l.jumlah, l.catatan, l.oleh, l.bunga_id,
+  return await db.prepare(`SELECT l.id, l.tanggal, l.jumlah, l.catatan, l.oleh, l.bunga_id,
       (SELECT p.jumlah FROM pengeluaran p WHERE p.id = l.bunga_id AND p.batal = 0) AS bunga,
       (SELECT a.nama FROM kas_mutasi m JOIN kas_akun a ON a.id = m.akun_id WHERE m.sumber = l.jenis AND m.ref_id = l.id) AS akun
     FROM pelunasan l WHERE l.jenis = ? AND l.ref_id = ? ORDER BY l.id`).all(jenis, refId);

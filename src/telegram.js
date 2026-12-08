@@ -37,7 +37,7 @@ async function simpanSambungan(db, isian) {
     if (!(j >= 0 && j <= 23)) throw new Error('Jam kirim harus 0 sampai 23.');
     await simpanPengaturan(db, 'telegram_jam', j);
   }
-  return ambilSambungan(db);
+  return await ambilSambungan(db);
 }
 
 /**
@@ -71,7 +71,7 @@ async function panggilTelegram(db, perintah, isian, ambil = fetch, { mentah = fa
   } catch (e) {
     throw new Error('Tidak bisa menghubungi Telegram. Server ini mungkin tidak punya akses ke internet.');
   }
-  const isi = await jawab.json().catch(() => ({}));
+  const isi = await (jawab.json()).catch(() => ({}));
   // "mentah": pemanggil ingin menilai sendiri jawaban Telegram (dipakai untuk memeriksa apakah topik masih ada).
   if (mentah) return { ok: !!(jawab.ok && isi.ok), status: jawab.status, keterangan: String(isi.description || ''), hasil: isi.result };
   if (!jawab.ok || !isi.ok) {
@@ -117,7 +117,7 @@ async function kirimHarianBilaWaktunya(db, buatTeks, ambil = fetch, opsi = {}) {
   if (!s.harian || !s.adaToken || !s.chat) return false;
   const kini = sekarang(); // "YYYY-MM-DD HH:mm:ss" WIB
   if (s.terakhir === kini.slice(0, 10) || parseInt(kini.slice(11, 13), 10) < s.jam) return false;
-  await kirimTelegram(db, await buatTeks(), ambil, opsi);
+  await kirimTelegram(db, buatTeks(), ambil, opsi);
   await simpanPengaturan(db, 'telegram_terakhir', kini.slice(0, 10));
   return true;
 }

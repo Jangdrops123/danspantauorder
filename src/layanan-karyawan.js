@@ -48,7 +48,7 @@ async function simpanAturan(db, isian) {
   await angka('bpjs_kes', 'pegawai_bpjs_kes', 20, 'Potongan BPJS Kesehatan');
   await angka('bpjs_jht', 'pegawai_bpjs_jht', 20, 'Potongan JHT');
   await angka('bpjs_jp', 'pegawai_bpjs_jp', 20, 'Potongan Jaminan Pensiun');
-  return ambilAturan(db);
+  return await ambilAturan(db);
 }
 
 async function ambil(db, id) {
@@ -66,24 +66,20 @@ async function daftar(db, { cari = '', denganGaji = true, perusahaan = 0 } = {})
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
   const bagi = require('./layanan-bagi');
   const ikut = bagi.sqlIkut('karyawan', 'k', perusahaan);
-  const hasil = [];
-  for (const k of await db.prepare(`SELECT k.*, (SELECT p.username FROM pengguna p WHERE p.id = k.pengguna_id) AS akun
+  const baris = (await db.prepare(`SELECT k.*, (SELECT p.username FROM pengguna p WHERE p.id = k.pengguna_id) AS akun
     FROM karyawan k WHERE (? = '' OR k.nama LIKE ? OR k.nip LIKE ? OR k.jabatan LIKE ?) ${ikut ? `AND ${ikut}` : ''} ORDER BY k.aktif DESC, k.nama`)
-    .all(kata, `%${kata}%`, `%${kata}%`, `%${kata}%`)) {
-    const b = await bagi.ambil(db, 'karyawan', k.id);
-    hasil.push({ ...k, bagi: b, untuk: bagi.tulis(b) });
-  }
-  return hasil.map((k) => ({ ...k, nama_status: STATUS[k.status] || k.status, ...(denganGaji ? {} : { gaji_pokok: undefined, tunjangan: undefined, tarif_lembur: undefined }) }));
+    .all(kata, `%${kata}%`, `%${kata}%`, `%${kata}%`)).map(async (k) => { const b = await bagi.ambil(db, 'karyawan', k.id); return { ...k, bagi: b, untuk: bagi.tulis(b) }; });
+  return (await Promise.all(baris)).map((k) => ({ ...k, nama_status: STATUS[k.status] || k.status, ...(denganGaji ? {} : { gaji_pokok: undefined, tunjangan: undefined, tarif_lembur: undefined }) }));
 }
 
 /** Nama dan nomor saja, untuk pilihan di formulir menu lain. */
 async function pilihan(db, perusahaan = 0) {
   const ikut = require('./layanan-bagi').sqlIkut('karyawan', 'k', perusahaan);
-  return db.prepare(`SELECT k.id, k.nip, k.nama, k.jabatan FROM karyawan k WHERE k.aktif = 1 ${ikut ? `AND ${ikut}` : ''} ORDER BY k.nama`).all();
+  return await db.prepare(`SELECT k.id, k.nip, k.nama, k.jabatan FROM karyawan k WHERE k.aktif = 1 ${ikut ? `AND ${ikut}` : ''} ORDER BY k.nama`).all();
 }
 
 async function nipBerikut(db) {
-  const terakhir = await db.prepare("SELECT nip FROM karyawan WHERE nip GLOB 'K[0-9]*' ORDER BY CAST(substr(nip, 2) AS INTEGER) DESC LIMIT 1").get();
+  const terakhir = await db.prepare("SELECT nip FROM karyawan WHERE substr(nip, 1, 1) = 'K' AND substr(nip, 2, 1) BETWEEN '0' AND '9' ORDER BY CAST(substr(nip, 2) AS INTEGER) DESC LIMIT 1").get();
   return `K${String((terakhir ? parseInt(terakhir.nip.slice(1), 10) || 0 : 0) + 1).padStart(3, '0')}`;
 }
 
@@ -134,7 +130,7 @@ async function simpan(db, id, isian) {
 
 /** Akun masuk yang belum ditautkan ke karyawan mana pun (ditambah akun milik karyawan `kecuali`). */
 async function akunBebas(db, kecuali = 0) {
-  return db.prepare(`SELECT p.id, p.username, p.nama FROM pengguna p WHERE p.aktif = 1 AND p.pengembang = 0
+  return await db.prepare(`SELECT p.id, p.username, p.nama FROM pengguna p WHERE p.aktif = 1 AND p.pengembang = 0
     AND NOT EXISTS (SELECT 1 FROM karyawan k WHERE k.pengguna_id = p.id AND k.id <> ?) ORDER BY p.nama`).all(parseInt(kecuali, 10) || 0);
 }
 

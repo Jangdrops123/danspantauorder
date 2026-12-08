@@ -5,8 +5,8 @@
   "description": "Pantau orderan Shopee & TikTok untuk Dans Group: upload order, scan resi, pencairan, lacak pesanan, retur.",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js",
-    "test": "node --test"
+    "start": "node --env-file=.env server.js",
+    "test": "node --env-file=.env --test --test-concurrency=1 --test-force-exit"
   },
   "engines": {
     "node": ">=22.13"

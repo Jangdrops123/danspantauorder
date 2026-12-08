@@ -14,7 +14,7 @@ const { nomorBerikut } = require('./penomoran');
 
 const STATUS = { diminta: 'Diminta', dikirim: 'Dalam perjalanan', diterima: 'Diterima', batal: 'Dibatalkan' };
 const teks = require('./teks');
-const namaP = async (db, id) => (await db.prepare('SELECT nama FROM perusahaan WHERE id = ?').get(id) || {}).nama || '';
+const namaP = async (db, id) => ((await db.prepare('SELECT nama FROM perusahaan WHERE id = ?').get(id) || {}).nama || '');
 
 async function ambilKepala(db, id) {
   const t = await db.prepare('SELECT * FROM transfer_stok WHERE id = ?').get(parseInt(id, 10) || 0);
@@ -24,7 +24,7 @@ async function ambilKepala(db, id) {
 
 /** Barang (bukan bundle) yang stoknya ada di satu perusahaan: untuk memilih apa yang diminta. Tanpa HPP. */
 async function stokPerusahaan(db, idPerusahaan) {
-  return (await stok.daftarStok(db, { perusahaan: (await perusahaan.ambil(db, idPerusahaan)).id })).baris
+  return (await stok.daftarStok(db, { perusahaan: await (perusahaan.ambil(db, idPerusahaan)).id })).baris
     .filter((b) => b.aktif && b.jenis !== 'bundle' && b.stok > 0).map((b) => ({ kode: b.kode, nama: b.nama || b.kode, barcode: b.barcode || '', stok: b.stok, satuan: b.satuan || 'pcs' }));
 }
 
@@ -63,13 +63,12 @@ async function daftar(db, { perusahaan: idP = 0, status = '', dari = '', sampai 
       (SELECT COALESCE(SUM(i.dikirim), 0) FROM transfer_stok_item i WHERE i.transfer_id = t.id) AS total_dikirim,
       (SELECT COALESCE(SUM(i.diterima), 0) FROM transfer_stok_item i WHERE i.transfer_id = t.id) AS total_diterima,
       (SELECT COALESCE(SUM(CASE WHEN t.status = 'diterima' THEN i.diterima ELSE i.dikirim END * i.harga), 0) FROM transfer_stok_item i WHERE i.transfer_id = t.id) AS nilai
-    FROM transfer_stok t ${syarat.length ? `WHERE ${syarat.join(' AND ')}` : ''} ORDER BY (t.status IN ('diminta', 'dikirim')) DESC, t.id DESC LIMIT 300`).all(...nilai))
-    .map((t) => ({ ...t, nama_status: STATUS[t.status] || t.status }));
+    FROM transfer_stok t ${syarat.length ? `WHERE ${syarat.join(' AND ')}` : ''} ORDER BY (t.status IN ('diminta', 'dikirim')) DESC, t.id DESC LIMIT 300`).all(...nilai)).map((t) => ({ ...t, nama_status: STATUS[t.status] || t.status }));
 }
 
 /** Nilai barang transfer yang sudah DITERIMA, per pasangan perusahaan: dasar hutang antar perusahaan. */
 async function nilaiAntarPerusahaan(db) {
-  return db.prepare(`SELECT t.dari_id, t.ke_id, (SELECT p.nama FROM perusahaan p WHERE p.id = t.dari_id) AS dari, (SELECT p.nama FROM perusahaan p WHERE p.id = t.ke_id) AS ke,
+  return await db.prepare(`SELECT t.dari_id, t.ke_id, (SELECT p.nama FROM perusahaan p WHERE p.id = t.dari_id) AS dari, (SELECT p.nama FROM perusahaan p WHERE p.id = t.ke_id) AS ke,
       COUNT(DISTINCT t.id) AS transfer, COALESCE(SUM(i.diterima * i.harga), 0) AS nilai
     FROM transfer_stok t JOIN transfer_stok_item i ON i.transfer_id = t.id WHERE t.status = 'diterima' GROUP BY t.dari_id, t.ke_id`).all();
 }
@@ -97,7 +96,7 @@ async function minta(db, { dari_id, ke_id, items, catatan = '', tanggal }, oleh 
   }
   if (!rapi.size) throw new Error('Isi minimal satu barang.');
   const nomor = await nomorBerikut(db, 'transfer', tgl);
-  return transaksi(db, async () => {
+  return await transaksi(db, async () => {
     const id = Number((await db.prepare(`INSERT INTO transfer_stok (nomor, tanggal, dari_id, ke_id, status, catatan, diminta_oleh, diminta_pada)
       VALUES (?, ?, ?, ?, 'diminta', ?, ?, ?)`).run(nomor, tgl, dari.id, ke.id, teks(catatan, 300), oleh, sekarang())).lastInsertRowid);
     const tambah = db.prepare('INSERT INTO transfer_stok_item (transfer_id, kode, barang_dari_id, jumlah) VALUES (?, ?, ?, ?)');
@@ -114,7 +113,7 @@ async function kirim(db, id, { items } = {}, oleh = '') {
   const t = await ambilKepala(db, id);
   if (t.status !== 'diminta') throw new Error('Transfer ini sudah dikirim, diterima, atau dibatalkan.');
   const isian = new Map((Array.isArray(items) ? items : []).map((x) => [parseInt(x && x.id, 10) || 0, x]));
-  return transaksi(db, async () => {
+  return await transaksi(db, async () => {
     const ubah = db.prepare('UPDATE transfer_stok_item SET dikirim = ?, harga = ?, hpp_pengirim = ? WHERE id = ?');
     let total = 0;
     for (const i of await db.prepare('SELECT * FROM transfer_stok_item WHERE transfer_id = ? ORDER BY id').all(t.id)) {
@@ -134,7 +133,7 @@ async function kirim(db, id, { items } = {}, oleh = '') {
     }
     if (!total) throw new Error('Tidak ada barang yang dikirim. Kalau permintaannya tidak bisa dipenuhi, batalkan saja.');
     await db.prepare("UPDATE transfer_stok SET status = 'dikirim', dikirim_oleh = ?, dikirim_pada = ? WHERE id = ?").run(oleh, sekarang(), t.id);
-    return detail(db, t.id);
+    return await detail(db, t.id);
   });
 }
 
@@ -157,7 +156,7 @@ async function terima(db, id, { items } = {}, oleh = '') {
   const t = await ambilKepala(db, id);
   if (t.status !== 'dikirim') throw new Error('Transfer ini belum dikirim, sudah diterima, atau dibatalkan.');
   const isian = new Map((Array.isArray(items) ? items : []).map((x) => [parseInt(x && x.id, 10) || 0, x]));
-  return transaksi(db, async () => {
+  return await transaksi(db, async () => {
     const ubah = db.prepare('UPDATE transfer_stok_item SET diterima = ?, barang_ke_id = ? WHERE id = ?');
     for (const i of await db.prepare('SELECT * FROM transfer_stok_item WHERE transfer_id = ? ORDER BY id').all(t.id)) {
       const x = isian.get(i.id) || {};
@@ -174,7 +173,7 @@ async function terima(db, id, { items } = {}, oleh = '') {
       await ubah.run(n, idKe, i.id);
     }
     await db.prepare("UPDATE transfer_stok SET status = 'diterima', diterima_oleh = ?, diterima_pada = ? WHERE id = ?").run(oleh, sekarang(), t.id);
-    return detail(db, t.id);
+    return await detail(db, t.id);
   });
 }
 
@@ -185,7 +184,7 @@ async function batalkan(db, id, alasan = '', oleh = '') {
   if (t.status === 'diterima') throw new Error('Transfer yang sudah diterima tidak bisa dibatalkan. Kirim balik barangnya dengan transfer baru.');
   const sebab = teks(alasan, 200);
   if (sebab.length < 3) throw new Error('Tulis alasan pembatalan.');
-  return transaksi(db, async () => {
+  return await transaksi(db, async () => {
     if (t.status === 'dikirim') {
       for (const i of await db.prepare('SELECT barang_dari_id, dikirim FROM transfer_stok_item WHERE transfer_id = ?').all(t.id)) {
         if (i.dikirim > 0) await stok.catatMutasi(db, i.barang_dari_id, i.dikirim, 'batal_transfer', `${t.nomor} dibatalkan: ${sebab}`, oleh);

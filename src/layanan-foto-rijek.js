@@ -11,7 +11,7 @@ const UKURAN_MAKS = 3 * 1024 * 1024;
 const POLA_FILE = /^rijek-\d+-\d+\.(png|jpg|webp)$/;
 
 async function daftarFoto(db, rijekId) {
-  return db.prepare('SELECT id, dibuat_oleh, dibuat FROM rijek_foto WHERE rijek_id = ? ORDER BY id').all(rijekId);
+  return await db.prepare('SELECT id, dibuat_oleh, dibuat FROM rijek_foto WHERE rijek_id = ? ORDER BY id').all(rijekId);
 }
 
 async function simpanFoto(db, folder, rijekId, buf, oleh = '') {

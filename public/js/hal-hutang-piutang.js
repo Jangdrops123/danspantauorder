@@ -20,8 +20,12 @@ HAL['hutang-piutang'] = {
     const kartu = (n, label, kelas = '') => `<div class="angka ${kelas}"><b>${n}</b><span>${label}</span></div>`;
 
     const gambar = () => {
-      const i = d.ikhtisar;
-      const mp = i.piutang.marketplace;
+      const i = d.ikhtisar || {};
+      i.hutang = i.hutang || { total: 0, lewat: 0, umur: [], kelompok: [] };
+      i.piutang = i.piutang || { total: 0, lewat: 0, umur: [], marketplace: null, lain: { nama: 'Piutang lain', dokumen: 0, jumlah: 0 } };
+      i.perhatian = i.perhatian || [];
+      const mp = i.piutang.marketplace || { pesanan: 0, nilai: 0, baris: [] };
+      i.piutang.marketplace = mp;
       document.getElementById('ikhtisar-hp').innerHTML = `
         <div class="kisi">
           ${kartu(rp(i.hutang.total), 'Total hutang', i.hutang.total ? 'angka-merah' : '')}
@@ -29,7 +33,7 @@ HAL['hutang-piutang'] = {
           ${kartu(rp(i.piutang.total), 'Total piutang', i.piutang.total ? 'angka-hijau' : '')}
           ${kartu(rp(i.piutang.lewat), 'Piutang lewat jatuh tempo', i.piutang.lewat ? 'angka-kuning' : '')}
         </div>
-        ${i.perhatian.length ? `<div class="kartu"><h2>Perlu diperhatikan</h2>
+                  ${(i.perhatian || []).length ? `<div class="kartu"><h2>Perlu diperhatikan</h2>
           <p class="redup" style="margin-top:-4px">Sudah lewat jatuh tempo, atau jatuh tempo dalam 7 hari ke depan.</p>
           <div class="bungkus-tabel"><table>
             <tr><th>Jatuh tempo</th><th>Jenis</th><th>Nomor</th><th>Pihak</th><th class="kanan">Sisa</th><th></th></tr>
@@ -51,7 +55,7 @@ HAL['hutang-piutang'] = {
             <tr><th>Asal</th><th class="kanan">Jumlah</th><th class="kanan">Nilai</th><th></th></tr>
             <tr><td>Marketplace: pesanan terkirim, belum cair</td><td class="kanan">${mp.pesanan} pesanan</td><td class="kanan"><b>${rp(mp.nilai)}</b></td>
               <td class="kanan">${boleh('pesanan') ? '<a class="tombol kecil" href="#/pesanan?status=dikirim">Lihat pesanannya</a>' : ''}</td></tr>
-            ${mp.baris.map((b) => `<tr><td style="padding-left:28px">${lencanaMp(b.marketplace, b.toko || 'tanpa toko')}${b.tertua ? ` <span class="redup kecil-teks">tertua dikirim ${tgl(b.tertua, false)}</span>` : ''}</td>
+            ${(mp.baris || []).map((b) => `<tr><td style="padding-left:28px">${lencanaMp(b && b.marketplace, (b && b.toko) || 'tanpa toko')}${b.tertua ? ` <span class="redup kecil-teks">tertua dikirim ${tgl(b.tertua, false)}</span>` : ''}</td>
               <td class="kanan">${b.pesanan} pesanan</td><td class="kanan">${rp(b.nilai)}</td><td></td></tr>`).join('')}
             <tr><td>${esc(i.piutang.lain.nama)}</td><td class="kanan">${i.piutang.lain.dokumen} catatan</td><td class="kanan"><b>${rp(i.piutang.lain.jumlah)}</b></td><td class="kanan"><span class="redup kecil-teks">daftar di bawah</span></td></tr>
           </table></div>

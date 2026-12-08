@@ -85,7 +85,7 @@ async function cocokkanOtomatis(db, akunId) {
 async function unggah(db, akunId, buffer, oleh = '') {
   const a = await kas.ambilAkun(db, akunId);
   const baris = bacaMutasiBank(buffer);
-  const tambah = db.prepare('INSERT OR IGNORE INTO bank_baris (akun_id, tanggal, jumlah, keterangan, saldo, kunci, oleh, dibuat) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  const tambah = db.prepare('INSERT INTO bank_baris (akun_id, tanggal, jumlah, keterangan, saldo, kunci, oleh, dibuat) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING');
   const urut = new Map(); // baris yang isinya persis sama dalam satu file dibedakan urutannya
   let baru = 0;
   for (const b of baris) {
@@ -115,7 +115,7 @@ async function cocokkan(db, barisId, mutasiId) {
 }
 
 async function lepas(db, barisId) {
-  await db.prepare('UPDATE bank_baris SET kas_mutasi_id = NULL WHERE id = ?').run((await ambilBaris(db, barisId)).id);
+  await db.prepare('UPDATE bank_baris SET kas_mutasi_id = NULL WHERE id = ?').run(await (ambilBaris(db, barisId)).id);
   return true;
 }
 
@@ -152,8 +152,7 @@ async function ringkasan(db, akunId, bulan) {
       m.tanggal AS kas_tanggal, m.keterangan AS kas_keterangan
     FROM bank_baris b LEFT JOIN kas_mutasi m ON m.id = b.kas_mutasi_id WHERE b.akun_id = ? AND b.tanggal LIKE ? ORDER BY b.tanggal, b.id`).all(a.id, `${bln}%`);
   const hanyaBuku = (await db.prepare(`SELECT m.id, m.tanggal, m.jumlah, m.keterangan, m.kategori FROM kas_mutasi m WHERE m.akun_id = ? AND m.tanggal LIKE ?
-    AND NOT EXISTS (SELECT 1 FROM bank_baris b WHERE b.kas_mutasi_id = m.id) ORDER BY m.tanggal, m.id`).all(a.id, `${bln}%`))
-    .map((m) => ({ ...m, nama_kategori: kas.NAMA_KATEGORI[m.kategori] || m.kategori }));
+    AND NOT EXISTS (SELECT 1 FROM bank_baris b WHERE b.kas_mutasi_id = m.id) ORDER BY m.tanggal, m.id`).all(a.id, `${bln}%`)).map((m) => ({ ...m, nama_kategori: kas.NAMA_KATEGORI[m.kategori] || m.kategori }));
   const cocok = bank.filter((b) => b.kas_mutasi_id);
   const hanyaBank = bank.filter((b) => !b.kas_mutasi_id && !b.abaikan);
   // Saldo menurut bank = saldo pada baris terakhir file; dibandingkan dengan saldo buku pada tanggal yang sama.

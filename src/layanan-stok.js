@@ -16,7 +16,7 @@ function pecahSku(sku) {
 /** Barang berkode ini milik satu perusahaan (dibuat kalau belum ada). Tanpa `idPerusahaan`: perusahaan pertama. */
 async function pastikanBarang(db, kode, idPerusahaan) {
   const p = idPerusahaan || await perusahaan.utama(db);
-  const ada = await db.prepare('SELECT id, dihapus_pada FROM barang WHERE kode = ? AND perusahaan_id IS ?').get(kode, p);
+  const ada = await db.prepare('SELECT id, dihapus_pada FROM barang WHERE kode = ? AND perusahaan_id IS NOT DISTINCT FROM ?').get(kode, p);
   if (ada && ada.dihapus_pada) throw new Error(`Barang "${kode}" sudah dihapus. Daftarkan ulang lewat Stok Barang kalau masih dipakai.`);
   if (ada) return ada.id;
   const r = await db.prepare('INSERT INTO barang (kode, nama, dibuat, perusahaan_id) VALUES (?, ?, ?, ?)').run(kode, kode, sekarang(), p);
@@ -25,7 +25,7 @@ async function pastikanBarang(db, kode, idPerusahaan) {
 
 /** Cari barang lewat kodenya di satu perusahaan (tanpa membuatnya). Barang yang sudah dihapus (lunak) dianggap tidak ada. */
 async function cariBarang(db, kode, idPerusahaan) {
-  return await db.prepare('SELECT * FROM barang WHERE kode = ? AND perusahaan_id IS ? AND dihapus_pada IS NULL').get(String(kode || '').replace(/\s+/g, ' ').trim(), idPerusahaan || await perusahaan.utama(db)) || null;
+  return await db.prepare('SELECT * FROM barang WHERE kode = ? AND perusahaan_id IS NOT DISTINCT FROM ? AND dihapus_pada IS NULL').get(String(kode || '').replace(/\s+/g, ' ').trim(), idPerusahaan || await perusahaan.utama(db)) || null;
 }
 
 /** Satu kode jual diurai menjadi barang fisiknya: bundle menjadi isinya, barang biasa tetap dirinya. Map id -> jumlah per 1 kode. */
@@ -78,7 +78,7 @@ async function barangPesanan(db, orderId, sudahKeluar) {
       await db.prepare('DELETE FROM kebutuhan_pesanan WHERE order_id = ?').run(orderId);
       await db.prepare('UPDATE orders SET barang_tanda = NULL WHERE id = ?').run(orderId);
     }
-    return kebutuhanOrder(db, orderId, { hidup: true });
+    return await kebutuhanOrder(db, orderId, { hidup: true });
   }
   const tanda = await tandaIsi(db, orderId);
   if (o.barang_tanda !== tanda) {
@@ -89,7 +89,7 @@ async function barangPesanan(db, orderId, sudahKeluar) {
     await db.prepare('UPDATE orders SET barang_tanda = ? WHERE id = ?').run(tanda, orderId);
     return hidup;
   }
-  return kebutuhanOrder(db, orderId);
+  return await kebutuhanOrder(db, orderId);
 }
 
 /** Sekali saja saat pembaruan: pesanan yang barangnya sudah keluar dicatat dengan aturan SKU saat ini. */
@@ -111,6 +111,61 @@ async function kemasanUntuk(db, butuh) {
 }
 
 /**
+ * Total kebutuhan seluruh pesanan yang barangnya belum diambil (status 'masuk'): Map id barang -> jumlah,
+ * sudah termasuk dus kemasannya. Versi massal dari kebutuhanOrder() + kemasanUntuk() untuk daftarStok,
+ * supaya ribuan pesanan tidak berarti puluhan ribu query.
+ */
+async function kebutuhanMasuk(db) {
+  const ids = (await db.prepare("SELECT id FROM orders WHERE status = 'masuk'").all()).map((o) => o.id);
+  const fisik = new Map();
+  if (!ids.length) return fisik;
+  const tambah = (peta, kali = 1) => { for (const [id, n] of peta) fisik.set(id, (fisik.get(id) || 0) + n * kali); };
+  // Potret yang sudah tercatat dipakai apa adanya, sama seperti kebutuhanOrder().
+  const punyaPotret = new Set();
+  for (const r of await db.prepare(`SELECT order_id, barang_id, jumlah FROM kebutuhan_pesanan WHERE order_id IN (${ids.map(() => '?').join(', ')})`).all(...ids)) {
+    punyaPotret.add(r.order_id);
+    fisik.set(r.barang_id, (fisik.get(r.barang_id) || 0) + r.jumlah);
+  }
+
+  const hitung = ids.filter((id) => !punyaPotret.has(id));
+  if (hitung.length) {
+    const tanda = hitung.map(() => '?').join(', ');
+    const milik = new Map((await db.prepare(`SELECT o.id, COALESCE(t.perusahaan_id, 0) AS p FROM orders o LEFT JOIN toko t ON t.id = o.toko_id WHERE o.id IN (${tanda})`)
+      .all(...hitung)).map((r) => [r.id, r.p]));
+    const utama = await perusahaan.utama(db);
+    // Seluruh barang dan isi bundle dibaca sekali; padanan cariBarang()/uraiBarang() dikerjakan di memori.
+    const perKode = new Map();
+    for (const b of await db.prepare('SELECT id, kode, perusahaan_id, jenis FROM barang WHERE dihapus_pada IS NULL').all()) {
+      perKode.set(`${b.perusahaan_id == null ? '' : b.perusahaan_id}|${String(b.kode || '').replace(/\s+/g, ' ').trim()}`, b);
+    }
+    const isiBundlePeta = new Map();
+    for (const r of await db.prepare('SELECT bundle_id, barang_id, jumlah FROM bundle_isi ORDER BY barang_id').all()) {
+      if (!isiBundlePeta.has(r.bundle_id)) isiBundlePeta.set(r.bundle_id, new Map());
+      isiBundlePeta.get(r.bundle_id).set(r.barang_id, r.jumlah);
+    }
+    const urai = (b) => (b.jenis === 'bundle' && isiBundlePeta.has(b.id) ? isiBundlePeta.get(b.id) : new Map([[b.id, 1]]));
+    for (const it of await db.prepare(`SELECT order_id, sku, jumlah FROM order_items WHERE order_id IN (${tanda})`).all(...hitung)) {
+      const p = milik.get(it.order_id) || utama;
+      for (const kode of pecahSku(it.sku)) {
+        const baris = perKode.get(`${p}|${kode}`);
+        if (!baris) continue;
+        tambah(urai(baris), it.jumlah);
+      }
+    }
+  }
+
+  // Dus: satu dus per barang, ikut dijumlahkan seperti kemasanUntuk().
+  const idFisik = [...fisik.keys()];
+  if (idFisik.length) {
+    const tanda = idFisik.map(() => '?').join(', ');
+    for (const r of await db.prepare(`SELECT id, kemasan_id FROM barang WHERE id IN (${tanda})`).all(...idFisik)) {
+      if (r.kemasan_id) fisik.set(r.kemasan_id, (fisik.get(r.kemasan_id) || 0) + fisik.get(r.id));
+    }
+  }
+  return fisik;
+}
+
+/**
  * Dus yang dipakai satu pesanan. Dicatat sekali saat barangnya diambil (lalu tidak berubah lagi walaupun
  * dus barangnya diganti). Kalau pengambilan dibatalkan, catatannya dihapus dan dibuat lagi saat diambil ulang.
  */
@@ -125,7 +180,7 @@ async function kemasanPesanan(db, orderId, sudahKeluar, butuh) {
     return new Map();
   }
   if (!o.kemasan_dicatat) {
-    const tambah = db.prepare('INSERT OR REPLACE INTO kemasan_pesanan (order_id, barang_id, jumlah) VALUES (?, ?, ?)');
+    const tambah = db.prepare('INSERT INTO kemasan_pesanan (order_id, barang_id, jumlah) VALUES (?, ?, ?) ON CONFLICT (order_id, barang_id) DO UPDATE SET jumlah = EXCLUDED.jumlah');
     for (const [idDus, n] of await kemasanUntuk(db, butuh)) await tambah.run(orderId, idDus, n);
     await db.prepare('UPDATE orders SET kemasan_dicatat = 1 WHERE id = ?').run(orderId);
   }
@@ -192,21 +247,24 @@ async function skuBelumTerdaftar(db, orderId) {
 async function daftarTunggu(db, idP = 0) {
   const lingkup = parseInt(idP, 10) || 0;
   const peta = new Map();
-  const tambah = async (sku, p, dariPesanan) => {
-    const b = await cariBarang(db, sku, p);
-    if (b && !b.dihapus_pada) return;
+  // Barang yang sudah terdaftar dibaca sekali (padanan cariBarang), bukan satu query per SKU.
+  const kunciBarang = (p, kode) => `${p == null ? '' : p}|${String(kode || '').replace(/\s+/g, ' ').trim()}`;
+  const terdaftar = new Set((await db.prepare('SELECT kode, perusahaan_id FROM barang WHERE dihapus_pada IS NULL').all())
+    .map((b) => kunciBarang(b.perusahaan_id, b.kode)));
+  const utama = await perusahaan.utama(db);
+  const tambah = (sku, p, dariPesanan) => {
+    if (terdaftar.has(kunciBarang(p || utama, sku))) return;
     const kunci = `${p}|${sku.toLowerCase()}`;
     if (!peta.has(kunci)) peta.set(kunci, { sku, perusahaan_id: p, jumlah_pesanan: 0, pesanan: false, ada_data_desty: false });
     const t = peta.get(kunci);
     if (dariPesanan) { t.pesanan = true; t.jumlah_pesanan++; } else t.ada_data_desty = true;
   };
-  const utama = await perusahaan.utama(db);
   for (const r of await db.prepare(`SELECT i.sku, COALESCE(t.perusahaan_id, ?) AS p FROM order_items i JOIN orders o ON o.id = i.order_id
     LEFT JOIN toko t ON t.id = o.toko_id WHERE o.status = 'masuk' AND i.sku IS NOT NULL AND i.sku <> ''`).all(utama)) {
     if (lingkup && r.p !== lingkup) continue;
-    for (const kode of pecahSku(r.sku)) await tambah(kode, r.p, true);
+    for (const kode of pecahSku(r.sku)) tambah(kode, r.p, true);
   }
-  for (const r of await db.prepare('SELECT sku, perusahaan_id AS p FROM sku_tunggu WHERE (? = 0 OR perusahaan_id = ?)').all(lingkup, lingkup)) await tambah(r.sku, r.p, false);
+  for (const r of await db.prepare('SELECT sku, perusahaan_id AS p FROM sku_tunggu WHERE (? = 0 OR perusahaan_id = ?)').all(lingkup, lingkup)) tambah(r.sku, r.p, false);
   return [...peta.values()].map(({ pesanan, ...t }) => ({ ...t, sumber: pesanan && t.ada_data_desty ? 'keduanya' : pesanan ? 'pesanan' : 'desty' }))
     .sort((a, b) => b.jumlah_pesanan - a.jumlah_pesanan || a.sku.localeCompare(b.sku));
 }
@@ -214,30 +272,36 @@ async function daftarTunggu(db, idP = 0) {
 /** Daftar barang dan stoknya. `perusahaan` = 0 menampilkan barang semua perusahaan (tiap barisnya tetap milik satu perusahaan). */
 async function daftarStok(db, { cari = '', denganModal = false, perusahaan: idP = 0 } = {}) {
   // Berapa yang dibutuhkan orderan masuk yang barangnya belum diambil.
-  const dibutuhkan = new Map();
-  for (const o of await db.prepare("SELECT id FROM orders WHERE status = 'masuk'").all()) {
-    const butuh = await kebutuhanOrder(db, o.id);
-    for (const [idBarang, n] of butuh) dibutuhkan.set(idBarang, (dibutuhkan.get(idBarang) || 0) + n);
-    for (const [idDus, n] of await kemasanUntuk(db, butuh)) dibutuhkan.set(idDus, (dibutuhkan.get(idDus) || 0) + n);
-  }
+  const dibutuhkan = await kebutuhanMasuk(db);
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
   const lingkup = parseInt(idP, 10) || 0;
+  // Stok per barang dihitung sekali (bukan subquery berkorelasi per baris).
+  const stokMap = new Map((await db.prepare('SELECT barang_id, COALESCE(SUM(jumlah), 0) AS stok FROM mutasi_stok GROUP BY barang_id').all()).map((r) => [r.barang_id, r.stok]));
+  // Isi bundle diambil sekali, dikelompokkan per bundle (bukan satu query per bundle).
+  const bundleIsiMap = new Map();
+  for (const r of await db.prepare('SELECT bundle_id, barang_id, jumlah FROM bundle_isi ORDER BY bundle_id, barang_id').all()) {
+    if (!bundleIsiMap.has(r.bundle_id)) bundleIsiMap.set(r.bundle_id, []);
+    bundleIsiMap.get(r.bundle_id).push({ barang_id: r.barang_id, jumlah: r.jumlah });
+  }
+  // Info barang (kode, modal) untuk isi bundle, tanpa stok berkorelasi.
+  const barangInfo = new Map((await db.prepare('SELECT id, kode, modal FROM barang').all()).map((x) => [x.id, x]));
   const baris = await db.prepare(`SELECT b.id, b.kode, b.nama, b.modal, b.harga_beli_terakhir, b.foto, b.stok_min, b.aktif,
       b.perusahaan_id, (SELECT p.nama FROM perusahaan p WHERE p.id = b.perusahaan_id) AS perusahaan,
       b.barcode, b.jenis, b.satuan, b.kategori, b.harga_jual, (SELECT k.kode FROM barang k WHERE k.id = b.kemasan_id) AS kemasan,
       (SELECT l.kode FROM lokasi l WHERE l.id = b.lokasi_id) AS lokasi,
-      (SELECT group_concat(kode, ', ') FROM (SELECT l2.kode FROM barang_lokasi_lain x JOIN lokasi l2 ON l2.id = x.lokasi_id WHERE x.barang_id = b.id ORDER BY l2.kode)) AS lokasi_lain,
-      COALESCE((SELECT SUM(m.jumlah) FROM mutasi_stok m WHERE m.barang_id = b.id), 0) AS stok
+      (SELECT group_concat(kode, ', ') FROM (SELECT l2.kode FROM barang_lokasi_lain x JOIN lokasi l2 ON l2.id = x.lokasi_id WHERE x.barang_id = b.id ORDER BY l2.kode)) AS lokasi_lain
     FROM barang b WHERE b.dihapus_pada IS NULL AND (? = '' OR b.kode LIKE ? OR b.nama LIKE ? OR b.barcode LIKE ? OR b.kategori LIKE ?) AND (? = 0 OR b.perusahaan_id = ?)
     ORDER BY b.aktif DESC, b.kode, b.perusahaan_id`).all(kata, `%${kata}%`, `%${kata}%`, `%${kata}%`, `%${kata}%`, lingkup, lingkup);
   // Bundle tidak punya stok sendiri: yang ditampilkan adalah berapa bundle yang bisa dibuat dari stok isinya,
   // dan HPP-nya jumlah HPP isinya. Nilai stok bundle tidak dijumlahkan lagi (sudah terhitung di isinya).
-  const semua = new Map((await db.prepare(`SELECT b.id, b.kode, b.modal, COALESCE((SELECT SUM(m.jumlah) FROM mutasi_stok m WHERE m.barang_id = b.id), 0) AS stok FROM barang b`).all()).map((x) => [x.id, x]));
-  const isiBundle = db.prepare('SELECT barang_id, jumlah FROM bundle_isi WHERE bundle_id = ? ORDER BY rowid');
   let nilai = 0;
   for (const b of baris) {
+    b.stok = stokMap.get(b.id) || 0;
     if (b.jenis === 'bundle') {
-      const isi = (await isiBundle.all(b.id)).map((i) => ({ ...i, ...(semua.get(i.barang_id) || { kode: '?', modal: 0, stok: 0 }) }));
+      const isi = (bundleIsiMap.get(b.id) || []).map((i) => {
+        const info = barangInfo.get(i.barang_id) || { kode: '?', modal: 0 };
+        return { kode: info.kode, jumlah: i.jumlah, modal: info.modal || 0, stok: stokMap.get(i.barang_id) || 0 };
+      });
       b.isi = isi.map((i) => ({ kode: i.kode, jumlah: i.jumlah }));
       b.stok = isi.length ? Math.max(0, Math.min(...isi.map((i) => Math.floor(i.stok / i.jumlah)))) : 0;
       b.modal = isi.reduce((s, i) => s + (i.modal || 0) * i.jumlah, 0);
@@ -291,7 +355,7 @@ async function kunciModalLama(db, b) {
   // Hanya pesanan perusahaan pemilik barang ini (perusahaan lain punya barang dan HPP-nya sendiri).
   const cariSku = db.prepare(`SELECT o.id, i.sku FROM orders o JOIN order_items i ON i.order_id = o.id
     WHERE i.sku LIKE ? AND o.status NOT IN (${tanda}) AND ${perusahaan.syaratLingkup(b.perusahaan_id || await perusahaan.utama(db), 'o.')}`);
-  const tambah = db.prepare('INSERT OR IGNORE INTO modal_pesanan (order_id, barang_id, modal, pada) VALUES (?, ?, ?, ?)');
+  const tambah = db.prepare('INSERT INTO modal_pesanan (order_id, barang_id, modal, pada) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING');
   const kini = sekarang();
   let n = 0;
   // Pesanan yang memuat barang ini langsung, atau memuat bundle yang berisi barang ini.
@@ -366,7 +430,7 @@ async function stokMasuk(db, id, { jumlah, catatan = '', modal }, oleh = '') {
     await db.prepare('UPDATE barang SET harga_beli_terakhir = ? WHERE id = ?').run(harga, id);
   }
   await catatMutasi(db, id, n, 'masuk', catatan, oleh, harga);
-  return ambilBarang(db, id);
+  return await ambilBarang(db, id);
 }
 
 /**
@@ -387,26 +451,24 @@ async function stokKeluar(db, id, { jumlah, alasan = '', biaya }, oleh = '') {
   if (biaya && !(b.modal > 0)) throw new Error(`HPP ${b.kode} belum diisi, jadi nilainya belum bisa dicatat sebagai biaya. Isi HPP-nya dulu di Stok Barang.`);
   await catatMutasi(db, id, -n, 'keluar_manual', `${sebab}${biaya ? ' · jadi biaya' : ' · bukan biaya'}`, oleh, b.modal || null);
   if (biaya) await db.prepare('UPDATE mutasi_stok SET biaya = 1 WHERE id = (SELECT MAX(id) FROM mutasi_stok WHERE barang_id = ?)').run(id);
-  return ambilBarang(db, id);
+  return await ambilBarang(db, id);
 }
 
 /** Baris barang dari form Stok Masuk / Stok Keluar menjadi [{ id, kode, jumlah, harga, catatan }]; kode harus terdaftar. */
 async function barisGerak(db, items, idP) {
   if (!Array.isArray(items) || !items.length) throw new Error('Isi minimal satu barang.');
   if (items.length > 500) throw new Error('Maksimal 500 baris barang sekali simpan.');
-  const hasil = [];
-  for (const i of items.filter((x) => x && String(x.kode || '').trim())) {
+  return await Promise.all(items.filter((i) => i && String(i.kode || '').trim()).map(async (i) => {
     const b = await cariBarang(db, i.kode, idP);
     if (!b) throw new Error(`Barang "${String(i.kode).trim()}" tidak ada di daftar barang.`);
-    hasil.push({ id: b.id, kode: b.kode, jumlah: i.jumlah, harga: i.harga, catatan: String(i.catatan || '').replace(/\s+/g, ' ').trim().slice(0, 120) });
-  }
-  return hasil;
+    return { id: b.id, kode: b.kode, jumlah: i.jumlah, harga: i.harga, catatan: String(i.catatan || '').replace(/\s+/g, ' ').trim().slice(0, 120) };
+  }));
 }
 const gabungCatatan = (umum, khusus) => [String(umum || '').replace(/\s+/g, ' ').trim(), khusus].filter(Boolean).join(' · ');
 
 /** Stok Masuk banyak barang sekaligus (menu Gudang). Satu salah = tidak ada yang tersimpan. `harga` kosong = HPP tetap. */
 async function stokMasukBanyak(db, { keterangan = '', items } = {}, oleh = '', idP = 0) {
-  return transaksi(db, async () => {
+  return await transaksi(db, async () => {
     const baris = await barisGerak(db, items, idP);
     if (!baris.length) throw new Error('Isi minimal satu barang.');
     for (const b of baris) await stokMasuk(db, b.id, { jumlah: b.jumlah, catatan: gabungCatatan(keterangan, b.catatan), modal: b.harga }, oleh);
@@ -416,7 +478,7 @@ async function stokMasukBanyak(db, { keterangan = '', items } = {}, oleh = '', i
 
 /** Stok Keluar banyak barang sekaligus: satu alasan dan pilihan biaya untuk semua barang. Satu salah = tidak ada yang tersimpan. */
 async function stokKeluarBanyak(db, { alasan = '', biaya, items } = {}, oleh = '', idP = 0) {
-  return transaksi(db, async () => {
+  return await transaksi(db, async () => {
     const baris = await barisGerak(db, items, idP);
     if (!baris.length) throw new Error('Isi minimal satu barang.');
     for (const b of baris) await stokKeluar(db, b.id, { jumlah: b.jumlah, alasan: gabungCatatan(alasan, b.catatan), biaya }, oleh);
@@ -438,11 +500,11 @@ async function stokOpname(db, id, { stok, catatan = '' }, oleh = '') {
   const n = bulat(stok, 'Stok');
   if (n < 0 || n > 1000000) throw new Error('Stok hasil hitung tidak boleh minus.');
   if (n !== b.stok) await catatMutasi(db, id, n - b.stok, 'opname', catatan || `Hitung fisik: ${b.stok} menjadi ${n}`, oleh);
-  return ambilBarang(db, id);
+  return await ambilBarang(db, id);
 }
 
 async function riwayatMutasi(db, id, batas = 100) {
-  return db.prepare('SELECT jumlah, jenis, catatan, oleh, pada, modal FROM mutasi_stok WHERE barang_id = ? ORDER BY id DESC LIMIT ?').all(id, batas);
+  return await db.prepare('SELECT jumlah, jenis, catatan, oleh, pada, modal FROM mutasi_stok WHERE barang_id = ? ORDER BY id DESC LIMIT ?').all(id, batas);
 }
 
 // Kelompok kejadian untuk saringan di menu Riwayat Keluar-Masuk.
@@ -469,12 +531,12 @@ async function semuaMutasi(db, { cari = '', jenis = '', dari = '', sampai = '', 
   if (kata) { syarat.push('(b.kode LIKE ? OR m.catatan LIKE ?)'); nilai.push(`%${kata}%`, `%${kata}%`); }
   syaratTanggal('substr(m.pada, 1, 10)', dari, sampai, syarat, nilai);
   const di = syarat.length ? `WHERE ${syarat.join(' AND ')}` : '';
-  return db.prepare(`SELECT m.jumlah, m.jenis, m.catatan, m.oleh, m.pada, b.kode, (SELECT p.nama FROM perusahaan p WHERE p.id = b.perusahaan_id) AS perusahaan
+  return await db.prepare(`SELECT m.jumlah, m.jenis, m.catatan, m.oleh, m.pada, b.kode, (SELECT p.nama FROM perusahaan p WHERE p.id = b.perusahaan_id) AS perusahaan
     FROM mutasi_stok m JOIN barang b ON b.id = m.barang_id ${di} ORDER BY m.id DESC LIMIT ?`).all(...nilai, batas);
 }
 
 module.exports = {
   semuaMutasi,
-  pecahSku, pastikanBarang, cariBarang, skuBelumTerdaftar, daftarTunggu, kebutuhanOrder, sinkronStokOrder, daftarStok, ambilBarang,
+  pecahSku, pastikanBarang, cariBarang, skuBelumTerdaftar, daftarTunggu, kebutuhanOrder, kebutuhanMasuk, sinkronStokOrder, daftarStok, ambilBarang,
   ubahBarang, stokMasuk, stokKeluar, stokMasukBanyak, stokKeluarBanyak, biayaKeluar, potretPesananLama, stokOpname, riwayatMutasi, catatMutasi, rataRata, uraiBarang, kemasanUntuk,
 };

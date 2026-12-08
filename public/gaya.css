@@ -39,16 +39,19 @@ a:hover { color: #c9d6ff; }
 .merek b { font-family: var(--judul); font-size: 16px; }
 .merek small { display: block; color: var(--redup); font-size: 12px; }
 .logo { width: 38px; height: 38px; border-radius: 12px; background: linear-gradient(135deg, #7c6cff, #22d3ee); color: #fff; display: grid; place-items: center; box-shadow: 0 8px 24px rgba(108, 92, 255, .45); flex-shrink: 0; }
+.logo svg { width: 22px; height: 22px; display: block; }
 /* Menu bisa digulir sendiri, sehingga tombol Keluar selalu terlihat di paling bawah */
 #menu { display: flex; flex-direction: column; gap: 3px; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .15) transparent; padding-right: 2px; }
 .anak > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Butir menu tingkat pertama: tautan (Beranda), kepala kelompok, dan tombol Keluar */
-.butir { font: inherit; width: 100%; text-align: left; cursor: pointer; background: transparent; color: #b8c2e0; text-decoration: none; padding: 10px 12px; border-radius: 12px; display: flex; gap: 12px; align-items: center; border: 1px solid transparent; transition: background-color .15s ease, color .15s ease; }
+.butir { font: inherit; width: 100%; text-align: left; cursor: pointer; background: transparent; color: #b8c2e0; text-decoration: none; padding: 10px 12px; border-radius: 12px; display: flex; gap: 12px; align-items: center; border: 1px solid transparent; transition: background-color .15s ease, color .15s ease; box-sizing: border-box; }
+.ikon-menu { width: 18px; height: 18px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
+.ikon-menu svg { width: 18px; height: 18px; display: block; flex-shrink: 0; }
 .butir svg { flex-shrink: 0; }
 .butir:hover { background: rgba(255, 255, 255, .06); color: #fff; }
 a.butir.aktif, .grup.ada-aktif > .kepala-grup { color: #fff; font-weight: 600; }
-a.butir.aktif { background: linear-gradient(90deg, rgba(124, 108, 255, .34), rgba(124, 108, 255, .06)); border-color: rgba(124, 108, 255, .5); }
-.grup.ada-aktif > .kepala-grup svg:first-child { color: var(--utama-terang); }
+a.butir.aktif { background: linear-gradient(90deg, rgba(124, 108, 255, .34), rgba(124, 108, 255, .06)); border-color: rgba(124, 108, 255, .5); border-radius: 12px; }
+.grup.ada-aktif > .kepala-grup .ikon-menu svg { color: var(--utama-terang); }
 .panah { margin-left: auto; display: grid; place-items: center; transition: transform .22s ease; opacity: .7; }
 /* Hanya saat angka retur benar-benar tampil; kalau tersembunyi, panah tetap rata kanan seperti kelompok lain */
 .angka-menu:not([hidden]) + .panah { margin-left: 8px; }
@@ -72,6 +75,7 @@ a.butir.aktif { background: linear-gradient(90deg, rgba(124, 108, 255, .34), rgb
 .logo.berlogo { background: #fff; box-shadow: none; overflow: hidden; }
 .logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .logo.logo-besar { width: 84px; height: 84px; border-radius: 18px; }
+.logo.logo-besar svg { width: 46px; height: 46px; }
 /* Hak akses: ceklis menu per kelompok dropdown */
 .kisi-izin { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; margin-top: 14px; }
 .grup-izin { border: 1px solid var(--garis); border-radius: 14px; padding: 8px 14px 12px; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }

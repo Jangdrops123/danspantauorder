@@ -5,7 +5,7 @@ const { sekarang } = require('./waktu');
 const { MARKETPLACE, NAMA_MP, namaMp } = require('./marketplace');
 
 async function daftarToko(db) {
-  return db.prepare(`SELECT t.id, t.marketplace, t.nama, t.aktif, t.akun_kas_id, t.kas_mulai, t.perusahaan_id,
+  return await db.prepare(`SELECT t.id, t.marketplace, t.nama, t.aktif, t.akun_kas_id, t.kas_mulai, t.perusahaan_id,
       (SELECT p.nama FROM perusahaan p WHERE p.id = t.perusahaan_id) AS perusahaan,
       (SELECT a.nama FROM kas_akun a WHERE a.id = t.akun_kas_id) AS akun_kas,
       (SELECT COUNT(*) FROM orders o WHERE o.toko_id = t.id) AS jumlah_pesanan

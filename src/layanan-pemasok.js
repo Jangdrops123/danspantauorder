@@ -26,7 +26,7 @@ async function ambil(db, id) {
 /** Daftar pemasok dengan ringkasan: jumlah PO, nilai pembelian, dan hutang yang belum dibayar. */
 async function daftar(db, { cari = '' } = {}) {
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
-  return db.prepare(`SELECT p.*,
+  return await db.prepare(`SELECT p.*,
       (SELECT COUNT(*) FROM po WHERE po.pemasok_id = p.id AND po.status NOT IN ('draf', 'batal')) AS jumlah_po,
       (SELECT COALESCE(SUM(i.jumlah * COALESCE(i.harga, 0)), 0) FROM po JOIN po_item i ON i.po_id = po.id
         WHERE po.pemasok_id = p.id AND po.status NOT IN ('draf', 'batal')) AS total_beli,
@@ -40,7 +40,7 @@ async function daftar(db, { cari = '' } = {}) {
 async function simpan(db, id, isian) {
   const d = rapikan(isian);
   const idP = parseInt(id, 10) || 0;
-  if (await db.prepare('SELECT 1 AS x FROM pemasok WHERE nama = ? AND id <> ?').get(d.nama, idP)) throw new Error(`Pemasok "${d.nama}" sudah ada.`);
+  if (await db.prepare('SELECT 1 AS x FROM pemasok WHERE lower(nama) = lower(?) AND id <> ?').get(d.nama, idP)) throw new Error(`Pemasok "${d.nama}" sudah ada.`);
   const nilai = [d.nama, d.kontak, d.telepon, d.email, d.alamat, d.rekening, d.termin_hari, d.catatan];
   if (idP) {
     const lama = await ambil(db, idP);

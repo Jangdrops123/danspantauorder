@@ -92,7 +92,7 @@ async function buat(db, isian, oleh = '') {
   const milik = await require('./layanan-perusahaan').untukDokumen(db, isian.perusahaan_id);
   await transaksi(db, async () => await rapikanBarang(db, isian.items, { perusahaan: milik }));
   const nomor = await nomorBerikut(db, 'pengajuan', tanggal);
-  return transaksi(db, async () => {
+  return await transaksi(db, async () => {
     const items = await rapikanBarang(db, isian.items, { perusahaan: milik });
     const id = Number((await db.prepare("INSERT INTO pengajuan (nomor, tanggal, catatan, status, dibuat_oleh, dibuat, perusahaan_id) VALUES (?, ?, ?, 'diajukan', ?, ?, ?)")
       .run(nomor, tanggal, catatan, oleh, sekarang(), milik)).lastInsertRowid);

@@ -18,7 +18,12 @@ async function buatAplikasi(db, opsi = {}) {
   app.disable('x-powered-by');
   // Di server, aplikasi berada di belakang Traefik (TRUST_PROXY=1) supaya alamat pengunjung
   // yang asli terbaca; ini dipakai pembatas percobaan masuk.
-  app.set('trust proxy', parseInt(process.env.TRUST_PROXY, 10) || 'loopback');
+  // TRUST_PROXY boleh berupa angka (1, 2) atau daftar teks ('loopback, 10.0.0.0/8').
+  // Kalau tidak diisi, anggap proksi loopback (pengembangan lokal). Di produksi di belakang
+  // Traefik yang berjalan di host lain, set TRUST_PROXY=1 (atau alamat Traefik) supaya
+  // alamat pengunjung yang asli terbaca dan pembatas tidak mengunci semua orang sekaligus.
+  const tp = process.env.TRUST_PROXY;
+  app.set('trust proxy', tp ? (isNaN(Number(tp)) ? tp : Number(tp)) : 'loopback');
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
@@ -37,47 +42,48 @@ async function buatAplikasi(db, opsi = {}) {
 
 if (require.main === module) {
   (async () => {
-    const folderData = process.env.DATA_DIR || path.join(__dirname, 'data');
-    fs.mkdirSync(folderData, { recursive: true });
-    const db = bukaDb(path.join(folderData, 'pantau-order.db'));
-    await db.siap; // migrasi async potretPesananLama selesai dulu
-    const port = parseInt(process.env.PORT, 10) || 3400;
-    // Video bukti disimpan di data/video/packing dan data/video/retur, nama file = nomor resi.
-    const folderVideo = path.join(folderData, 'video');
-    // Video lama dihapus sesuai pengaturan "simpan video ... hari" (0 = tidak pernah dihapus).
-    const bersihkanVideo = async () => {
-      try {
-        const n = await hapusVideoLama(db, folderVideo, (await ambilPengaturan(db)).simpan_video_hari);
-        if (n) await catat(db, 'otomatis', 'Hapus otomatis video lama', `${n} video`);
-      } catch (e) { console.error('Pembersihan video gagal:', e.message); }
-    };
-    await bersihkanVideo();
-    setInterval(bersihkanVideo, 6 * 60 * 60 * 1000).unref();
-    // Ringkasan harian ke Telegram (kalau dinyalakan di Admin > Sambungan), diperiksa tiap 5 menit.
-    // Ringkasan masuk ke topik "Report Omzet Harian" kalau topiknya ada; kalau tidak, ke bagian umum grup.
-    const kirimHarian = async () => {
-      const topikOmzet = (await daftarTopik(db)).find((t) => t.kunci === 'omzet');
-      if (topikOmzet && !topikOmzet.aktif) return Promise.resolve(false);
-      return await kirimHarianBilaWaktunya(db, async () => teksRingkasan(await ringkasan(db), (await ambilProfil(db)).nama, await require('./src/layanan-hutang-piutang').barisPengingat(db)), fetch, topikOmzet && topikOmzet.nomor ? { topik: topikOmzet.nomor } : {})
-        .catch((e) => console.error('Ringkasan Telegram gagal:', e.message));
-    };
-    setInterval(kirimHarian, 5 * 60 * 1000).unref();
-    // Laporan per topik (scan, retur, upload, dst.) dikumpulkan lalu dikirim tiap menit.
-    setInterval(async () => await kirimAntrean(db).catch((e) => console.error('Laporan Telegram gagal:', e.message)), 60 * 1000).unref();
-    // Sambungan Desty (kalau dinyalakan di Admin > Sambungan Desty): diperiksa tiap menit, menarik sesuai selangnya.
-    setInterval(async () => await tarikBilaWaktunya(db).catch((e) => console.error('Tarik Desty gagal:', e.message)), 60 * 1000).unref();
-    // Foto bukti barang rijek.
-    const folderFoto = path.join(folderData, 'foto-rijek');
+  // DATA_DIR boleh relatif di .env; semua folder di bawahnya dipakai res.sendFile yang menuntut path absolut.
+  const folderData = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data'));
+  fs.mkdirSync(folderData, { recursive: true });
+  const db = await bukaDb(path.join(folderData, 'pantau-order.db'));
+  const port = parseInt(process.env.PORT, 10) || 3400;
+  // Video bukti disimpan di data/video/packing dan data/video/retur, nama file = nomor resi.
+  const folderVideo = path.join(folderData, 'video');
+  // Video lama dihapus sesuai pengaturan "simpan video ... hari" (0 = tidak pernah dihapus).
+  const bersihkanVideo = async () => {
     try {
-      // Retur rijek dari sebelum menu Barang Rijek ada dibuatkan catatannya (sekali saja).
-      const n = await lengkapiDariRetur(db);
-      if (n) await catat(db, 'otomatis', 'Catatan rijek dibuat dari retur lama', `${n} pesanan`);
-      await bersihkanFotoYatim(db, folderFoto);
-    } catch (e) { console.error('Penyiapan barang rijek gagal:', e.message); }
-    (await buatAplikasi(db, { folderVideo, folderLogo: path.join(folderData, 'logo'), folderFoto, folderLampiran: path.join(folderData, 'lampiran'), folderFotoBarang: path.join(folderData, 'foto-barang') })).listen(port, () => {
-      console.log(`Dans Pantau Order berjalan di http://localhost:${port}`);
-    });
-  })();
+      const n = await hapusVideoLama(db, folderVideo, (await ambilPengaturan(db)).simpan_video_hari);
+      if (n) await catat(db, 'otomatis', 'Hapus otomatis video lama', `${n} video`);
+    } catch (e) { console.error('Pembersihan video gagal:', e.message); }
+  };
+  await bersihkanVideo();
+  setInterval(bersihkanVideo, 6 * 60 * 60 * 1000).unref();
+  // Ringkasan harian ke Telegram (kalau dinyalakan di Admin > Sambungan), diperiksa tiap 5 menit.
+  // Ringkasan masuk ke topik "Report Omzet Harian" kalau topiknya ada; kalau tidak, ke bagian umum grup.
+  const kirimHarian = async () => {
+    const topikOmzet = (await daftarTopik(db)).find((t) => t.kunci === 'omzet');
+    if (topikOmzet && !topikOmzet.aktif) return Promise.resolve(false);
+    return await kirimHarianBilaWaktunya(db, async () => teksRingkasan(await ringkasan(db), (await ambilProfil(db)).nama, await require('./src/layanan-hutang-piutang').barisPengingat(db)), fetch, topikOmzet && topikOmzet.nomor ? { topik: topikOmzet.nomor } : {})
+      .catch((e) => console.error('Ringkasan Telegram gagal:', e.message));
+  };
+  setInterval(kirimHarian, 5 * 60 * 1000).unref();
+  // Laporan per topik (scan, retur, upload, dst.) dikumpulkan lalu dikirim tiap menit.
+  setInterval (async () => await (kirimAntrean(db)).catch((e) => console.error('Laporan Telegram gagal:', e.message)), 60 * 1000).unref();
+  // Sambungan Desty (kalau dinyalakan di Admin > Sambungan Desty): diperiksa tiap menit, menarik sesuai selangnya.
+  setInterval (async () => await (tarikBilaWaktunya(db)).catch((e) => console.error('Tarik Desty gagal:', e.message)), 60 * 1000).unref();
+  // Foto bukti barang rijek.
+  const folderFoto = path.join(folderData, 'foto-rijek');
+  try {
+    // Retur rijek dari sebelum menu Barang Rijek ada dibuatkan catatannya (sekali saja).
+    const n = await lengkapiDariRetur(db);
+    if (n) await catat(db, 'otomatis', 'Catatan rijek dibuat dari retur lama', `${n} pesanan`);
+    await bersihkanFotoYatim(db, folderFoto);
+  } catch (e) { console.error('Penyiapan barang rijek gagal:', e.message); }
+  const app = await buatAplikasi(db, { folderVideo, folderLogo: path.join(folderData, 'logo'), folderFoto, folderLampiran: path.join(folderData, 'lampiran'), folderFotoBarang: path.join(folderData, 'foto-barang') });
+  app.listen(port, async () => {
+    console.log(`Dans Pantau Order berjalan di http://localhost:${port}`);
+  });
+  })().catch((e) => { console.error(e); process.exit(1); });
 }
 
 module.exports = { buatAplikasi };

@@ -21,15 +21,15 @@ const KATEGORI_BUNGA = 'Bunga & biaya pinjaman';
 const SQL_DIBAYAR = lunas.sqlDibayar('pengeluaran', 'p');
 const bulanSah = (b) => (/^\d{4}-(0[1-9]|1[0-2])$/.test(String(b || '')) ? String(b) : '');
 
-/** Isi kategori bawaan sekali saja, saat tabelnya masih kosong. Tetap sinkron: dipanggil dari bukaDb (pembuatan skema). */
-function siapkanKategori(db) {
-  if (db.prepare('SELECT 1 AS x FROM biaya_kategori LIMIT 1').get()) return;
+/** Isi kategori bawaan sekali saja, saat tabelnya masih kosong. */
+async function siapkanKategori(db) {
+  if (await db.prepare('SELECT 1 AS x FROM biaya_kategori LIMIT 1').get()) return;
   const isi = db.prepare('INSERT INTO biaya_kategori (nama) VALUES (?)');
-  for (const n of KATEGORI_AWAL) isi.run(n);
+  for (const n of KATEGORI_AWAL) await isi.run(n);
 }
 
 async function daftarKategori(db) {
-  return db.prepare(`SELECT k.id, k.nama, k.aktif, (SELECT COUNT(*) FROM pengeluaran p WHERE p.kategori_id = k.id) AS dipakai
+  return await db.prepare(`SELECT k.id, k.nama, k.aktif, (SELECT COUNT(*) FROM pengeluaran p WHERE p.kategori_id = k.id) AS dipakai
     FROM biaya_kategori k ORDER BY k.aktif DESC, k.nama`).all();
 }
 
@@ -132,10 +132,10 @@ async function bayar(db, id, isian, oleh = '') {
   const p = await ambilKepala(db, id);
   if (p.batal) throw new Error('Pengeluaran ini sudah dibatalkan.');
   if (p.sisa <= 0) throw new Error('Pengeluaran ini sudah lunas.');
-  return lunas.catat(db, 'pengeluaran', p.id, isian, oleh, { sisa: p.sisa, arah: 'keluar', kategori: 'biaya', keterangan: ketKas(p, p.kategori), untuk: await untukBayar(db, p.id) });
+  return await lunas.catat(db, 'pengeluaran', p.id, isian, oleh, { sisa: p.sisa, arah: 'keluar', kategori: 'biaya', keterangan: ketKas(p, p.kategori), untuk: await untukBayar(db, p.id) });
 }
 
-const hapusBayar = async (db, bayarId) => lunas.hapus(db, bayarId, 'pengeluaran');
+const hapusBayar = async (db, bayarId) => await lunas.hapus(db, bayarId, 'pengeluaran');
 
 /** Batalkan pengeluaran: pembayarannya ikut dihapus dan uangnya kembali ke saldo akun. */
 async function batalkan(db, id) {
@@ -150,10 +150,10 @@ async function batalkan(db, id) {
 /** Semua pengeluaran yang masih punya sisa (hutang biaya), untuk menu Hutang & Piutang. */
 async function terbuka(db, kini = hariIni(), perusahaan = 0) {
   const ikut = bagi.sqlIkut('pengeluaran', 'p', perusahaan);
-  return (await db.prepare(`SELECT p.id, p.nomor, p.tanggal, p.jatuh_tempo, p.jumlah, p.keterangan, p.penerima, p.batal, k.nama AS kategori, ${SQL_DIBAYAR} AS dibayar,
-      ${bagi.sqlPersen('pengeluaran', 'p', perusahaan)} AS persen
-    FROM pengeluaran p JOIN biaya_kategori k ON k.id = p.kategori_id WHERE p.batal = 0 ${ikut ? `AND ${ikut}` : ''} ORDER BY p.jatuh_tempo, p.id`).all())
-    .map((p) => lengkapi(p, kini)).filter((p) => p.sisa > 0);
+   const _rows = await db.prepare(`SELECT p.id, p.nomor, p.tanggal, p.jatuh_tempo, p.jumlah, p.keterangan, p.penerima, p.batal, k.nama AS kategori, ${SQL_DIBAYAR} AS dibayar,
+       ${bagi.sqlPersen('pengeluaran', 'p', perusahaan)} AS persen
+     FROM pengeluaran p JOIN biaya_kategori k ON k.id = p.kategori_id WHERE p.batal = 0 ${ikut ? `AND ${ikut}` : ''} ORDER BY p.jatuh_tempo, p.id`).all();
+   return _rows.map((p) => lengkapi(p, kini)).filter((p) => p.sisa > 0);
 }
 /** Bagian perusahaan yang sedang dibuka dari satu angka (dokumen yang dibagi hanya dihitung porsinya). */
 const porsi = (p, n) => Math.round((n * (p.persen ?? 100)) / 100);
@@ -170,12 +170,12 @@ async function daftar(db, { bulan = '', kategori = '', status = '', cari = '', k
   if (idK) { syarat.push('p.kategori_id = ?'); nilai.push(idK); }
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
   if (kata) { syarat.push('(p.nomor LIKE ? OR p.keterangan LIKE ? OR p.penerima LIKE ?)'); nilai.push(`%${kata}%`, `%${kata}%`, `%${kata}%`); }
-  const semua = (await db.prepare(`SELECT p.id, p.nomor, p.tanggal, p.jatuh_tempo, p.jumlah, p.ppn, p.keterangan, p.penerima, p.batal, p.kategori_id, p.rutin_id, p.dibuat_oleh,
+  const semua = await Promise.all((await db.prepare(`SELECT p.id, p.nomor, p.tanggal, p.jatuh_tempo, p.jumlah, p.ppn, p.keterangan, p.penerima, p.batal, p.kategori_id, p.rutin_id, p.dibuat_oleh,
       k.nama AS kategori, ${SQL_DIBAYAR} AS dibayar, ${bagi.sqlPersen('pengeluaran', 'p', perusahaan)} AS persen,
       (SELECT COUNT(*) FROM lampiran l WHERE l.jenis = 'pengeluaran' AND l.ref_id = p.id) AS lampiran
     FROM pengeluaran p JOIN biaya_kategori k ON k.id = p.kategori_id ${syarat.length ? `WHERE ${syarat.join(' AND ')}` : ''}
-    ORDER BY p.tanggal DESC, p.id DESC LIMIT 1000`).all(...nilai)).map((p) => lengkapi(p, kini));
-  if (banyak) for (const [i, p] of semua.entries()) semua[i] = { ...p, untuk: bagi.tulis(await bagi.ambil(db, 'pengeluaran', p.id)), bagian_saya: porsi(p, p.jumlah) };
+    ORDER BY p.tanggal DESC, p.id DESC LIMIT 1000`).all(...nilai)).map((p) => lengkapi(p, kini))
+    .map(async (p) => (banyak ? { ...p, untuk: bagi.tulis(await bagi.ambil(db, 'pengeluaran', p.id)), bagian_saya: porsi(p, p.jumlah) } : p)));
   const saring = { terbuka: (p) => !p.batal && p.sisa > 0, lunas: (p) => p.status === 'lunas', batal: (p) => !!p.batal }[status];
   const baris = saring ? semua.filter(saring) : semua;
   // Ringkasan mengikuti daftar yang sedang ditampilkan (tanpa yang dibatalkan).
@@ -206,7 +206,7 @@ async function kategoriBernama(db, nama) {
   if (!k.aktif) await db.prepare('UPDATE biaya_kategori SET aktif = 1 WHERE id = ?').run(k.id);
   return k.id;
 }
-const kategoriBunga = async (db) => kategoriBernama(db, KATEGORI_BUNGA);
+const kategoriBunga = async (db) => await kategoriBernama(db, KATEGORI_BUNGA);
 
 /**
  * Total biaya satu bulan ("2026-11") beserta rinciannya per kategori, untuk laporan laba.
@@ -214,22 +214,22 @@ const kategoriBunga = async (db) => kategoriBernama(db, KATEGORI_BUNGA);
  */
 async function totalBulan(db, bulan, { pkp = false, perusahaan = 0 } = {}) {
   // Per perusahaan: biaya yang dibagi hanya dihitung porsinya.
-  const perKategori = await db.prepare(`SELECT k.nama, ROUND(SUM((p.jumlah${pkp ? ' - p.ppn' : ''}) * ${bagi.sqlPersen('pengeluaran', 'p', perusahaan)} / 100.0)) AS jumlah
+  // Saringan "jumlah <> 0" lewat pembungkus: PostgreSQL tidak mengenal nama alias kolom
+  // di HAVING (di sana `jumlah` menunjuk kolom pengeluaran.jumlah, yang tidak di-GROUP BY).
+  const perKategori = await db.prepare(`SELECT * FROM (
+    SELECT k.nama, ROUND(SUM((p.jumlah${pkp ? ' - p.ppn' : ''}) * ${bagi.sqlPersen('pengeluaran', 'p', perusahaan)} / 100.0)) AS jumlah
     FROM pengeluaran p JOIN biaya_kategori k ON k.id = p.kategori_id
-    WHERE p.batal = 0 AND p.tanggal LIKE ? GROUP BY k.id HAVING jumlah <> 0 ORDER BY jumlah DESC`).all(`${bulan}%`);
+    WHERE p.batal = 0 AND p.tanggal LIKE ? GROUP BY k.id, k.nama
+  ) x WHERE jumlah <> 0 ORDER BY jumlah DESC`).all(`${bulan}%`);
   return { total: perKategori.reduce((s, k) => s + k.jumlah, 0), perKategori };
 }
 
 // ---------- Biaya rutin ----------
 async function daftarRutin(db, perusahaan = 0) {
   const ikut = bagi.sqlIkut('rutin', 'r', perusahaan);
-  const hasil = [];
-  for (const r of await db.prepare(`SELECT r.id, r.nama, r.kategori_id, k.nama AS kategori, r.penerima, r.jumlah, r.tanggal_hari, r.aktif
-    FROM biaya_rutin r JOIN biaya_kategori k ON k.id = r.kategori_id ${ikut ? `WHERE ${ikut}` : ''} ORDER BY r.aktif DESC, r.tanggal_hari, r.nama`).all()) {
-    const b = await bagi.ambil(db, 'rutin', r.id);
-    hasil.push({ ...r, bagi: b, untuk: bagi.tulis(b) });
-  }
-  return hasil;
+   const _rows2 = await db.prepare(`SELECT r.id, r.nama, r.kategori_id, k.nama AS kategori, r.penerima, r.jumlah, r.tanggal_hari, r.aktif
+     FROM biaya_rutin r JOIN biaya_kategori k ON k.id = r.kategori_id ${ikut ? `WHERE ${ikut}` : ''} ORDER BY r.aktif DESC, r.tanggal_hari, r.nama`).all();
+   return await Promise.all(_rows2.map(async (r) => { const b = await bagi.ambil(db, 'rutin', r.id); return { ...r, bagi: b, untuk: bagi.tulis(b) }; }));
 }
 
 async function simpanRutin(db, id, isian) {
@@ -258,11 +258,15 @@ async function simpanRutin(db, id, isian) {
 
 /** Biaya rutin aktif yang belum dicatat pada bulan itu ("2026-11"). */
 async function rutinBelumDicatat(db, bulan = hariIni().slice(0, 7), perusahaan = 0) {
-  const belum = [];
-  for (const r of await daftarRutin(db, perusahaan)) {
-    if (r.aktif && !await db.prepare('SELECT 1 AS x FROM pengeluaran WHERE rutin_id = ? AND batal = 0 AND tanggal LIKE ?').get(r.id, `${bulan}%`)) belum.push(r);
+  const daftar = await daftarRutin(db, perusahaan);
+  const hasil = [];
+  for (const r of daftar) {
+    if (!r.aktif) continue;
+    const ada = await db.prepare('SELECT 1 AS x FROM pengeluaran WHERE rutin_id = ? AND batal = 0 AND tanggal LIKE ?').get(r.id, `${bulan}%`);
+    if (ada) continue;
+    hasil.push(r);
   }
-  return belum.map((r) => ({ ...r, tanggal: `${bulan}-${String(r.tanggal_hari).padStart(2, '0')}` }));
+  return hasil.map((r) => ({ ...r, tanggal: `${bulan}-${String(r.tanggal_hari).padStart(2, '0')}` }));
 }
 
 module.exports = {

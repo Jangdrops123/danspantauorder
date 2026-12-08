@@ -43,7 +43,7 @@ function bacaTabel(buffer, alias, wajib) {
  * Hak akses mengikuti menu yang dicentang; tindakan yang mengubah stok secara besar atau
  * membatalkan dokumen hanya untuk admin.
  */
-function pasangRuteGudang(r, db, khususAdmin, butuh, folderFoto) {
+async function pasangRuteGudang(r, db, khususAdmin, butuh, folderFoto) {
   const id = (req) => parseInt(req.params.id, 10) || 0;
   /** Isian dari layar ditambah perusahaan yang sedang dibuka (tidak bisa dipalsukan dari layar). */
   const denganPerusahaan = (req) => ({ ...req.body, perusahaan_id: req.lingkup > 0 ? req.lingkup : undefined });
@@ -55,9 +55,9 @@ function pasangRuteGudang(r, db, khususAdmin, butuh, folderFoto) {
   r.get('/lokasi', butuh('lokasi', 'stok', 'opname', 'barang-masuk'), async (req, res) => res.json(await lokasi.daftarLokasi(db)));
   r.get('/lokasi/barang', butuh('lokasi'), async (req, res) => res.json(await lokasi.barangDenganLokasi(db, { cari: String(req.query.cari || ''), lokasi: String(req.query.lokasi || ''), perusahaan: req.lingkup })));
   r.post('/lokasi', butuh('lokasi'), async (req, res) => res.json({ id: await lokasi.buatLokasi(db, req.body) }));
-  r.post('/lokasi/berurutan', butuh('lokasi'), async (req, res) => res.json(await transaksi(db, async () => await lokasi.buatBerurutan(db, req.body))));
+  r.post('/lokasi/berurutan', butuh('lokasi'), async (req, res) => res.json (await transaksi(db, async () => await lokasi.buatBerurutan(db, req.body))));
   r.post('/lokasi/barang/:id', butuh('lokasi'), async (req, res) => { await transaksi(db, async () => await lokasi.aturLokasiBarang(db, id(req), req.body.lokasi_id)); res.json({ ok: true }); });
-  r.post('/lokasi/barang/:id/lain', butuh('lokasi'), async (req, res) => res.json({ jumlah: await transaksi(db, async () => await lokasi.aturLokasiLain(db, id(req), req.body.lokasi_ids)) }));
+  r.post('/lokasi/barang/:id/lain', butuh('lokasi'), async (req, res) => res.json ({ jumlah: await transaksi(db, async () => await lokasi.aturLokasiLain(db, id(req), req.body.lokasi_ids)) }));
   r.post('/lokasi/:id', butuh('lokasi'), async (req, res) => { await lokasi.ubahLokasi(db, id(req), req.body); res.json({ ok: true }); });
   r.post('/lokasi/:id/hapus', khususAdmin, async (req, res) => { await lokasi.hapusLokasi(db, id(req)); res.json({ ok: true }); });
 
@@ -71,7 +71,7 @@ function pasangRuteGudang(r, db, khususAdmin, butuh, folderFoto) {
   r.get('/terima/barang', butuh('barang-masuk'), async (req, res) => res.json((await stok.daftarStok(db, { perusahaan: req.lingkup })).baris.filter((b) => b.aktif && b.jenis !== 'bundle').map((b) => ({ kode: b.kode, nama: b.nama, barcode: b.barcode || '' }))));
   r.get('/terima/:id', butuh('barang-masuk'), async (req, res) => res.json(await terima.detail(db, id(req), { denganHarga: bolehModal(req) })));
   // File hanya dibaca dan dikembalikan sebagai baris formulir; belum ada yang disimpan.
-  r.post('/terima/baca-file', butuh('barang-masuk'), unggah.single('file'), (req, res) => {
+  r.post('/terima/baca-file', butuh('barang-masuk'), unggah.single('file'), async (req, res) => {
     if (!req.file) return res.status(400).json({ pesan: 'Pilih file dulu.' });
     const baris = bacaTabel(req.file.buffer, ALIAS_TERIMA, ['kode', 'jumlah']);
     if (!baris) return res.status(400).json({ pesan: 'Kolom "Kode" dan "Jumlah" tidak ditemukan di file.' });
@@ -104,9 +104,9 @@ function pasangRuteGudang(r, db, khususAdmin, butuh, folderFoto) {
     res.setHeader('Content-Disposition', `attachment; filename="${nama}"`);
     res.send(isi);
   };
-  r.get('/opname/contoh', butuh('opname'), (req, res) => kirimExcel(res, 'contoh-impor-opname.xlsx', opname.contohExcel()));
+  r.get('/opname/contoh', butuh('opname'), async (req, res) => kirimExcel(res, 'contoh-impor-opname.xlsx', opname.contohExcel()));
   r.get('/opname/:id/unduh', butuh('opname'), async (req, res) => {
-    const f = await opname.eksporExcel(db, id(req), { lihatSistem: admin(req), denganNilai: false });
+    const f = opname.eksporExcel(db, id(req), { lihatSistem: admin(req), denganNilai: false });
     kirimExcel(res, f.nama, f.isi);
   });
   r.post('/opname/:id/unggah', butuh('opname'), unggah.single('file'), async (req, res) => {

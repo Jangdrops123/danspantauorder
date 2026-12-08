@@ -85,7 +85,7 @@ async function simpanVideo(db, folder, { orderId, jenis, tipe, aliran, durasi = 
 }
 
 async function videoOrder(db, orderId) {
-  return db.prepare('SELECT id, jenis, nama_file, ukuran, durasi, oleh, pada FROM video WHERE order_id = ? ORDER BY id').all(orderId);
+  return await db.prepare('SELECT id, jenis, nama_file, ukuran, durasi, oleh, pada FROM video WHERE order_id = ? ORDER BY id').all(orderId);
 }
 
 /** Lokasi file di disk untuk satu video, atau null kalau catatan / filenya tidak ada. */

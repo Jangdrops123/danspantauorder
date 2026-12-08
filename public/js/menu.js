@@ -9,7 +9,8 @@ const IKON_MENU = {
   pesanan: '<path d="M4 7h16l-1.5 11a2 2 0 0 1-2 1.7h-9a2 2 0 0 1-2-1.7L4 7Z"/><path d="M8 7a4 4 0 0 1 8 0"/>',
   gudang: '<path d="M12 3 3 8v8l9 5 9-5V8l-9-5Z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
   pembelian: '<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.6 12.2a1.5 1.5 0 0 0 1.5 1.2h8.6a1.5 1.5 0 0 0 1.5-1.2L21 7H6"/>',
-  keuangan: '<path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/>',
+  keuangan: '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/>',
+  laporan: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13v5"/><path d="M12 11v7"/><path d="M16 15v3"/>',
   pegawai: '<circle cx="9" cy="8" r="3.5"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 5a3.5 3.5 0 0 1 0 6.5M21 20a5 5 0 0 0-3.5-4.8"/>',
   unggah: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>',
   kasir: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 20h10M9 16v4M15 16v4M7 9h6M16 9h1"/>',
@@ -48,7 +49,7 @@ const MENU = [
   ] },
   // Laporan gabungan (PO, kasir, stok, marketplace); tab mengikuti izin menu asal tiap laporan.
   // Anak boleh punya elemen ketiga: izin menu asal yang minimal salah satunya harus dimiliki (selain kunci "laporan").
-  { judul: 'Laporan', ikon: 'keuangan', anak: [
+  { judul: 'Laporan', ikon: 'laporan', anak: [
     ['Inventaris', '#/laporan?kelompok=inventaris', ['stok', 'mutasi', 'opname']],
     ['Pembelian', '#/laporan?kelompok=pembelian', ['purchase-order']],
     ['Penjualan Marketplace', '#/laporan?kelompok=marketplace', ['pesanan', 'retur']],
@@ -113,11 +114,11 @@ function pasangMenu() {
 
   const menu = document.getElementById('menu');
   menu.innerHTML = menuYangBoleh().map((m, i) => {
-    if (m.href) return `<a class="butir" href="${m.href}">${svgMenu(IKON_MENU[m.ikon])}<span>${m.judul}</span>${m.href === '#/info' ? '<span class="angka-menu" id="angka-info" hidden></span>' : ''}</a>`;
+    if (m.href) return `<a class="butir" href="${m.href}"><span class="ikon-menu">${svgMenu(IKON_MENU[m.ikon])}</span><span>${m.judul}</span>${m.href === '#/info' ? '<span class="angka-menu" id="angka-info" hidden></span>' : ''}</a>`;
     const buka = terbuka.includes(m.judul);
     return `<div class="grup ${buka ? 'buka' : ''}" data-grup="${m.judul}">
       <button type="button" class="butir kepala-grup" aria-expanded="${buka}" aria-controls="grup-${i}">
-        ${svgMenu(IKON_MENU[m.ikon])}<span>${m.judul}</span>
+        <span class="ikon-menu">${svgMenu(IKON_MENU[m.ikon])}</span><span>${m.judul}</span>
         ${m.judul === 'Pesanan' ? '<span class="angka-menu" id="angka-retur-grup" hidden></span>' : ''}
         <span class="panah">${svgMenu('<path d="m6 9 6 6 6-6"/>', 16)}</span>
       </button>

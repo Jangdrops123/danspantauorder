@@ -7,7 +7,7 @@ const { daftarRiwayat } = require('./riwayat');
 const unggahLogo = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024, files: 1 } });
 
 /** Bagian yang boleh dibuka tanpa masuk: logo perusahaan (tampil di layar masuk). */
-function pasangRuteUmum(r, db, folderLogo) {
+async function pasangRuteUmum(r, db, folderLogo) {
   r.get('/logo', async (req, res) => {
     const lokasi = await profil.lokasiLogo(db, folderLogo);
     if (!lokasi) return res.status(404).end();
@@ -17,7 +17,7 @@ function pasangRuteUmum(r, db, folderLogo) {
 }
 
 /** Menu Admin: hak akses (peran), profil perusahaan, riwayat perubahan; plus ganti sandi sendiri. */
-function pasangRuteAdmin(r, db, khususAdmin, folderLogo) {
+async function pasangRuteAdmin(r, db, khususAdmin, folderLogo) {
   const id = (req) => parseInt(req.params.id, 10) || 0;
   const pembatasSandi = auth.buatPembatas();
 
@@ -64,7 +64,7 @@ function pasangRuteAdmin(r, db, khususAdmin, folderLogo) {
   });
 
   // ---------- Riwayat perubahan ----------
-  r.get('/riwayat', khususAdmin, async (req, res) => res.json(await daftarRiwayat(db, { cari: String(req.query.cari || ''), halaman: req.query.halaman, lihatNama: await require('./layanan-info').pengembang(db, req.pengguna.id) })));
+  r.get('/riwayat', khususAdmin, async (req, res) => res.json(await daftarRiwayat(db, { cari: String(req.query.cari || ''), halaman: req.query.halaman, lihatNama: require('./layanan-info').pengembang(db, req.pengguna.id) })));
 }
 
 module.exports = { pasangRuteUmum, pasangRuteAdmin };

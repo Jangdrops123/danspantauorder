@@ -9,30 +9,30 @@ const ISI_MAKS = 80 * 1024 * 1024; // ukuran isi .xlsx sesudah dibuka (file asli
  * menghabiskan memori server. Jadi isinya dibuka dulu satu per satu dengan batas ukuran; yang
  * melampaui batas atau susunannya tidak wajar ditolak sebelum sampai ke pembaca Excel.
  */
-function periksaZip(buffer) {
-  const tolak = () => { throw new Error('File Excel terlalu besar atau tidak bisa dibaca. Pecah menjadi beberapa file yang lebih kecil.'); };
+async function periksaZip(buffer) {
+  const tolak = async () => { throw new Error('File Excel terlalu besar atau tidak bisa dibaca. Pecah menjadi beberapa file yang lebih kecil.'); };
   let akhir = -1;
   for (let i = buffer.length - 22; i >= Math.max(0, buffer.length - 22 - 65535); i--) {
     if (buffer.readUInt32LE(i) === 0x06054b50) { akhir = i; break; }
   }
-  if (akhir < 0) tolak();
+  if (akhir < 0) await tolak();
   const jumlah = buffer.readUInt16LE(akhir + 10);
   let pos = buffer.readUInt32LE(akhir + 16);
-  if (jumlah === 0xffff || pos === 0xffffffff || jumlah > 5000) tolak();
+  if (jumlah === 0xffff || pos === 0xffffffff || jumlah > 5000) await tolak();
   let sisa = ISI_MAKS;
   for (let n = 0; n < jumlah; n++) {
-    if (pos + 46 > buffer.length || buffer.readUInt32LE(pos) !== 0x02014b50) tolak();
+    if (pos + 46 > buffer.length || buffer.readUInt32LE(pos) !== 0x02014b50) await tolak();
     const cara = buffer.readUInt16LE(pos + 10);
     const mampat = buffer.readUInt32LE(pos + 20);
     const lokal = buffer.readUInt32LE(pos + 42);
-    if (mampat === 0xffffffff || lokal + 30 > buffer.length || buffer.readUInt32LE(lokal) !== 0x04034b50) tolak();
+    if (mampat === 0xffffffff || lokal + 30 > buffer.length || buffer.readUInt32LE(lokal) !== 0x04034b50) await tolak();
     const mulai = lokal + 30 + buffer.readUInt16LE(lokal + 26) + buffer.readUInt16LE(lokal + 28);
-    if (mulai + mampat > buffer.length) tolak();
+    if (mulai + mampat > buffer.length) await tolak();
     if (cara === 0) sisa -= mampat;
     else if (cara === 8) {
-      try { sisa -= zlib.inflateRawSync(buffer.subarray(mulai, mulai + mampat), { maxOutputLength: Math.max(1, sisa) }).length; } catch (e) { tolak(); }
-    } else tolak();
-    if (sisa < 0) tolak();
+      try { sisa -= zlib.inflateRawSync(buffer.subarray(mulai, mulai + mampat), { maxOutputLength: Math.max(1, sisa) }).length; } catch (e) { await tolak(); }
+    } else await tolak();
+    if (sisa < 0) await tolak();
     pos += 46 + buffer.readUInt16LE(pos + 28) + buffer.readUInt16LE(pos + 30) + buffer.readUInt16LE(pos + 32);
   }
 }

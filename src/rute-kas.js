@@ -4,7 +4,7 @@ const peran = require('./layanan-peran');
 const bagi = require('./layanan-bagi');
 
 /** Alamat API menu Keuangan > Kas & Bank. Mengelola akun dan menghapus mutasi hanya untuk admin. */
-function pasangRuteKas(r, db, khususAdmin, butuh) {
+async function pasangRuteKas(r, db, khususAdmin, butuh) {
   const id = (req) => parseInt(req.params.id, 10) || 0;
   const oleh = (req) => req.pengguna.nama;
   const kosong = (v) => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
@@ -23,21 +23,21 @@ function pasangRuteKas(r, db, khususAdmin, butuh) {
     // Hanya akun perusahaan yang sedang dibuka dan akun bersama.
     res.json((await kas.daftarAkun(db, { lingkup: req.lingkup })).filter((a) => a.aktif).map((a) => ({ id: a.id, nama: a.nama, saldo: lihatSaldo ? a.saldo : null, bersama: a.bersama, pemilik: a.pemilik, perusahaan_id: a.perusahaan_id })));
   });
-  r.post('/kas/akun', khususAdmin, async (req, res) => res.json({ id: await transaksi(db, async () => await kas.simpanAkun(db, 0, req.body, { lingkup: req.lingkup })) }));
-  r.post('/kas/akun/:id', khususAdmin, async (req, res) => res.json({ id: await transaksi(db, async () => await kas.simpanAkun(db, id(req), req.body, { lingkup: req.lingkup })) }));
+  r.post('/kas/akun', khususAdmin, async (req, res) => res.json ({ id: await transaksi(db, async () => await kas.simpanAkun(db, 0, req.body, { lingkup: req.lingkup })) }));
+  r.post('/kas/akun/:id', khususAdmin, async (req, res) => res.json ({ id: await transaksi(db, async () => await kas.simpanAkun(db, id(req), req.body, { lingkup: req.lingkup })) }));
   r.post('/kas', butuh('kas-bank'), async (req, res) => {
     // Catatan manual hanya untuk kategori yang tidak punya menu sendiri.
     if (!(kas.KATEGORI_MANUAL[req.body.arah] || []).includes(req.body.kategori)) {
       return res.status(400).json({ pesan: 'Kategori itu dicatat dari menunya sendiri (Pengeluaran, Hutang & Piutang, atau Tagihan Pemasok).' });
     }
-    await lihat(req, req.body.akun_id);
-    res.json({ id: await transaksi(db, async () => await kas.catat(db, req.body, oleh(req), { untuk: await untuk(req), lingkup: req.lingkup })) });
+    lihat(req, req.body.akun_id);
+    res.json ({ id: await transaksi(db, async () => await kas.catat(db, req.body, oleh(req), { untuk: untuk(req), lingkup: req.lingkup })) });
   });
   r.post('/kas/transfer', butuh('kas-bank'), async (req, res) => {
-    await lihat(req, req.body.dari); await lihat(req, req.body.ke);
+    lihat(req, req.body.dari); lihat(req, req.body.ke);
     // Akun satu perusahaan hanya bisa memindahkan uang perusahaannya sendiri dari rekening bersama.
     const isian = req.lingkup > 0 ? { ...req.body, untuk_dari: req.lingkup } : req.body;
-    res.json({ id: await transaksi(db, async () => await kas.transfer(db, isian, oleh(req), { lingkup: req.lingkup })) });
+    res.json ({ id: await transaksi(db, async () => await kas.transfer(db, isian, oleh(req), { lingkup: req.lingkup })) });
   });
   r.post('/kas/:id/hapus', khususAdmin, async (req, res) => { await transaksi(db, async () => await kas.hapus(db, id(req))); res.json({ ok: true }); });
 }

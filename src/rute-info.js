@@ -8,7 +8,7 @@ const unggah = multer({ storage: multer.memoryStorage(), limits: { fileSize: inf
  * Alamat API Info Terbaru. Semua alamat di sini berada di belakang pemeriksaan masuk (lihat rute.js), jadi
  * info dan lampirannya hanya bisa dibuka akun yang sudah masuk. Menulis / mengubah / menghapus: akun pengembang saja.
  */
-function pasangRuteInfo(r, db, folder) {
+async function pasangRuteInfo(r, db, folder) {
   const id = (req) => parseInt(req.params.id, 10) || 0;
   const pengembang = async (req) => await info.pengembang(db, req.pengguna.id);
   const khususPengembang = async (req, res, next) => (await pengembang(req) ? next() : res.status(403).json({ pesan: 'Hanya akun pengembang yang boleh mengisi Info.' }));
@@ -28,8 +28,8 @@ function pasangRuteInfo(r, db, folder) {
     res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(f.nama)}`);
     return res.sendFile(f.lokasi);
   });
-  r.post('/info', khususPengembang, unggah.single('file'), async (req, res) => res.json({ id: await transaksi(db, async () => await info.simpan(db, folder, 0, req.body, berkas(req), req.pengguna)) }));
-  r.post('/info/:id', khususPengembang, unggah.single('file'), async (req, res) => res.json({ id: await transaksi(db, async () => await info.simpan(db, folder, id(req), req.body, berkas(req), req.pengguna)) }));
+  r.post('/info', khususPengembang, unggah.single('file'), async (req, res) => res.json ({ id: await transaksi(db, async () => await info.simpan(db, folder, 0, req.body, berkas(req), req.pengguna)) }));
+  r.post('/info/:id', khususPengembang, unggah.single('file'), async (req, res) => res.json ({ id: await transaksi(db, async () => await info.simpan(db, folder, id(req), req.body, berkas(req), req.pengguna)) }));
   r.post('/info/:id/hapus', khususPengembang, async (req, res) => res.json({ ok: await info.hapus(db, folder, id(req)) }));
 }
 

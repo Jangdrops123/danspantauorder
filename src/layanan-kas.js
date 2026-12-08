@@ -55,15 +55,15 @@ async function ambilAkun(db, id) {
 
 /** Perusahaan pemilik akun; 0 = akun bersama. */
 const pemilik = async (db, a) => (a.bersama ? 0 : (a.perusahaan_id || await perusahaan.utama(db)));
-const namaP = async (db, id) => (await db.prepare('SELECT nama FROM perusahaan WHERE id = ?').get(id) || {}).nama || '';
+const namaP = async (db, id) => ((await db.prepare('SELECT nama FROM perusahaan WHERE id = ?').get(id) || {}).nama || '');
 /** Syarat SQL: akun ber-alias `alias` terlihat oleh lingkup (akun perusahaannya sendiri dan akun bersama). */
 function sqlAkunTerlihat(alias, lingkup) {
   const n = parseInt(lingkup, 10) || 0;
-  if (n === 0) return '1';
-  if (n < 0) return '0';
+  if (n === 0) return 'TRUE';
+  if (n < 0) return 'FALSE'; // PostgreSQL tidak menerima angka sebagai syarat WHERE
   return `(${alias}.bersama = 1 OR ${alias}.perusahaan_id = ${n})`;
 }
-const akunTerlihat = async (db, akunId, lingkup) => !!await db.prepare(`SELECT 1 AS x FROM kas_akun a WHERE a.id = ? AND ${sqlAkunTerlihat('a', lingkup)}`).get(parseInt(akunId, 10) || 0);
+const akunTerlihat = async (db, akunId, lingkup) => !!(await db.prepare(`SELECT 1 AS x FROM kas_akun a WHERE a.id = ? AND ${sqlAkunTerlihat('a', lingkup)}`).get(parseInt(akunId, 10) || 0));
 
 /** Untuk perusahaan mana satu mutasi: dari kas_bagi; mutasi lama tanpa catatan = pemilik akunnya. */
 async function untukMutasi(db, m) {
@@ -84,13 +84,11 @@ async function bagianBersama(db, akunId) {
 }
 
 async function daftarAkun(db, { lingkup = 0 } = {}) {
-  const daftar = (await db.prepare(`SELECT a.*, a.saldo_awal + COALESCE((SELECT SUM(m.jumlah) FROM kas_mutasi m WHERE m.akun_id = a.id), 0) AS saldo,
+  const rows = await db.prepare(`SELECT a.*, a.saldo_awal + COALESCE((SELECT SUM(m.jumlah) FROM kas_mutasi m WHERE m.akun_id = a.id), 0) AS saldo,
       (SELECT COUNT(*) FROM kas_mutasi m WHERE m.akun_id = a.id) AS jumlah_mutasi,
       (SELECT p.nama FROM perusahaan p WHERE p.id = a.perusahaan_id) AS pemilik
-    FROM kas_akun a WHERE ${sqlAkunTerlihat('a', lingkup)} ORDER BY a.aktif DESC, a.jenis, a.nama`).all());
-  const hasil = [];
-  for (const a of daftar) hasil.push({ ...a, nama_jenis: JENIS[a.jenis] || a.jenis, pemilik: a.bersama ? 'Bersama' : a.pemilik, bagian: a.bersama ? await bagianBersama(db, a.id) : undefined });
-  return hasil;
+    FROM kas_akun a WHERE ${sqlAkunTerlihat('a', lingkup)} ORDER BY a.aktif DESC, a.jenis, a.nama`).all();
+  return await Promise.all(rows.map(async (a) => ({ ...a, nama_jenis: JENIS[a.jenis] || a.jenis, pemilik: a.bersama ? 'Bersama' : a.pemilik, bagian: a.bersama ? await bagianBersama(db, a.id) : undefined })));
 }
 
 /** Pemilik akun dari isian layar: "bersama" atau nomor perusahaan. Kosong = perusahaan yang sedang dibuka / satu-satunya. */
@@ -211,8 +209,8 @@ async function transfer(db, { tanggal, dari, ke, jumlah, keterangan = '', untuk_
   await db.prepare('UPDATE kas_mutasi SET pasangan_id = ? WHERE id = ?').run(masuk, keluar);
   await db.prepare('UPDATE kas_mutasi SET pasangan_id = ? WHERE id = ?').run(keluar, masuk);
   const satu = (v) => (parseInt(v, 10) ? parseInt(v, 10) : undefined);
-  const pihakDari = (await tandaiUntuk(db, a, keluar, -n, a.bersama ? satu(untukDari) : undefined, lingkup))[0].perusahaan_id;
-  const pihakKe = (await tandaiUntuk(db, b, masuk, n, b.bersama ? (satu(untukKe) || pihakDari) : undefined, lingkup))[0].perusahaan_id;
+  const pihakDari = await tandaiUntuk(db, a, keluar, -n, a.bersama ? satu(untukDari) : undefined, lingkup)[0].perusahaan_id;
+  const pihakKe = await tandaiUntuk(db, b, masuk, n, b.bersama ? (satu(untukKe) || pihakDari) : undefined, lingkup)[0].perusahaan_id;
   await pastikanTerbuka(db, tgl, [pihakDari, pihakKe]);
   return keluar;
 }
@@ -249,19 +247,11 @@ async function daftarMutasi(db, { akun = '', bulan = '', cari = '', lingkup = 0 
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
   if (kata) { syarat.push('m.keterangan LIKE ?'); nilai.push(`%${kata}%`); }
   const di = syarat.length ? `WHERE ${syarat.join(' AND ')}` : '';
-  const baris = [];
-  for (const m of await db.prepare(`SELECT m.id, m.tanggal, m.akun_id, a.nama AS akun, m.jumlah, m.kategori, m.keterangan, m.sumber, m.oleh
-    FROM kas_mutasi m JOIN kas_akun a ON a.id = m.akun_id ${di} ORDER BY m.tanggal DESC, m.id DESC LIMIT 500`).all(...nilai)) {
-    // Untuk perusahaan mana (hanya ditampilkan kalau perusahaannya lebih dari satu).
-    let untuk;
-    if (banyak) {
-      const semua = await untukMutasi(db, m);
-      const tulisan = [];
-      for (const u of semua) tulisan.push(`${await namaP(db, u.perusahaan_id)}${semua.length > 1 ? ` Rp${Math.abs(Math.round(u.jumlah)).toLocaleString('id-ID')}` : ''}`);
-      untuk = tulisan.join(' · ');
-    }
-    baris.push({ ...m, nama_kategori: NAMA_KATEGORI[m.kategori] || m.kategori, untuk });
-  }
+  const _kasRows = await db.prepare(`SELECT m.id, m.tanggal, m.akun_id, a.nama AS akun, m.jumlah, m.kategori, m.keterangan, m.sumber, m.oleh
+    FROM kas_mutasi m JOIN kas_akun a ON a.id = m.akun_id ${di} ORDER BY m.tanggal DESC, m.id DESC LIMIT 500`).all(...nilai);
+  const baris = await Promise.all(_kasRows.map(async (m) => ({ ...m, nama_kategori: NAMA_KATEGORI[m.kategori] || m.kategori,
+      // Untuk perusahaan mana (hanya ditampilkan kalau perusahaannya lebih dari satu).
+      untuk: banyak ? (await Promise.all((await untukMutasi(db, m)).map(async (u, i, semua) => `${await namaP(db, u.perusahaan_id)}${semua.length > 1 ? ` Rp${Math.abs(Math.round(u.jumlah)).toLocaleString('id-ID')}` : ''}`))).join(' · ') : undefined })));
   // Transfer antar akun tidak dihitung sebagai pemasukan / pengeluaran usaha (kecuali sedang melihat satu akun).
   const jumlah = await db.prepare(`SELECT COALESCE(SUM(CASE WHEN m.jumlah > 0 THEN m.jumlah END), 0) AS masuk,
       COALESCE(SUM(CASE WHEN m.jumlah < 0 THEN -m.jumlah END), 0) AS keluar

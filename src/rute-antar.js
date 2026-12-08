@@ -8,9 +8,9 @@ const perusahaan = require('./layanan-perusahaan');
  * Melihat: akun yang punya menu "antar-perusahaan" (hanya pasangan yang melibatkan perusahaannya).
  * Membayar: admin atau direktur saja, karena menyentuh rekening dua perusahaan.
  */
-function pasangRuteAntar(r, db, khususAdmin, butuh) {
+async function pasangRuteAntar(r, db, khususAdmin, butuh) {
   const oleh = (req) => req.pengguna.nama;
-  const direktur = (req, res, next) => (req.akses.semua ? next() : res.status(403).json({ pesan: 'Pembayaran antar perusahaan hanya boleh dicatat admin atau direktur.' }));
+  const direktur = async (req, res, next) => (req.akses.semua ? next() : res.status(403).json({ pesan: 'Pembayaran antar perusahaan hanya boleh dicatat admin atau direktur.' }));
 
   r.get('/antar-perusahaan', butuh('antar-perusahaan'), async (req, res) => res.json({
     ...await antar.ikhtisar(db, req.lingkup),

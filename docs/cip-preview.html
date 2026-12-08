@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CIP Preview — Dans Group</title>
+<style>
+  :root {
+    --bg: #070b16;
+    --panel: #0f1530;
+    --kartu: rgba(255,255,255,.06);
+    --garis: rgba(255,255,255,.12);
+    --teks: #eef2ff;
+    --redup: #a3aed0;
+    --utama: #7c6cff;
+    --utama-terang: #b7adff;
+    --aksen: #22d3ee;
+    --aksen-terang: #67e3f5;
+    --hijau: #34c77b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Sora", "Segoe UI", system-ui, sans-serif;
+    background: radial-gradient(1200px 600px at 20% -10%, rgba(124,108,255,.18), transparent),
+                radial-gradient(900px 500px at 100% 0%, rgba(34,211,238,.12), transparent),
+                var(--bg);
+    color: var(--teks);
+    padding: 32px;
+  }
+  h1 { font-size: 28px; margin: 0 0 6px; }
+  .sub { color: var(--redup); margin-bottom: 28px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; }
+  .card { background: var(--panel); border: 1px solid var(--garis); border-radius: 16px; padding: 16px; }
+  .card h2 { font-size: 15px; color: var(--aksen); margin: 0 0 12px; letter-spacing: .5px; text-transform: uppercase; }
+  .mock { background: #fff; color: #111; border-radius: 10px; padding: 20px; position: relative; overflow: hidden; }
+  .mock.dark { background: var(--bg); color: var(--teks); border: 1px solid var(--garis); }
+
+  /* Business card */
+  .bc { width: 100%; aspect-ratio: 3.5/2; display: flex; flex-direction: column; justify-content: space-between; }
+  .bc .top { display: flex; align-items: center; gap: 10px; }
+  .bc .logo { width: 34px; height: 34px; color: var(--utama); }
+  .bc .brand { font-weight: 700; font-size: 16px; color: var(--utama); }
+  .bc .tag { font-size: 10px; color: var(--redup); }
+  .bc .name { font-size: 15px; font-weight: 600; }
+  .bc .role { font-size: 11px; color: #555; }
+  .bc .contact { font-size: 10px; color: #555; line-height: 1.6; }
+  .bc .accent { position: absolute; bottom: 0; left: 0; right: 0; height: 4px; background: linear-gradient(90deg, var(--utama), var(--aksen)); }
+
+  /* Letterhead */
+  .lh { min-height: 260px; }
+  .lh .head { display: flex; align-items: center; gap: 12px; padding-bottom: 12px; border-bottom: 2px solid var(--utama); margin-bottom: 16px; }
+  .lh .head .logo { width: 40px; height: 40px; color: var(--utama); }
+  .lh .head .brand { font-weight: 700; font-size: 18px; color: var(--utama); }
+  .lh .head .tag { font-size: 11px; color: #666; }
+  .lh .body { font-size: 12px; color: #333; line-height: 1.7; }
+  .lh .foot { margin-top: 24px; font-size: 10px; color: #888; border-top: 1px solid #ddd; padding-top: 8px; }
+
+  /* Envelope */
+  .env { aspect-ratio: 2.2/1; position: relative; }
+  .env .logo { position: absolute; top: 14px; left: 18px; width: 30px; height: 30px; color: var(--utama); }
+  .env .brand { position: absolute; top: 16px; left: 56px; font-weight: 700; font-size: 14px; color: var(--utama); }
+  .env .addr { position: absolute; bottom: 18px; left: 18px; font-size: 11px; color: #444; line-height: 1.5; }
+  .env .stamp { position: absolute; top: 14px; right: 18px; width: 46px; height: 56px; border: 1px dashed #bbb; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 9px; color: #999; }
+
+  /* Tote bag */
+  .bag { aspect-ratio: 1/1.1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: #f4f6fb; }
+  .bag .logo { width: 64px; height: 64px; color: var(--utama); }
+  .bag .brand { font-weight: 700; font-size: 16px; color: var(--utama); }
+  .bag .tag { font-size: 10px; color: #666; }
+
+  /* Signage */
+  .sign { aspect-ratio: 3/1; background: var(--bg); color: var(--teks); display: flex; align-items: center; justify-content: center; gap: 14px; border: 1px solid var(--garis); }
+  .sign .logo { width: 46px; height: 46px; color: var(--aksen); }
+  .sign .brand { font-weight: 700; font-size: 22px; color: var(--teks); }
+  .sign .tag { font-size: 11px; color: var(--redup); }
+
+  .logo svg { width: 100%; height: 100%; display: block; }
+</style>
+</head>
+<body>
+  <h1>CIP Preview — Dans Group</h1>
+  <p class="sub">Mockup identitas korporat (HTML/CSS) memakai token brand aplikasi: ungu #7c6cff · cyan #22d3ee · gelap #070b16. Logo: <code>public/logo.svg</code>.</p>
+  <div class="grid">
+    <div class="card"><h2>Kartu Nama</h2>
+      <div class="mock bc">
+        <div class="top">
+          <svg class="logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg>
+          <div><div class="brand">Dans Group</div><div class="tag">ERP Marketplace</div></div>
+        </div>
+        <div>
+          <div class="name">Hanif</div>
+          <div class="role">Product Owner</div>
+        </div>
+        <div class="contact">hanif@dansgroup.id<br>+62 812-0000-0000<br>dansgroup.id</div>
+        <div class="accent"></div>
+      </div>
+    </div>
+
+    <div class="card"><h2>Kop Surat</h2>
+      <div class="mock lh">
+        <div class="head">
+          <svg class="logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg>
+          <div><div class="brand">Dans Group</div><div class="tag">ERP Marketplace · Jakarta, Indonesia</div></div>
+        </div>
+        <div class="body">
+          Jakarta, 7 Desember 2026<br><br>
+          Kepada Yth.<br>Bapak/Ibu Mitra<br><br>
+          Dengan hormat, bersama surat ini kami sampaikan ...<br><br>
+          Hormat kami,<br><br><br>
+          <b>Hanif</b><br>Product Owner
+        </div>
+        <div class="foot">Jl. Contoh No. 1, Jakarta · Telp (021) 0000-0000 · dansgroup.id</div>
+      </div>
+    </div>
+
+    <div class="card"><h2>Amplop</h2>
+      <div class="mock env">
+        <svg class="logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg>
+        <div class="brand">Dans Group</div>
+        <div class="addr">Kepada:<br>Bapak/Ibu Penerima<br>Jl. Tujuan No. 2<br>Jakarta 10110</div>
+        <div class="stamp">STAMP</div>
+      </div>
+    </div>
+
+    <div class="card"><h2>Tote Bag</h2>
+      <div class="mock bag">
+        <svg class="logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg>
+        <div class="brand">Dans Group</div>
+        <div class="tag">ERP Marketplace</div>
+      </div>
+    </div>
+
+    <div class="card"><h2>Papan Nama (Reception)</h2>
+      <div class="mock sign">
+        <svg class="logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg>
+        <div><div class="brand">Dans Group</div><div class="tag">ERP Marketplace</div></div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -46,8 +46,7 @@ async function detail(db, id) {
   t.nomor_po = t.po_id ? (await db.prepare('SELECT nomor FROM po WHERE id = ?').get(t.po_id) || {}).nomor : null;
   t.pembayaran = (await db.prepare(`SELECT b.id, b.tanggal, b.jumlah, b.cara, b.catatan, b.oleh, b.retur_beli_id,
       (SELECT a.nama FROM kas_mutasi m JOIN kas_akun a ON a.id = m.akun_id WHERE m.sumber = 'tagihan' AND m.ref_id = b.id) AS akun
-    FROM tagihan_bayar b WHERE b.tagihan_id = ? ORDER BY b.id`).all(t.id))
-    .map((b) => ({ ...b, nama_cara: CARA[b.cara] || b.cara }));
+    FROM tagihan_bayar b WHERE b.tagihan_id = ? ORDER BY b.id`).all(t.id)).map((b) => ({ ...b, nama_cara: CARA[b.cara] || b.cara }));
   return t;
 }
 

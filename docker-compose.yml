@@ -1,0 +1,43 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: dans-pantau-order:local
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3400}:3400"
+    environment:
+      NODE_ENV: production
+      PORT: "3400"
+      DATA_DIR: /data
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: ${PGDATABASE:-pantau_order}
+      PGUSER: ${PGUSER:-hanif}
+      PGPASSWORD: ${PGPASSWORD:?Set PGPASSWORD in your .env file}
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - app_data:/data
+
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${PGDATABASE:-pantau_order}
+      POSTGRES_USER: ${PGUSER:-hanif}
+      POSTGRES_PASSWORD: ${PGPASSWORD:?Set PGPASSWORD in your .env file}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  app_data:
+  postgres_data:

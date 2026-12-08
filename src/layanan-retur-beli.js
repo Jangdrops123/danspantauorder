@@ -55,7 +55,7 @@ async function daftar(db, { status = '', cari = '', perusahaan: idP = 0 } = {}) 
 
 /** Barang rijek yang sudah diputuskan "dikembalikan ke pemasok" tetapi belum masuk dokumen retur. */
 async function rijekSiapRetur(db) {
-  return db.prepare(`SELECT r.id AS rijek_id, r.nomor, b.kode, r.jumlah, r.nilai AS harga, r.alasan
+  return await db.prepare(`SELECT r.id AS rijek_id, r.nomor, b.kode, r.jumlah, r.nilai AS harga, r.alasan
     FROM rijek r JOIN barang b ON b.id = r.barang_id WHERE r.status = 'retur_pemasok' AND r.retur_beli_id IS NULL ORDER BY r.id`).all();
 }
 
@@ -66,7 +66,7 @@ async function simpanDraf(db, id, isian, oleh = '') {
   if (alasan.length < 3) throw new Error('Tulis alasan retur.');
   const poId = parseInt(isian.po_id, 10) || null;
   if (poId && (await db.prepare('SELECT pemasok_id FROM po WHERE id = ?').get(poId) || {}).pemasok_id !== s.id) throw new Error('PO itu bukan milik pemasok ini.');
-  return transaksi(db, async () => {
+  return await transaksi(db, async () => {
     let idR = parseInt(id, 10) || 0;
     const milik = idR ? ((await ambilKepala(db, idR)).perusahaan_id || await require('./layanan-perusahaan').utama(db)) : await require('./layanan-perusahaan').untukDokumen(db, isian.perusahaan_id);
     // Baris dari Barang Rijek tidak digabung dengan baris biasa, jadi dirapikan terpisah.
@@ -104,7 +104,7 @@ async function kirim(db, id, oleh = '') {
   const r = await ambilKepala(db, id);
   if (r.status !== 'draf') throw new Error('Retur ini sudah dikirim atau dibatalkan.');
   const nomor = await nomorBerikut(db, 'retur_beli', r.tanggal);
-  return transaksi(db, async () => {
+  return await transaksi(db, async () => {
     for (const i of await db.prepare('SELECT barang_id, jumlah, rijek_id FROM retur_beli_item WHERE retur_id = ?').all(r.id)) {
       if (!i.rijek_id) await stok.catatMutasi(db, i.barang_id, -i.jumlah, 'retur_pemasok', `${nomor}: ${teks(r.alasan, 120)}`, oleh);
     }
@@ -132,11 +132,11 @@ async function selesaikan(db, id, { penyelesaian, nilai, tagihan_id, akun_id, ca
     if (!t) throw new Error('Pilih tagihan yang dipotong.');
     if (t.pemasok_id !== r.pemasok_id) throw new Error('Tagihan itu bukan milik pemasok ini.');
   }
-  return transaksi(db, async () => {
+  return await transaksi(db, async () => {
     if (idTagihan) await tagihan.bayar(db, idTagihan, { tanggal: r.tanggal, jumlah: uang, cara: 'retur', catatan: `Retur ${r.nomor}`, retur_beli_id: r.id }, oleh);
     // Uang kembali: kalau akun dipilih, saldo akun itu bertambah.
     if (penyelesaian === 'uang_kembali' && parseInt(akun_id, 10)) {
-      const namaPemasok = (await db.prepare('SELECT nama FROM pemasok WHERE id = ?').get(r.pemasok_id) || {}).nama || '';
+      const namaPemasok = ((await db.prepare('SELECT nama FROM pemasok WHERE id = ?').get(r.pemasok_id)) || {}).nama || '';
       await kas.catat(db, { akun_id, arah: 'masuk', jumlah: uang, kategori: 'retur_beli', keterangan: `Uang kembali retur ${r.nomor} · ${namaPemasok}` }, oleh, { sumber: 'retur_beli', ref_id: r.id, untuk: r.perusahaan_id || undefined });
     }
     await db.prepare("UPDATE retur_beli SET status = 'selesai', penyelesaian = ?, nilai_selesai = ?, tagihan_id = ?, catatan_selesai = ?, selesai_oleh = ?, selesai_pada = ? WHERE id = ?")
@@ -149,7 +149,7 @@ async function selesaikan(db, id, { penyelesaian, nilai, tagihan_id, akun_id, ca
 async function batalkan(db, id, oleh = '') {
   const r = await ambilKepala(db, id);
   if (r.status === 'batal') throw new Error('Retur ini sudah dibatalkan.');
-  return transaksi(db, async () => {
+  return await transaksi(db, async () => {
     if (r.status !== 'draf') {
       for (const i of await db.prepare('SELECT barang_id, jumlah, rijek_id FROM retur_beli_item WHERE retur_id = ?').all(r.id)) {
         if (!i.rijek_id) await stok.catatMutasi(db, i.barang_id, i.jumlah, 'batal_retur_pemasok', `${r.nomor} dibatalkan`, oleh);

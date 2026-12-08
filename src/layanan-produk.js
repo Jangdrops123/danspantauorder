@@ -9,11 +9,11 @@ const stok = require('./layanan-stok');
 const JENIS = { satuan: 'Satuan', bundle: 'Bundle' };
 const teks = require('./teks');
 /** Barang lain di PERUSAHAAN YANG SAMA (dus dan isi bundle tidak boleh menyeberang perusahaan). */
-const cariKode = async (db, kode, idPerusahaan) => stok.cariBarang(db, teks(kode, 80), idPerusahaan);
+const cariKode = async (db, kode, idPerusahaan) => await stok.cariBarang(db, teks(kode, 80), idPerusahaan);
 
 /** Isi bundle: [{ barang_id, kode, jumlah }]. */
 async function isiBundle(db, id) {
-  return db.prepare('SELECT i.barang_id, b.kode, i.jumlah FROM bundle_isi i JOIN barang b ON b.id = i.barang_id WHERE i.bundle_id = ? ORDER BY i.rowid').all(id);
+  return await db.prepare('SELECT i.barang_id, b.kode, i.jumlah FROM bundle_isi i JOIN barang b ON b.id = i.barang_id WHERE i.bundle_id = ? ORDER BY i.barang_id').all(id);
 }
 
 /** "Aulet Cream 40 x1 + Dus Sepatu x2" (tulisan) atau [{ kode, jumlah }] menjadi daftar yang rapi. */
@@ -61,7 +61,7 @@ async function simpanRincian(db, id, isian = {}) {
   const baru = {};
   if (isian.barcode !== undefined) {
     const bc = teks(isian.barcode, 60);
-    if (bc && await db.prepare('SELECT 1 AS x FROM barang WHERE barcode = ? COLLATE NOCASE AND id <> ? AND perusahaan_id IS ?').get(bc, id, b.perusahaan_id)) throw new Error(`Barcode "${bc}" sudah dipakai barang lain.`);
+    if (bc && await db.prepare('SELECT 1 AS x FROM barang WHERE barcode = ? COLLATE NOCASE AND id <> ? AND perusahaan_id IS NOT DISTINCT FROM ?').get(bc, id, b.perusahaan_id)) throw new Error(`Barcode "${bc}" sudah dipakai barang lain.`);
     baru.barcode = bc || null;
   }
   if (isian.satuan !== undefined) baru.satuan = teks(isian.satuan, 20) || 'pcs';

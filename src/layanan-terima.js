@@ -117,7 +117,7 @@ async function simpanDraf(db, id, isian, oleh = '', { bolehHarga = false } = {})
   }
   if (!SUMBER[isian.sumber]) throw new Error('Pilih asal barang.');
   const tanggal = tanggalSah(isian.tanggal);
-  return transaksi(db, async () => {
+  return await transaksi(db, async () => {
     let idDok = parseInt(id, 10) || 0;
     const hargaLama = new Map();
     if (idDok) {
@@ -179,7 +179,7 @@ async function posting(db, id, oleh = '', { setujuHarga = true, bolehHarga = tru
   if (beda.length && !bolehHarga) throw new Error(`Harga beli ${beda.length} barang di dokumen ini berbeda dari harga sebelumnya. Dokumen ini harus diposting oleh akun yang boleh melihat harga.`);
   if (beda.length && !setujuHarga) return { perluSetuju: true, beda };
   const nomor = await nomorBerikut(db, 'penerimaan', t.tanggal);
-  return transaksi(db, async () => {
+  return await transaksi(db, async () => {
     const keterangan = [nomor, t.pemasok || SUMBER[t.sumber]].filter(Boolean).join(' · ');
     const catatSebelum = db.prepare('UPDATE terima_item SET modal_sebelum = ?, harga_terakhir_sebelum = ? WHERE id = ?');
     const catatSesudah = db.prepare('UPDATE terima_item SET modal_sesudah = ? WHERE id = ?');
@@ -194,7 +194,7 @@ async function posting(db, id, oleh = '', { setujuHarga = true, bolehHarga = tru
       : null;
     await db.prepare("UPDATE terima SET status = 'selesai', nomor = ?, diposting_oleh = ?, diposting_pada = ?, catatan_harga = ? WHERE id = ?").run(nomor, oleh, sekarang(), catatanHarga, id);
     if (t.po_id) await po.segarkanStatus(db, t.po_id); // PO jadi "datang sebagian" atau "selesai"
-    return detail(db, id, { denganHarga: true });
+    return await detail(db, id, { denganHarga: true });
   });
 }
 
@@ -209,7 +209,7 @@ async function batalkan(db, id, alasan = '', oleh = '') {
   const sebab = teks(alasan, 200);
   if (t.status === 'selesai' && sebab.length < 3) throw new Error('Tulis alasan pembatalan.');
   const hasil = { modalKembali: [], modalTetap: [] };
-  return transaksi(db, async () => {
+  return await transaksi(db, async () => {
     if (t.status === 'selesai') {
       for (const i of await db.prepare('SELECT barang_id, jumlah, harga, modal_sebelum, modal_sesudah, harga_terakhir_sebelum FROM terima_item WHERE terima_id = ?').all(id)) {
         await stok.catatMutasi(db, i.barang_id, -i.jumlah, 'batal_masuk', `${t.nomor} dibatalkan: ${sebab}`, oleh);

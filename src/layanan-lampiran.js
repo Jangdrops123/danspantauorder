@@ -17,7 +17,7 @@ function jenisFile(buf) {
 }
 
 async function daftar(db, jenis, refId) {
-  return db.prepare('SELECT id, nama_asli, ukuran, tipe, oleh, dibuat FROM lampiran WHERE jenis = ? AND ref_id = ? ORDER BY id').all(jenis, refId);
+  return await db.prepare('SELECT id, nama_asli, ukuran, tipe, oleh, dibuat FROM lampiran WHERE jenis = ? AND ref_id = ? ORDER BY id').all(jenis, refId);
 }
 
 async function simpan(db, folder, jenis, refId, { buf, nama = '' }, oleh = '') {

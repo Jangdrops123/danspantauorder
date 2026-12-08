@@ -36,8 +36,8 @@ async function kejadian(db) {
   for (const m of await db.prepare(`SELECT k.id, k.akun_id, k.jumlah, k.tanggal, k.keterangan, k.pasangan_id, a.nama AS dari, b.nama AS ke, p.akun_id AS akun_ke, p.jumlah AS jumlah_ke
     FROM kas_mutasi k JOIN kas_mutasi p ON p.id = k.pasangan_id JOIN kas_akun a ON a.id = k.akun_id JOIN kas_akun b ON b.id = p.akun_id
     WHERE k.sumber = 'transfer' AND k.jumlah < 0`).all()) {
-    const asal = (await kas.untukMutasi(db, m))[0].perusahaan_id;
-    const tujuan = (await kas.untukMutasi(db, { id: m.pasangan_id, akun_id: m.akun_ke, jumlah: m.jumlah_ke }))[0].perusahaan_id;
+    const asal = await kas.untukMutasi(db, m)[0].perusahaan_id;
+    const tujuan = await kas.untukMutasi(db, { id: m.pasangan_id, akun_id: m.akun_ke, jumlah: m.jumlah_ke })[0].perusahaan_id;
     // Pihak asal membayar pihak tujuan: dicatat sebagai "tujuan berhutang ke asal" supaya mengurangi hutang asal.
     tambah({ tanggal: m.tanggal, jenis: 'bayar', debitur: tujuan, kreditur: asal, jumlah: Math.round(-m.jumlah), keterangan: `${m.keterangan || 'Transfer'} · ${m.dari} ke ${m.ke}` });
   }
@@ -96,11 +96,11 @@ async function bayar(db, { dari_perusahaan: dariP, ke_perusahaan: keP, akun_dari
   if (!b.bersama && await kas.pemilik(db, b) !== k.id) throw new Error(`Akun "${b.nama}" bukan milik ${k.nama}. Pilih rekening ${k.nama} atau rekening bersama.`);
   const n = Math.round(Number(jumlah));
   if (!(n > 0)) throw new Error('Jumlah pembayaran harus lebih dari 0.');
-  const hutang = await hutangBersih(db, d.id, k.id);
+  const hutang = hutangBersih(db, d.id, k.id);
   if (!(hutang > 0)) throw new Error(`${d.nama} tidak sedang berhutang ke ${k.nama}.`);
   if (n > hutang) throw new Error(`Pembayaran melebihi hutangnya (hutang ${d.nama} ke ${k.nama} Rp${hutang.toLocaleString('id-ID')}).`);
   const ket = `Bayar hutang antar perusahaan: ${d.nama} ke ${k.nama}${String(catatan || '').trim() ? ` · ${String(catatan).replace(/\s+/g, ' ').trim().slice(0, 100)}` : ''}`;
-  return transaksi(db, async () => await kas.transfer(db, { tanggal, dari: a.id, ke: b.id, jumlah: n, keterangan: ket, untuk_dari: d.id, untuk_ke: k.id }, oleh, { pindahBagian: true }));
+  return await transaksi(db, async () => await kas.transfer(db, { tanggal, dari: a.id, ke: b.id, jumlah: n, keterangan: ket, untuk_dari: d.id, untuk_ke: k.id }, oleh, { pindahBagian: true }));
 }
 
 module.exports = { JENIS, kejadian, ikhtisar, hutangBersih, bayar };

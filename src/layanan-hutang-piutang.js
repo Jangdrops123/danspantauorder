@@ -94,14 +94,14 @@ async function bayar(db, id, isian, oleh = '') {
   }
   const idLunas = await catatLunas(db, h, isian, oleh, arah, kategori);
   if (bunga) {
-    const idBunga = await biaya.buat(db, { tanggal: isian.tanggal, kategori_id: await biaya.kategoriBunga(db), keterangan: `Bunga ${h.nomor} · ${h.pihak}`, penerima: h.pihak, jumlah: bunga, akun_id: isian.akun_id, bagi: h.perusahaan_id || undefined }, oleh);
+    const idBunga = await biaya.buat(db, { tanggal: isian.tanggal, kategori_id: biaya.kategoriBunga(db), keterangan: `Bunga ${h.nomor} · ${h.pihak}`, penerima: h.pihak, jumlah: bunga, akun_id: isian.akun_id, bagi: h.perusahaan_id || undefined }, oleh);
     await db.prepare('UPDATE pelunasan SET bunga_id = ? WHERE id = ?').run(idBunga, idLunas);
   }
   return idLunas;
 }
 
 async function catatLunas(db, h, isian, oleh, arah, kategori) {
-  return lunas.catat(db, 'hp', h.id, isian, oleh, { sisa: h.sisa, arah, kategori, keterangan: `${h.jenis === 'hutang' ? 'Bayar' : 'Terima'} ${h.nama_kategori.toLowerCase()} · ${h.pihak} (${h.nomor})`, untuk: h.perusahaan_id || undefined });
+  return await lunas.catat(db, 'hp', h.id, isian, oleh, { sisa: h.sisa, arah, kategori, keterangan: `${h.jenis === 'hutang' ? 'Bayar' : 'Terima'} ${h.nama_kategori.toLowerCase()} · ${h.pihak} (${h.nomor})`, untuk: h.perusahaan_id || undefined });
 }
 
 /** Batalkan pengeluaran bunga yang ikut dicatat bersama satu cicilan (kalau ada dan belum dibatalkan). */
@@ -144,7 +144,7 @@ async function piutangMarketplace(db, perusahaan = 0) {
   const lingkup = require('./layanan-perusahaan').sqlLingkup(perusahaan).replace(/toko_id/g, 'o.toko_id');
   const baris = await db.prepare(`SELECT o.marketplace, (SELECT t.nama FROM toko t WHERE t.id = o.toko_id) AS toko, COUNT(*) AS pesanan,
       COALESCE(SUM(o.total), 0) AS nilai, MIN(o.dikirim_pada) AS tertua
-    FROM orders o WHERE o.status = 'dikirim' ${lingkup} GROUP BY o.marketplace, o.toko_id ORDER BY nilai DESC`).all();
+    FROM orders o WHERE o.status = 'dikirim' ${lingkup} GROUP BY o.marketplace, o.toko_id, (SELECT t.nama FROM toko t WHERE t.id = o.toko_id) ORDER BY nilai DESC`).all();
   return { baris, pesanan: baris.reduce((s, b) => s + b.pesanan, 0), nilai: baris.reduce((s, b) => s + b.nilai, 0) };
 }
 

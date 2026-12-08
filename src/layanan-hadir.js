@@ -77,9 +77,9 @@ async function rekap(db, bulan, karyawanId = 0) {
   const bln = bulanSah(bulan);
   const id = parseInt(karyawanId, 10) || 0;
   const baris = await db.prepare(`SELECT k.id AS karyawan_id, k.nip, k.nama, k.jabatan,
-      COALESCE(SUM(a.status = 'hadir'), 0) AS hadir, COALESCE(SUM(a.status = 'izin'), 0) AS izin, COALESCE(SUM(a.status = 'sakit'), 0) AS sakit,
-      COALESCE(SUM(a.status = 'cuti'), 0) AS cuti, COALESCE(SUM(a.status = 'alpha'), 0) AS alpha,
-      COALESCE(SUM(a.terlambat > 0), 0) AS kali_terlambat, COALESCE(SUM(a.terlambat), 0) AS menit_terlambat
+      COALESCE(SUM(CASE WHEN a.status = 'hadir' THEN 1 ELSE 0 END), 0) AS hadir, COALESCE(SUM(CASE WHEN a.status = 'izin' THEN 1 ELSE 0 END), 0) AS izin, COALESCE(SUM(CASE WHEN a.status = 'sakit' THEN 1 ELSE 0 END), 0) AS sakit,
+      COALESCE(SUM(CASE WHEN a.status = 'cuti' THEN 1 ELSE 0 END), 0) AS cuti, COALESCE(SUM(CASE WHEN a.status = 'alpha' THEN 1 ELSE 0 END), 0) AS alpha,
+      COALESCE(SUM(CASE WHEN a.terlambat > 0 THEN 1 ELSE 0 END), 0) AS kali_terlambat, COALESCE(SUM(a.terlambat), 0) AS menit_terlambat
     FROM karyawan k LEFT JOIN absensi a ON a.karyawan_id = k.id AND a.tanggal LIKE ?
     WHERE (k.aktif = 1 OR a.id IS NOT NULL) AND (? = 0 OR k.id = ?) GROUP BY k.id ORDER BY k.nama`).all(`${bln}%`, id, id);
   return { bulan: bln, baris };

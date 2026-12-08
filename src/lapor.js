@@ -80,8 +80,8 @@ async function buatTopikYangBelumAda(db, ambil = fetch) {
   try {
     // Topik yang nomornya tersimpan tetapi sudah dihapus di Telegram: nomornya dikosongkan
     // supaya dibuat ulang di bawah.
-    for (const t of await daftarTopik(db)) {
-      if (t.nomor && !(await topikMasihAda(db, t.nomor, ambil))) {
+    for (const t of daftarTopik(db)) {
+      if (t.nomor && !await topikMasihAda(db, t.nomor, ambil)) {
         await simpanTopik(db, { [t.kunci]: { nomor: 0 } });
         hilang.push(t.nama);
       }
@@ -97,7 +97,7 @@ async function buatTopikYangBelumAda(db, ambil = fetch) {
   } finally {
     sedangMembuatTopik = false;
   }
-  return { topik: await daftarTopik(db), dibuat, hilang };
+  return { topik: daftarTopik(db), dibuat, hilang };
 }
 
 /**

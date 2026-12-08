@@ -1,26 +1,29 @@
-// Alat bantu uji: database kosong di memori (sudah berisi "Perusahaan Utama"), dan pembuat file Excel.
 const XLSX = require('xlsx');
+
+process.env.PANTAU_TEST = '1';
+if (!process.env.PGDATABASE || process.env.PGDATABASE === 'pantau_order') {
+  process.env.PGDATABASE = 'pantau_test';
+}
+
+const { Pool } = require('pg');
 const { bukaDb } = require('../src/db');
 
-// Query yang lupa ditunggu, dari semua dbUji() di file tes ini. Tiap file tes berjalan di prosesnya sendiri, jadi
-// daftar yang tidak kosong saat proses selesai menggagalkan file itu.
-const semuaLupa = [];
-process.on('exit', () => {
-  const lupa = semuaLupa.flat();
-  if (!lupa.length) return;
-  console.error(`${lupa.length} query tanpa await:\n${lupa.join('\n\n')}`);
-  process.exitCode = 1;
-});
+async function dbUji() {
+  // Pastikan database uji ada.
+  const adminPool = new Pool({ database: 'postgres' });
+  try { await adminPool.query(`CREATE DATABASE ${process.env.PGDATABASE}`); } catch (e) { /* sudah ada */ }
+  await adminPool.end();
 
-function dbUji() {
-  // Database kosong: potretPesananLama tidak menemukan pesanan lama, jadi `db.siap` tidak perlu ditunggu.
-  const db = bukaDb(':memory:');
-  semuaLupa.push(db.lupaAwait);
-  const idP = db.mentah.prepare('SELECT MIN(id) AS id FROM perusahaan').get().id; // perusahaan utama, pemilik pesanan tanpa toko
+  // Reset skema agar tiap berkas uji mulai dari data SQLite yang baru dimigrasi.
+  const pool = new Pool();
+  await pool.query('DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;');
+  await pool.end();
+
+  const db = await bukaDb();
+  const idP = (await db.prepare('SELECT MIN(id) AS id FROM perusahaan').get()).id;
   return { db, idP };
 }
 
-/** File .xlsx dari array baris (baris pertama = judul). */
 function fileExcel(baris) {
   const buku = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(buku, XLSX.utils.aoa_to_sheet(baris), 'Data');

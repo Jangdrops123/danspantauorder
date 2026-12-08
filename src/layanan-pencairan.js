@@ -10,7 +10,7 @@ async function terapkanPencairan(db, hasil, { oleh = '', namaFile = '' } = {}) {
   const cari = db.prepare('SELECT id, status, cair_pada FROM orders WHERE no_pesanan = ?');
   const ubah = db.prepare('UPDATE orders SET cair_pada = ?, cair_jumlah = ? WHERE id = ?');
 
-  return transaksi(db, async () => {
+  return await transaksi(db, async () => {
     const kini = sekarang();
     let cocok = 0;
     let jadiSelesai = 0;

@@ -12,7 +12,7 @@ function rapikanKode(kode) {
 }
 
 async function daftarLokasi(db) {
-  return db.prepare(`SELECT l.id, l.kode, l.nama, l.aktif,
+  return await db.prepare(`SELECT l.id, l.kode, l.nama, l.aktif,
       (SELECT COUNT(*) FROM barang b WHERE b.lokasi_id = l.id) + (SELECT COUNT(*) FROM barang_lokasi_lain x WHERE x.lokasi_id = l.id) AS jumlah_barang,
       COALESCE((SELECT SUM(m.jumlah) FROM mutasi_stok m JOIN barang b ON b.id = m.barang_id WHERE b.lokasi_id = l.id), 0) AS jumlah_stok
     FROM lokasi l ORDER BY l.aktif DESC, l.kode`).all();
@@ -110,13 +110,11 @@ async function barangDenganLokasi(db, { cari = '', lokasi = '', perusahaan: idP 
     nilai.push(parseInt(lokasi, 10), parseInt(lokasi, 10));
   }
   const idLain = db.prepare('SELECT lokasi_id FROM barang_lokasi_lain WHERE barang_id = ?');
-  const hasil = (await db.prepare(`SELECT b.id, b.kode, b.nama, b.lokasi_id, l.kode AS lokasi, ${SQL_LAIN} AS lokasi_lain,
+  const baris = await db.prepare(`SELECT b.id, b.kode, b.nama, b.lokasi_id, l.kode AS lokasi, ${SQL_LAIN} AS lokasi_lain,
       COALESCE((SELECT SUM(m.jumlah) FROM mutasi_stok m WHERE m.barang_id = b.id), 0) AS stok
     FROM barang b LEFT JOIN lokasi l ON l.id = b.lokasi_id WHERE ${syarat.join(' AND ')}
-    ORDER BY (l.kode IS NULL), l.kode, b.kode LIMIT 2000`).all(...nilai))
-    .map((b) => ({ ...b }));
-  for (const b of hasil) b.lokasi_lain_id = (await idLain.all(b.id)).map((x) => x.lokasi_id);
-  return hasil;
+    ORDER BY (l.kode IS NULL), l.kode, b.kode LIMIT 2000`).all(...nilai);
+  return await Promise.all(baris.map(async (b) => ({ ...b, lokasi_lain_id: (await idLain.all(b.id)).map((x) => x.lokasi_id) })));
 }
 
 /**
@@ -128,11 +126,8 @@ async function aturDariBaris(db, b, idPerusahaan) {
   if (!kode || String(b.kode).includes('+')) throw new Error('Kode barang tidak sah.');
   const barang = await cariBarang(db, kode, idPerusahaan);
   if (!barang || barang.dihapus_pada) throw new Error(`SKU "${kode}" belum terdaftar. Daftarkan dulu barangnya di Stok Barang.`);
-  const idRak = [];
-  for (const x of String(b.lokasi || '').split(/[,;|]/).map((s) => s.trim()).filter(Boolean)) {
-    const id = await pastikanLokasi(db, x);
-    if (!idRak.includes(id)) idRak.push(id);
-  }
+  const _lokasiArr = await Promise.all(String(b.lokasi || '').split(/[,;|]/).map((x) => x.trim()).filter(Boolean).map(async (x) => await pastikanLokasi(db, x)));
+  const idRak = [...new Set(_lokasiArr)];
   if (!idRak.length) throw new Error('Lokasi wajib diisi.');
   await db.prepare('UPDATE barang SET lokasi_id = ? WHERE id = ?').run(idRak[0], barang.id);
   await aturLokasiLain(db, barang.id, idRak.slice(1));
@@ -142,7 +137,7 @@ async function aturDariBaris(db, b, idPerusahaan) {
 /** Lokasi untuk satu SKU pesanan (SKU gabungan "A + B" bisa punya dua lokasi): "A-01 + B-02". */
 async function lokasiUntukSku(db, sku, idPerusahaan) {
   const p = idPerusahaan || await require('./layanan-perusahaan').utama(db);
-  const cari = db.prepare('SELECT l.kode FROM barang b JOIN lokasi l ON l.id = b.lokasi_id WHERE b.kode = ? AND b.perusahaan_id IS ?');
+  const cari = db.prepare('SELECT l.kode FROM barang b JOIN lokasi l ON l.id = b.lokasi_id WHERE b.kode = ? AND b.perusahaan_id IS NOT DISTINCT FROM ?');
   const hasil = [];
   for (const k of pecahSku(sku)) hasil.push((await cari.get(k, p) || {}).kode || '');
   return hasil.some(Boolean) ? hasil.map((k) => k || '?').join(' + ') : '';
@@ -152,10 +147,10 @@ async function lokasiUntukSku(db, sku, idPerusahaan) {
 async function lokasiLainUntukSku(db, sku, idPerusahaan) {
   const p = idPerusahaan || await require('./layanan-perusahaan').utama(db);
   const cari = db.prepare(`SELECT l.kode FROM barang b JOIN barang_lokasi_lain x ON x.barang_id = b.id JOIN lokasi l ON l.id = x.lokasi_id
-    WHERE b.kode = ? AND b.perusahaan_id IS ? ORDER BY l.kode`);
-  const kode = [];
-  for (const k of pecahSku(sku)) for (const r of await cari.all(k, p)) kode.push(r.kode);
-  return [...new Set(kode)].join(', ');
+    WHERE b.kode = ? AND b.perusahaan_id IS NOT DISTINCT FROM ? ORDER BY l.kode`);
+  const semua = [];
+  for (const k of pecahSku(sku)) semua.push(...await cari.all(k, p));
+  return [...new Set(semua.map((r) => r.kode))].join(', ');
 }
 
 module.exports = {

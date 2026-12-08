@@ -155,15 +155,14 @@ function ringkasIsian(req) {
 }
 
 /** Pasang pencatat otomatis pada router (setelah pemeriksaan "sudah masuk"). */
-function pasangPencatat(r, db) {
-  r.use((req, res, next) => {
+async function pasangPencatat(r, db) {
+  r.use(async (req, res, next) => {
     if (req.method !== 'POST') return next();
     const cocok = AKSI.find(([pola]) => pola.test(req.path));
     if (!cocok) return next();
-    res.on('finish', () => {
+    res.on('finish', async () => {
       if (res.statusCode >= 400) return;
-      // Ditulis setelah jawaban terkirim; galatnya ditangkap di sini supaya tidak pernah menjadi penolakan tak tertangani.
-      (async () => {
+      try {
         const oleh = req.pengguna && req.pengguna.nama;
         const rincian = ringkasIsian(req);
         await catat(db, oleh, cocok[1], rincian);
@@ -172,9 +171,9 @@ function pasangPencatat(r, db) {
           const idBarang = cocok[2] === 'stok' && (req.path.match(/^\/stok\/barang\/(\d+)/) || [])[1];
           const barang = idBarang ? await db.prepare('SELECT kode FROM barang WHERE id = ?').get(Number(idBarang)) : null;
           const isi = (barang ? rincian.replace(`#${idBarang}`, barang.kode) : rincian).slice(0, 180);
-          await lapor(db, cocok[2], `${sekarang().slice(11, 16)} ${cocok[1]}${isi ? ` · ${isi}` : ''} · ${oleh || '-'}`);
+          lapor(db, cocok[2], `${sekarang().slice(11, 16)} ${cocok[1]}${isi ? ` · ${isi}` : ''} · ${oleh || '-'}`);
         }
-      })().catch((e) => console.error('Riwayat gagal dicatat:', e.message));
+      } catch (e) { console.error('Riwayat gagal dicatat:', e.message); }
     });
     next();
   });

@@ -44,7 +44,7 @@ async function daftar(db, { dari = '', sampai = '', status = '', perusahaan: idP
 async function buat(db, { tanggal, cakupan = 'semua', lokasi_id, barang_ids, catatan = '', perusahaan_id }, oleh = '') {
   // Tiap perusahaan menghitung gudangnya sendiri, jadi satu sesi berjalan per perusahaan.
   const milik = await require('./layanan-perusahaan').untukDokumen(db, perusahaan_id);
-  const jalan = await db.prepare("SELECT nomor FROM opname WHERE status IN ('hitung', 'menunggu') AND perusahaan_id IS ? LIMIT 1").get(milik);
+  const jalan = await db.prepare("SELECT nomor FROM opname WHERE status IN ('hitung', 'menunggu') AND perusahaan_id IS NOT DISTINCT FROM ? LIMIT 1").get(milik);
   if (jalan) throw new Error(`Masih ada opname yang belum selesai (${jalan.nomor}). Selesaikan atau batalkan dulu.`);
   const tgl = /^\d{4}-\d{2}-\d{2}$/.test(String(tanggal || '')) ? tanggal : hariIni();
   let barang; let ket;
@@ -52,24 +52,20 @@ async function buat(db, { tanggal, cakupan = 'semua', lokasi_id, barang_ids, cat
     const l = await db.prepare('SELECT id, kode FROM lokasi WHERE id = ?').get(parseInt(lokasi_id, 10) || 0);
     if (!l) throw new Error('Pilih lokasi yang akan dihitung.');
     // Barang yang rak utama ATAU rak lainnya di lokasi ini ikut dihitung.
-    barang = await db.prepare(`SELECT id FROM barang b WHERE aktif = 1 AND jenis <> 'bundle' AND perusahaan_id IS ? AND (lokasi_id = ?
+    barang = await db.prepare(`SELECT id FROM barang b WHERE aktif = 1 AND jenis <> 'bundle' AND perusahaan_id IS NOT DISTINCT FROM ? AND (lokasi_id = ?
       OR EXISTS (SELECT 1 FROM barang_lokasi_lain x WHERE x.barang_id = b.id AND x.lokasi_id = ?))`).all(milik, l.id, l.id);
     ket = `Lokasi ${l.kode}`;
   } else if (cakupan === 'pilih') {
     const ids = [...new Set((Array.isArray(barang_ids) ? barang_ids : []).map((x) => parseInt(x, 10)).filter(Boolean))].slice(0, 5000);
-    barang = [];
-    for (const id of ids) {
-      const b = await db.prepare("SELECT id FROM barang WHERE id = ? AND jenis <> 'bundle' AND perusahaan_id IS ?").get(id, milik);
-      if (b) barang.push(b);
-    }
+    barang = (await Promise.all(ids.map(async (id) => await db.prepare("SELECT id FROM barang WHERE id = ? AND jenis <> 'bundle' AND perusahaan_id IS NOT DISTINCT FROM ?").get(id, milik)))).filter(Boolean);
     ket = `${barang.length} barang pilihan`;
   } else {
-    barang = await db.prepare("SELECT id FROM barang WHERE aktif = 1 AND jenis <> 'bundle' AND perusahaan_id IS ?").all(milik);
+    barang = await db.prepare("SELECT id FROM barang WHERE aktif = 1 AND jenis <> 'bundle' AND perusahaan_id IS NOT DISTINCT FROM ?").all(milik);
     ket = 'Semua barang';
   }
   if (!barang.length) throw new Error('Tidak ada barang untuk dihitung pada cakupan itu.');
   const nomor = await nomorBerikut(db, 'opname', tgl);
-  return transaksi(db, async () => {
+  return await transaksi(db, async () => {
     const id = Number((await db.prepare(`INSERT INTO opname (nomor, tanggal, cakupan, catatan, status, dibuat_oleh, dibuat, perusahaan_id)
       VALUES (?, ?, ?, ?, 'hitung', ?, ?, ?)`).run(nomor, tgl, ket, teks(catatan, 300), oleh, sekarang(), milik)).lastInsertRowid);
     const tambah = db.prepare('INSERT INTO opname_item (opname_id, barang_id, stok_sistem) VALUES (?, ?, ?)');
@@ -114,7 +110,7 @@ async function detail(db, id, { lihatSistem = false, denganNilai = false } = {})
 async function isiHitung(db, id, baris, oleh = '') {
   if ((await ambilKepala(db, id)).status !== 'hitung') throw new Error('Penghitungan sesi ini sudah ditutup.');
   if (!Array.isArray(baris)) throw new Error('Data hitung tidak sah.');
-  return transaksi(db, async () => {
+  return await transaksi(db, async () => {
     const ubah = db.prepare('UPDATE opname_item SET hitung = ?, dihitung_oleh = ? WHERE opname_id = ? AND barang_id = ?');
     let n = 0;
     for (const b of baris.slice(0, 5000)) {
@@ -148,7 +144,7 @@ async function kembalikan(db, id) {
 async function setujui(db, id, oleh = '') {
   const o = await ambilKepala(db, id);
   if (o.status !== 'menunggu') throw new Error('Sesi ini belum diajukan, atau sudah selesai.');
-  return transaksi(db, async () => {
+  return await transaksi(db, async () => {
     let dikoreksi = 0;
     for (const i of await db.prepare('SELECT barang_id, stok_sistem, hitung FROM opname_item WHERE opname_id = ? AND hitung IS NOT NULL').all(id)) {
       const selisih = i.hitung - i.stok_sistem;

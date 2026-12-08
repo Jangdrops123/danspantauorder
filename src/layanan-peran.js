@@ -25,13 +25,18 @@ function bacaIzin(teks) {
 }
 
 async function daftarPeran(db) {
-  return (await db.prepare(`SELECT p.id, p.kunci, p.nama, p.izin, p.tetap,
+  if (db && db._peranCache) return db._peranCache;
+  const rows = (await db.prepare(`SELECT p.id, p.kunci, p.nama, p.izin, p.tetap,
       (SELECT COUNT(*) FROM pengguna u WHERE u.peran = p.kunci AND u.pengembang = 0) AS jumlah_pengguna
     FROM peran p ORDER BY p.tetap DESC, p.id`).all()).map((p) => ({ ...p, izin: bacaIzin(p.izin) }));
+  if (db) db._peranCache = rows;
+  return rows;
 }
 
+function _invalidatePeranCache(db) { if (db) db._peranCache = null; }
+
 async function adaPeran(db, kunci) {
-  return !!await db.prepare('SELECT 1 AS x FROM peran WHERE kunci = ?').get(String(kunci || ''));
+  return !!(await db.prepare('SELECT 1 AS x FROM peran WHERE kunci = ?').get(String(kunci || '')));
 }
 
 /**
@@ -60,6 +65,7 @@ async function buatPeran(db, { nama, izin = [] }) {
   for (let i = 2; await adaPeran(db, kunci); i++) kunci = `${dasar}-${i}`;
   if (await db.prepare('SELECT 1 AS x FROM peran WHERE nama = ? COLLATE NOCASE').get(n)) throw new Error(`Peran "${n}" sudah ada.`);
   const r = await db.prepare('INSERT INTO peran (kunci, nama, izin) VALUES (?, ?, ?)').run(kunci, n, JSON.stringify(rapikanIzin(izin)));
+  _invalidatePeranCache(db);
   return Number(r.lastInsertRowid);
 }
 
@@ -71,6 +77,7 @@ async function ubahPeran(db, id, { nama, izin }) {
   if (await db.prepare('SELECT 1 AS x FROM peran WHERE nama = ? COLLATE NOCASE AND id <> ?').get(n, id)) throw new Error(`Peran "${n}" sudah ada.`);
   await db.prepare('UPDATE peran SET nama = ?, izin = ? WHERE id = ?')
     .run(n, izin === undefined ? p.izin : JSON.stringify(rapikanIzin(izin)), id);
+  _invalidatePeranCache(db);
 }
 
 async function hapusPeran(db, id) {
@@ -80,6 +87,7 @@ async function hapusPeran(db, id) {
   const dipakai = (await db.prepare('SELECT COUNT(*) AS n FROM pengguna WHERE peran = ?').get(p.kunci)).n;
   if (dipakai) throw new Error(`Peran ini masih dipakai ${dipakai} akun. Pindahkan dulu akun itu ke peran lain.`);
   await db.prepare('DELETE FROM peran WHERE id = ?').run(id);
+  _invalidatePeranCache(db);
 }
 
 module.exports = { daftarPeran, adaPeran, izinUntuk, boleh, bolehModal, buatPeran, ubahPeran, hapusPeran };

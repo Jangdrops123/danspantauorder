@@ -31,8 +31,7 @@ const SQL_KASBON = `SELECT h.id, h.nomor, h.tanggal, h.jumlah, h.cicilan, h.kete
 /** Kasbon yang masih punya sisa, paling lama dulu. `karyawanId` kosong = semua karyawan. */
 async function kasbonBerjalan(db, karyawanId = 0) {
   const id = parseInt(karyawanId, 10) || 0;
-  return (await db.prepare(`${SQL_KASBON} AND (? = 0 OR h.karyawan_id = ?) ORDER BY h.tanggal, h.id`).all(id, id))
-    .map((h) => ({ ...h, sisa: Math.max(0, h.jumlah - h.dibayar) })).filter((h) => h.sisa > 0);
+  return (await db.prepare(`${SQL_KASBON} AND (? = 0 OR h.karyawan_id = ?) ORDER BY h.tanggal, h.id`).all(id, id)).map((h) => ({ ...h, sisa: Math.max(0, h.jumlah - h.dibayar) })).filter((h) => h.sisa > 0);
 }
 
 async function ajukanKasbon(db, karyawanId, { jumlah, cicilan, alasan = '' }, oleh = '') {
@@ -122,7 +121,7 @@ function lengkapiSlip(s) {
 /** Hitung isi slip satu karyawan untuk satu bulan dari data yang ada. `lama` = slip draf sebelumnya (isian manualnya dipertahankan). */
 async function hitungSlip(db, k, bulan, lama = null) {
   const a = await karyawan.ambilAturan(db);
-  const absen = await db.prepare("SELECT COALESCE(SUM(status = 'hadir'), 0) AS hadir, COALESCE(SUM(status = 'alpha'), 0) AS alpha FROM absensi WHERE karyawan_id = ? AND tanggal LIKE ?").get(k.id, `${bulan}%`);
+  const absen = await db.prepare("SELECT COALESCE(SUM(CASE WHEN status = 'hadir' THEN 1 ELSE 0 END), 0) AS hadir, COALESCE(SUM(CASE WHEN status = 'alpha' THEN 1 ELSE 0 END), 0) AS alpha FROM absensi WHERE karyawan_id = ? AND tanggal LIKE ?").get(k.id, `${bulan}%`);
   const lembur = await db.prepare("SELECT COALESCE(SUM(jam), 0) AS jam, COALESCE(SUM(upah), 0) AS upah FROM lembur WHERE karyawan_id = ? AND status = 'disetujui' AND tanggal LIKE ?").get(k.id, `${bulan}%`);
   const s = {
     karyawan_id: k.id, hadir: absen.hadir, alpha: absen.alpha, jam_lembur: lembur.jam,
@@ -204,12 +203,10 @@ async function detail(db, periodeId) {
 }
 
 async function daftarPeriode(db) {
-  const hasil = [];
-  for (const p of await db.prepare('SELECT * FROM gaji_periode ORDER BY bulan DESC LIMIT 60').all()) {
+  return await Promise.all((await db.prepare('SELECT * FROM gaji_periode ORDER BY bulan DESC LIMIT 60').all()).map(async (p) => {
     const d = await detail(db, p.id);
-    hasil.push({ id: p.id, bulan: p.bulan, nama_bulan: d.nama_bulan, status: p.status, tanggal_bayar: p.tanggal_bayar, karyawan: d.slip.length, bruto: d.total.bruto, bersih: d.total.bersih });
-  }
-  return hasil;
+    return { id: p.id, bulan: p.bulan, nama_bulan: d.nama_bulan, status: p.status, tanggal_bayar: p.tanggal_bayar, karyawan: d.slip.length, bruto: d.total.bruto, bersih: d.total.bersih };
+  }));
 }
 
 /**

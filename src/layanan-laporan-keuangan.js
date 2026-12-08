@@ -88,7 +88,7 @@ async function arusKasPerusahaan(db, idP, { dari, sampai }) {
     if (m.tanggal < dari) { sebelum += milik; continue; }
     if (m.sumber === 'transfer') {
       const pasangan = peta.get(m.pasangan_id) || await db.prepare('SELECT id, akun_id, jumlah FROM kas_mutasi WHERE id = ?').get(m.pasangan_id || 0);
-      const lawan = pasangan ? (await kas.untukMutasi(db, pasangan))[0].perusahaan_id : idP;
+      const lawan = pasangan ? await kas.untukMutasi(db, pasangan)[0].perusahaan_id : idP;
       if (lawan !== untuk[0].perusahaan_id) tambah('antar', milik < 0 ? 'Bayar hutang ke perusahaan lain' : 'Terima pembayaran dari perusahaan lain', milik);
       continue; // pindah antar rekening sendiri bukan arus kas
     }
@@ -120,21 +120,19 @@ async function arusKasPerusahaan(db, idP, { dari, sampai }) {
 }
 
 async function arusKas(db, { dari, sampai }, idPerusahaan = 0) {
-  if (parseInt(idPerusahaan, 10) > 0) return arusKasPerusahaan(db, parseInt(idPerusahaan, 10), { dari, sampai });
+  if (parseInt(idPerusahaan, 10) > 0) return await arusKasPerusahaan(db, parseInt(idPerusahaan, 10), { dari, sampai });
   const saldoPada = async (batas, termasuk) => {
     const op = termasuk ? '<=' : '<';
     const awal = (await db.prepare(`SELECT COALESCE(SUM(saldo_awal), 0) AS n FROM kas_akun WHERE substr(dibuat, 1, 10) ${op} ?`).get(batas)).n;
     return awal + (await db.prepare(`SELECT COALESCE(SUM(jumlah), 0) AS n FROM kas_mutasi WHERE tanggal ${op} ?`).get(batas)).n;
   };
   const baris = (await db.prepare(`SELECT kategori, SUM(jumlah) AS jumlah FROM kas_mutasi
-    WHERE sumber <> 'transfer' AND tanggal >= ? AND tanggal <= ? GROUP BY kategori`).all(dari, sampai))
-    .map((b) => ({ nama: kas.NAMA_KATEGORI[b.kategori] || b.kategori, jumlah: b.jumlah, pendanaan: PENDANAAN.includes(b.kategori) }))
+    WHERE sumber <> 'transfer' AND tanggal >= ? AND tanggal <= ? GROUP BY kategori`).all(dari, sampai)).map((b) => ({ nama: kas.NAMA_KATEGORI[b.kategori] || b.kategori, jumlah: b.jumlah, pendanaan: PENDANAAN.includes(b.kategori) }))
     .filter((b) => b.jumlah !== 0).sort((a, b) => b.jumlah - a.jumlah);
   const operasi = baris.filter((b) => !b.pendanaan);
   const pendanaan = baris.filter((b) => b.pendanaan);
   // Saldo awal akun yang baru dibuat di periode ini (uang yang sudah ada sebelum dicatat di aplikasi).
-  const akunBaru = (await db.prepare('SELECT nama, saldo_awal AS jumlah FROM kas_akun WHERE saldo_awal <> 0 AND substr(dibuat, 1, 10) >= ? AND substr(dibuat, 1, 10) <= ?').all(dari, sampai))
-    .map((a) => ({ nama: `Saldo awal ${a.nama}`, jumlah: a.jumlah }));
+  const akunBaru = (await db.prepare('SELECT nama, saldo_awal AS jumlah FROM kas_akun WHERE saldo_awal <> 0 AND substr(dibuat, 1, 10) >= ? AND substr(dibuat, 1, 10) <= ?').all(dari, sampai)).map((a) => ({ nama: `Saldo awal ${a.nama}`, jumlah: a.jumlah }));
   const saldoAwal = await saldoPada(dari, false);
   const saldoAkhir = await saldoPada(sampai, true);
   return {
@@ -207,11 +205,10 @@ async function gabungan(db, periode) {
   const semua = await buku.susunJurnal(db);
   const daftar = await db.prepare('SELECT id, nama FROM perusahaan WHERE aktif = 1 OR id IN (SELECT DISTINCT perusahaan_id FROM toko) ORDER BY id').all();
   const akun = await buku.daftarAkun(db);
-  const per = new Map();
-  for (const c of daftar) {
+  const per = new Map(await Promise.all(daftar.map(async (c) => {
     const entri = semua.filter((e) => e.p === c.id);
-    per.set(c.id, { lr: await labaRugi(db, entri, p), nr: await neraca(db, entri, p) });
-  }
+    return [c.id, { lr: await labaRugi(db, entri, p), nr: await neraca(db, entri, p) }];
+  })));
   const hppAntar = daftar.reduce((s, c) => s + jumlahkan(per.get(c.id).lr.hpp.filter((b) => b.kode === AKUN_ANTAR.hpp)), 0);
   /** Satu baris akun: angka tiap perusahaan, yang dikeluarkan, dan gabungannya. */
   const baris = (kelompok, sumber) => {

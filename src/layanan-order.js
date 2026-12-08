@@ -41,12 +41,12 @@ async function simpanOrder(db, hasil, { oleh = '', namaFile = '', toko = null, c
   const hapusItem = db.prepare('DELETE FROM order_items WHERE order_id = ?');
   const tambahItem = db.prepare('INSERT INTO order_items (order_id, nama_produk, variasi, sku, jumlah, harga) VALUES (?, ?, ?, ?, ?, ?)');
 
-  return transaksi(db, async () => {
+  return await transaksi(db, async () => {
     let baru = 0;
     let diperbarui = 0;
     const kini = sekarang();
     for (const o of hasil.orders) {
-      const tanda = bacaStatusMp(o.status_mp, o.teks_retur, o.qty_retur);
+      const tanda = await bacaStatusMp(o.status_mp, o.teks_retur, o.qty_retur);
       const total = o.items.reduce((s, it) => s + it.harga * it.jumlah, 0);
       const b = (x) => (x ? 1 : 0);
       let lama = await cari.get(hasil.marketplace, o.no_pesanan);
@@ -146,7 +146,7 @@ async function detailOrder(db, id) {
   const pemilik = await require('./layanan-perusahaan').milikPesanan(db, id); // rak mengikuti gudang perusahaan pemilik pesanan
   for (const it of order.items) { it.lokasi = await lokasiUntukSku(db, it.sku, pemilik); it.lokasi_lain = await lokasiLainUntukSku(db, it.sku, pemilik); }
   const perlu = await syaratPerluDiajukan(db);
-  order.perlu_diajukan = !!await db.prepare(`SELECT 1 AS x FROM orders o WHERE o.id = ? AND ${perlu.sql}`).get(id, ...perlu.nilai);
+  order.perlu_diajukan = !!(await db.prepare(`SELECT 1 AS x FROM orders o WHERE o.id = ? AND ${perlu.sql}`).get(id, ...perlu.nilai));
   return order;
 }
 
@@ -188,7 +188,7 @@ async function ringkasan(db, lingkup = 0) {
       SUM(CASE WHEN status = 'dikirim' THEN 1 ELSE 0 END) AS dikirim,
       SUM(CASE WHEN status = 'selesai' THEN 1 ELSE 0 END) AS selesai,
       SUM(CASE WHEN status = 'retur' THEN 1 ELSE 0 END) AS retur
-    FROM orders o WHERE 1 = 1${S} GROUP BY o.marketplace, o.toko_id ORDER BY o.marketplace, toko`).all();
+    FROM orders o WHERE 1 = 1${S} GROUP BY o.marketplace, o.toko_id, (SELECT t.nama FROM toko t WHERE t.id = o.toko_id) ORDER BY o.marketplace, toko`).all();
 
   // Semua hitungan pesanan di bawah ini otomatis disaring menurut lingkup.
   const satu = async (sql, ...n) => await db.prepare(/ FROM orders/.test(sql) ? `${sql}${S}` : sql).get(...n);
@@ -219,7 +219,7 @@ async function ringkasan(db, lingkup = 0) {
 }
 
 async function riwayatUnggahan(db, jenis, batas = 20) {
-  return db.prepare('SELECT * FROM unggahan WHERE jenis = ? ORDER BY id DESC LIMIT ?').all(jenis, batas);
+  return await db.prepare('SELECT * FROM unggahan WHERE jenis = ? ORDER BY id DESC LIMIT ?').all(jenis, batas);
 }
 
 module.exports = { segarkanStatus, simpanOrder, daftarOrder, detailOrder, catatKlaim, ringkasan, riwayatUnggahan, KLAIM };

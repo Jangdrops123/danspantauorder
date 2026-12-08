@@ -5,7 +5,7 @@
 //   - HPP, stok, lokasi rak, dan dus tidak pernah disentuh. Stok Desty tidak diambil.
 //   - Perusahaan pemilik barang ditentukan dari toko tempat SKU itu dijual (toko harus sudah dipasangkan).
 //   - Kode bundle yang memakai tanda "+" tidak dibuat: aplikasi sudah memecahnya sendiri saat pesanan masuk.
-const { transaksi, titikSimpan, simpanPengaturan, nilaiPengaturan } = require('./db');
+const { transaksi, simpanPengaturan, nilaiPengaturan } = require('./db');
 const { sekarang } = require('./waktu');
 const klien = require('./desty-klien');
 const { kanalDari } = require('./desty-terjemah');
@@ -108,18 +108,20 @@ async function olahSku(db, p, s, peta, hasil, perluFoto) {
       if (await lengkapi(db, lama, isian)) hasil.dilengkapi++; else hasil.sama++;
       continue;
     }
+    await db.exec('SAVEPOINT bundle_desty');
     try {
-      await titikSimpan(db, 'bundle_desty', async () => {
-        if (!isi.length) throw new Error('Desty tidak memberi isi bundle-nya.');
-        for (const c of isi) {
-          if (!c.kode || c.kode.includes('+') || c.kode.length > 80) throw new Error(`kode isi "${c.kode.slice(0, 40)}" tidak bisa dipakai`);
-          if (!await stok.cariBarang(db, c.kode, idP)) throw new Error(`isi "${c.kode}" belum terdaftar`);
-        }
-        await produk.simpanRincian(db, lama.id, { jenis: 'bundle', isi: isi.map((c) => ({ kode: c.kode, jumlah: c.jumlah })) });
-        await lengkapi(db, await db.prepare('SELECT * FROM barang WHERE id = ?').get(lama.id), isian);
-      });
+      if (!isi.length) throw new Error('Desty tidak memberi isi bundle-nya.');
+      for (const c of isi) {
+        if (!c.kode || c.kode.includes('+') || c.kode.length > 80) throw new Error(`kode isi "${c.kode.slice(0, 40)}" tidak bisa dipakai`);
+        if (!await stok.cariBarang(db, c.kode, idP)) throw new Error(`isi "${c.kode}" belum terdaftar`);
+      }
+      await produk.simpanRincian(db, lama.id, { jenis: 'bundle', isi: isi.map((c) => ({ kode: c.kode, jumlah: c.jumlah })) });
+      await lengkapi(db, await db.prepare('SELECT * FROM barang WHERE id = ?').get(lama.id), isian);
+      await db.exec('RELEASE bundle_desty');
       hasil.bundle++;
     } catch (e) {
+      await db.exec('ROLLBACK TO bundle_desty');
+      await db.exec('RELEASE bundle_desty');
       hasil.bundleGagal++;
       catat(hasil, `Bundle "${kode}": ${e.message}`);
     }
@@ -229,7 +231,7 @@ async function tarikProduk(db, { ambil = fetch, ambilFoto = fetch, folderFoto = 
 async function tarikDiLatar(db, opsi = {}) {
   if (berjalan) return { mulai: false, sibuk: true };
   if (!await nilaiPengaturan(db, 'desty_kunci')) throw new Error('Belum ada kunci akses Desty.');
-  tarikProduk(db, opsi).catch((e) => console.error('Tarik produk Desty gagal:', e.message));
+  await (tarikProduk(db, opsi)).catch((e) => console.error('Tarik produk Desty gagal:', e.message));
   return { mulai: true, sibuk: false };
 }
 

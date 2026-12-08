@@ -19,21 +19,20 @@ async function rekap(db, tahun, { perusahaan = 0 } = {}) {
     FROM orders WHERE status = 'selesai' AND cair_pada LIKE ? ${lingkup} GROUP BY bulan`).all(`${thn}%`)).map((r) => [r.bulan, r]));
   let kumulatif = 0;
   const bulanIni = hariIni().slice(0, 7);
-  const masa = [];
-  for (const [i, nama] of NAMA_BULAN.entries()) {
+  const masa = await Promise.all(NAMA_BULAN.map(async (nama, i) => {
     const bulan = `${thn}-${String(i + 1).padStart(2, '0')}`;
     const o = omzetBulan.get(bulan) || { omzet: 0, pesanan: 0 };
     const p = perkiraanPajak(pajak, o.omzet);
     const ppnMasukan = await tagihan.ppnMasukan(db, bulan, idP);
     kumulatif += o.omzet;
-    masa.push({
+    return {
       bulan, nama, pesanan: o.pesanan, omzet: o.omzet, omzetKumulatif: kumulatif, pphFinal: p.pphFinal,
       ppnKeluaran: p.ppnNilai, ppnMasukan,
       // Hanya usaha PKP yang menyetor PPN; selisih negatif = lebih bayar (dikompensasikan ke masa berikutnya).
       ppnKurangBayar: pajak.pkp ? p.ppnNilai - ppnMasukan : null,
       berjalan: bulan === bulanIni, akanDatang: bulan > bulanIni,
-    });
-  }
+    };
+  }));
   const jumlah = (k) => masa.reduce((s, m) => s + (m[k] || 0), 0);
   // Setoran pajak yang sudah dicatat sebagai pengeluaran kategori "Pajak & perizinan".
   // Per perusahaan: setoran yang dibagi hanya dihitung porsinya.

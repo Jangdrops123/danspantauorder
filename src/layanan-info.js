@@ -36,19 +36,18 @@ async function daftar(db, idPengguna, { semua = false } = {}) {
       (i.lampiran_file IS NOT NULL) AS ada_lampiran,
       EXISTS (SELECT 1 FROM info_baca b WHERE b.info_id = i.id AND b.pengguna_id = ?) AS dibaca,
       (SELECT COUNT(*) FROM info_baca b WHERE b.info_id = i.id) AS pembaca
-    FROM info i ${semua ? '' : 'WHERE i.terbit = 1'} ORDER BY COALESCE(i.terbit_pada, i.dibuat) DESC, i.id DESC LIMIT 200`).all(idPengguna))
-    .map((i) => ({ ...i, pembaca: semua ? i.pembaca : undefined }));
+    FROM info i ${semua ? '' : 'WHERE i.terbit = 1'} ORDER BY COALESCE(i.terbit_pada, i.dibuat) DESC, i.id DESC LIMIT 200`).all(idPengguna)).map((i) => ({ ...i, pembaca: semua ? i.pembaca : undefined }));
 }
 
 /** Info terbit yang belum dibaca akun ini (untuk jendela pemberitahuan). */
 async function belumDibaca(db, idPengguna) {
-  return db.prepare(`SELECT i.id, i.judul, i.terbit_pada FROM info i WHERE i.terbit = 1
+  return await db.prepare(`SELECT i.id, i.judul, i.terbit_pada FROM info i WHERE i.terbit = 1
     AND NOT EXISTS (SELECT 1 FROM info_baca b WHERE b.info_id = i.id AND b.pengguna_id = ?) ORDER BY i.terbit_pada DESC, i.id DESC`).all(idPengguna);
 }
 
 /** Tandai semua info terbit sudah dibaca akun ini (dipanggil saat halaman Info dibuka). */
 async function tandaiDibaca(db, idPengguna) {
-  return Number((await db.prepare(`INSERT OR IGNORE INTO info_baca (info_id, pengguna_id, pada) SELECT i.id, ?, ? FROM info i WHERE i.terbit = 1`).run(idPengguna, sekarang())).changes);
+  return Number((await db.prepare(`INSERT INTO info_baca (info_id, pengguna_id, pada) SELECT i.id, ?, ? FROM info i WHERE i.terbit = 1 ON CONFLICT DO NOTHING`).run(idPengguna, sekarang())).changes);
 }
 
 function hapusFile(folder, file) {
@@ -105,7 +104,7 @@ async function simpan(db, folder, id, isian, lampiran, oleh = {}) {
   }
   if (lama && ya(isian.ulang)) await db.prepare('DELETE FROM info_baca WHERE info_id = ?').run(idBaru);
   // Penulisnya sendiri tidak perlu diberi tahu tentang info yang ia tulis.
-  if (oleh.id) await db.prepare('INSERT OR IGNORE INTO info_baca (info_id, pengguna_id, pada) VALUES (?, ?, ?)').run(idBaru, oleh.id, kini);
+  if (oleh.id) await db.prepare('INSERT INTO info_baca (info_id, pengguna_id, pada) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').run(idBaru, oleh.id, kini);
   return idBaru;
 }
 

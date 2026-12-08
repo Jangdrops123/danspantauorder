@@ -11,7 +11,7 @@ const { sekarang } = require('./waktu');
 const teks = require('./teks');
 
 async function daftar(db) {
-  return db.prepare(`SELECT p.id, p.nama, p.aktif, p.alamat, p.telepon, p.email, p.npwp, p.logo,
+  return await db.prepare(`SELECT p.id, p.nama, p.aktif, p.alamat, p.telepon, p.email, p.npwp, p.logo,
       (SELECT COUNT(*) FROM toko t WHERE t.perusahaan_id = p.id) AS jumlah_toko,
       (SELECT COUNT(*) FROM pengguna_perusahaan x JOIN pengguna u ON u.id = x.pengguna_id WHERE x.perusahaan_id = p.id AND u.pengembang = 0) AS jumlah_akun
     FROM perusahaan p ORDER BY p.aktif DESC, p.nama`).all();
@@ -100,7 +100,7 @@ async function kerja(db, lingkup) {
   if (n < 0) throw new Error('Akun ini belum diberi perusahaan. Hubungi admin.');
   const aktif = await db.prepare('SELECT id FROM perusahaan WHERE aktif = 1 ORDER BY id').all();
   if (aktif.length === 1) return aktif[0].id;
-  if (!aktif.length) return utama(db);
+  if (!aktif.length) return await utama(db);
   throw new Error('Pilih dulu perusahaannya di pilihan atas layar. Pekerjaan ini harus dicatat atas satu perusahaan.');
 }
 
@@ -119,10 +119,10 @@ async function milikDokumen(db, tabel, id, lingkup) {
   if (n === 0) return true;
   if (n < 0) return false;
   const nomor = parseInt(id, 10) || 0;
-  if (tabel === 'rijek') return !!await db.prepare('SELECT 1 AS x FROM rijek r JOIN barang b ON b.id = r.barang_id WHERE r.id = ? AND b.perusahaan_id = ?').get(nomor, n);
-  if (tabel === 'transfer_stok') return !!await db.prepare('SELECT 1 AS x FROM transfer_stok WHERE id = ? AND (dari_id = ? OR ke_id = ?)').get(nomor, n, n);
+  if (tabel === 'rijek') return !!(await db.prepare('SELECT 1 AS x FROM rijek r JOIN barang b ON b.id = r.barang_id WHERE r.id = ? AND b.perusahaan_id = ?').get(nomor, n));
+  if (tabel === 'transfer_stok') return !!(await db.prepare('SELECT 1 AS x FROM transfer_stok WHERE id = ? AND (dari_id = ? OR ke_id = ?)').get(nomor, n, n));
   if (!TABEL_DOKUMEN.includes(tabel)) return false;
-  return !!await db.prepare(`SELECT 1 AS x FROM ${tabel} WHERE id = ? AND perusahaan_id = ?`).get(nomor, n);
+  return !!(await db.prepare(`SELECT 1 AS x FROM ${tabel} WHERE id = ? AND perusahaan_id = ?`).get(nomor, n));
 }
 
 /** Perusahaan untuk dokumen baru: yang dikirim rute (perusahaan yang sedang dibuka), atau satu-satunya perusahaan aktif. */
@@ -180,7 +180,7 @@ async function lingkupUntuk(db, pengguna, diminta) {
 function sqlLingkup(lingkup) {
   const n = parseInt(lingkup, 10) || 0;
   if (n === 0) return '';
-  if (n < 0) return ' AND 0';
+  if (n < 0) return ' AND FALSE';
   return ` AND ${syaratLingkup(n)}`;
 }
 
@@ -188,7 +188,7 @@ function sqlLingkup(lingkup) {
 function syaratLingkup(lingkup, awalan = '') {
   const n = parseInt(lingkup, 10) || 0;
   if (n === 0) return '';
-  if (n < 0) return '0';
+  if (n < 0) return 'FALSE'; // PostgreSQL tidak menerima angka sebagai syarat WHERE
   // Pesanan lama yang tidak punya toko dianggap milik perusahaan pertama, supaya tidak hilang dari semua tampilan.
   return `(${awalan}toko_id IN (SELECT id FROM toko WHERE perusahaan_id = ${n}) OR (${awalan}toko_id IS NULL AND ${n} = (SELECT MIN(id) FROM perusahaan)))`;
 }
@@ -196,9 +196,9 @@ function syaratLingkup(lingkup, awalan = '') {
 /** Apakah pesanan ini termasuk lingkup? */
 async function milikOrder(db, orderId, lingkup) {
   const n = parseInt(lingkup, 10) || 0;
-  if (n === 0) return !!await db.prepare('SELECT 1 AS x FROM orders WHERE id = ?').get(orderId);
+  if (n === 0) return !!(await db.prepare('SELECT 1 AS x FROM orders WHERE id = ?').get(orderId));
   if (n < 0) return false;
-  return !!await db.prepare(`SELECT 1 AS x FROM orders o WHERE o.id = ? AND ${syaratLingkup(n, 'o.')}`).get(orderId);
+  return !!(await db.prepare(`SELECT 1 AS x FROM orders o WHERE o.id = ? AND ${syaratLingkup(n, 'o.')}`).get(orderId));
 }
 
 /** Apakah toko ini termasuk lingkup? */
@@ -206,7 +206,7 @@ async function milikToko(db, tokoId, lingkup) {
   const n = parseInt(lingkup, 10) || 0;
   if (n === 0) return true;
   if (n < 0) return false;
-  return !!await db.prepare('SELECT 1 AS x FROM toko WHERE id = ? AND perusahaan_id = ?').get(parseInt(tokoId, 10) || 0, n);
+  return !!(await db.prepare('SELECT 1 AS x FROM toko WHERE id = ? AND perusahaan_id = ?').get(parseInt(tokoId, 10) || 0, n));
 }
 
 module.exports = { simpanLogo, hapusLogo, lokasiLogo, daftar, ambil, buat, ubah, bawaan, aksesPengguna, aturAkses, lingkupUntuk, sqlLingkup, syaratLingkup, milikOrder, milikToko, utama, kerja, milikPesanan, milikBarang, milikDokumen, untukDokumen };

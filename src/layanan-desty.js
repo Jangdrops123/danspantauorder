@@ -48,7 +48,7 @@ async function daftarTokoDesty(db) {
 /** Keadaan sambungan untuk layar. Kunci akses tidak pernah ikut dikirim. */
 async function ambilSambungan(db) {
   const habis = Number(await p(db, 'kunci_habis')) || 0;
-  const a = await aturan(db);
+  const a = aturan(db);
   const hp = await p(db, 'hp_akun');
   return {
     aktif: await p(db, 'aktif') === '1',
@@ -57,21 +57,21 @@ async function ambilSambungan(db) {
     namaAkun: await p(db, 'nama_akun'),
     emailAkun: await p(db, 'email_akun'),
     hpAkunSamar: hp ? samar(hp) : '',
-    adaPengajuan: !!await p(db, 'pengajuan'),
-    adaKunci: !!await p(db, 'kunci'),
+    adaPengajuan: !!(await p(db, 'pengajuan')),
+    adaKunci: !!(await p(db, 'kunci')),
     kunciHabis: habis ? waktuDari(habis) : '',
     kunciSisaHari: habis ? Math.max(0, Math.floor((habis - Date.now()) / HARI_MS)) : null,
     hari: a.hari,
     selang: a.selang,
     terakhirBerhasil: await p(db, 'terakhir'),
     terakhirCoba: await p(db, 'terakhir_coba'),
-    hasil: await bacaHasil(db),
+    hasil: bacaHasil(db),
     galat: await p(db, 'galat'),
     toko: await daftarTokoDesty(db),
     pilihanToko: (await toko.daftarToko(db)).filter((t) => t.aktif).map((t) => ({ id: t.id, marketplace: t.marketplace, nama: t.nama })),
     jumlahPesanan: (await db.prepare('SELECT COUNT(*) AS n FROM desty_pesanan').get()).n,
     retur: { hasil: await returDesty.hasilTerakhir(db), jumlah: (await db.prepare("SELECT COUNT(*) AS n FROM desty_retur WHERE status <> 'Cancelled'").get()).n, tertaut: (await db.prepare("SELECT COUNT(*) AS n FROM desty_retur WHERE status <> 'Cancelled' AND order_id IS NOT NULL").get()).n, rentangHari: returDesty.RENTANG_HARI },
-    produk: await produkDesty.keadaan(db),
+    produk: produkDesty.keadaan(db),
     kait: { jalur: JALUR_KAIT, terakhir: await p(db, 'kait_terakhir'), jumlah: parseInt(await p(db, 'kait_jumlah'), 10) || 0, antre: (await db.prepare('SELECT COUNT(*) AS n FROM desty_antre').get()).n },
     alamat: klien.alamatDasar(),
     berjalan: sedangJalan,
@@ -118,7 +118,7 @@ async function simpanSambungan(db, isian) {
     if (isian.aktif && !await p(db, 'kunci')) throw new Error('Belum ada kunci akses. Ajukan izin dan ambil kunci dulu.');
     await s(db, 'aktif', isian.aktif ? '1' : '0');
   }
-  return ambilSambungan(db);
+  return await ambilSambungan(db);
 }
 
 /** Semua cara tulis yang wajar untuk satu nomor HP Indonesia; yang diketik admin dicoba paling dulu. */
@@ -209,13 +209,13 @@ async function pakaiAkses(db, { applyId, username, mobile } = {}, ambil = fetch)
     throw new Error(`Kunci belum bisa diambil: ${e.message} Periksa lagi applyId, username, dan mobile-nya.`);
   }
   await s(db, 'galat', '');
-  return ambilSambungan(db);
+  return await ambilSambungan(db);
 }
 
 async function ambilKunci(db, ambil = fetch) {
   await ambilKunciBaru(db, ambil);
   await s(db, 'galat', '');
-  return ambilSambungan(db);
+  return await ambilSambungan(db);
 }
 
 /** Lepas sambungan: kunci dan nomor pengajuan dibuang. Pesanan yang sudah masuk tidak dihapus. */
@@ -223,7 +223,7 @@ async function putuskan(db) {
   for (const k of ['kunci', 'kunci_habis', 'pengajuan', 'galat', 'kunci_lama', 'kunci_lama_sampai']) await s(db, k, '');
   await s(db, 'aktif', '0');
   await db.prepare('DELETE FROM desty_antre').run();
-  return ambilSambungan(db);
+  return await ambilSambungan(db);
 }
 
 /** Catat toko Desty yang baru terlihat; kalau ada toko bernama sama di kanal yang sama, langsung dipasangkan. */
@@ -250,7 +250,7 @@ async function pasangkanToko(db, platform, storeId, tokoId) {
     id = t.id;
   }
   await db.prepare('UPDATE desty_toko SET toko_id = ? WHERE platform = ? AND store_id = ?').run(id, platform, storeId);
-  return ambilSambungan(db);
+  return await ambilSambungan(db);
 }
 
 const tandaBaris = (r) => [r.orderUpdateTime, (r.orderStatusList || []).join(','), (r.trackingNumberList || []).join(','), r.shippedStatus || ''].join('|');
@@ -278,7 +278,7 @@ async function tarik(db, { ambil = fetch, jedaMs = 1000, batasRincian = 400, kin
     if (!kunci) throw new Error('Belum ada kunci akses Desty.');
     if (habis && habis - kini < PERBARUI_SEBELUM_MS) kunci = await ambilKunciBaru(db, ambil);
 
-    const a = await aturan(db);
+    const a = aturan(db);
     const rentang = { dari: kini - a.hari * HARI_MS, sampai: kini };
     const kenal = db.prepare('SELECT tanda FROM desty_pesanan WHERE id_desty = ?');
     const antre = [];
@@ -364,7 +364,7 @@ async function ambilDanSimpan(db, ambil, kunci, kerja, hasil, jedaMs) {
         hasil.baru += r.baru; hasil.diperbarui += r.diperbarui;
         const kiniTeks = sekarang();
         for (const x of daftar) await catat.run(x.idDesty, x.order.no_pesanan, t.marketplace, x.tanda, kiniTeks);
-        if (r.baru) await lapor(db, 'order_masuk', `${NAMA_MP[t.marketplace] || t.marketplace} · ${t.nama}: ${r.baru} pesanan baru, ${r.diperbarui} diperbarui (lewat Desty)`);
+        if (r.baru) lapor(db, 'order_masuk', `${NAMA_MP[t.marketplace] || t.marketplace} · ${t.nama}: ${r.baru} pesanan baru, ${r.diperbarui} diperbarui (lewat Desty)`);
       } catch (e) { hasil.gagal += daftar.length; hasil.pesan = hasil.pesan || `Sebagian pesanan gagal disimpan: ${e.message}`; }
     }
     perToko.clear(); menunggu = 0;
@@ -415,7 +415,7 @@ async function kabarSah(db, kepala = {}, kini = Date.now()) {
 }
 
 async function terimaKabar(db, kepala = {}, badan = {}, kini = Date.now()) {
-  if (!await kabarSah(db, kepala, kini)) return { sah: false, antre: false };
+  if (!kabarSah(db, kepala, kini)) return { sah: false, antre: false };
   await s(db, 'kait_terakhir', sekarang());
   await s(db, 'kait_jumlah', (parseInt(await p(db, 'kait_jumlah'), 10) || 0) + 1);
   const id = badan && typeof badan.orderId === 'string' ? badan.orderId.trim() : (badan && Number.isFinite(badan.orderId) ? String(badan.orderId) : '');
@@ -446,7 +446,7 @@ async function prosesKabar(db, { ambil = fetch, jedaMs = 1000, batas = 100 } = {
 async function tarikDiLatar(db, opsi = {}) {
   if (sedangJalan) return { mulai: false, sibuk: true };
   if (!await p(db, 'kunci')) throw new Error('Belum ada kunci akses Desty.');
-  tarik(db, opsi).catch((e) => console.error('Tarik Desty gagal:', e.message));
+  await (tarik(db, opsi)).catch((e) => console.error('Tarik Desty gagal:', e.message));
   return { mulai: true, sibuk: false };
 }
 
@@ -462,14 +462,14 @@ async function tarikBilaWaktunya(db, opsi = {}) {
     if (await db.prepare('SELECT 1 AS x FROM desty_antre LIMIT 1').get()) await prosesKabar(db, opsi);
     return null;
   }
-  return tarik(db, opsi);
+  return await tarik(db, opsi);
 }
 
 /** Kalimat peringatan untuk Beranda (kosong kalau semua beres atau sambungan tidak dipakai). */
 async function peringatan(db, kini = Date.now()) {
   if (await p(db, 'aktif') !== '1') return [];
   const daftar = [];
-  const a = await aturan(db);
+  const a = aturan(db);
   const terakhir = await p(db, 'terakhir');
   const lalu = terakhir ? Date.parse(`${terakhir.replace(' ', 'T')}+07:00`) : 0;
   const batas = Math.max(60, a.selang * 3) * MENIT_MS;

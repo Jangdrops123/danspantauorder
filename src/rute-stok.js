@@ -11,7 +11,7 @@ const master = require('./layanan-master-barang');
 const unggahFoto = multer({ storage: multer.memoryStorage(), limits: { fileSize: 3 * 1024 * 1024, files: 1 } });
 
 /** Alamat API stok gudang dan keuangan. Dipasang setelah pemeriksaan "sudah masuk". */
-function pasangRuteStok(r, db, khususAdmin, butuh, folderFotoBarang) {
+async function pasangRuteStok(r, db, khususAdmin, butuh, folderFotoBarang) {
   const id = (req) => parseInt(req.params.id, 10) || 0;
   // Modal (harga pokok) hanya dikirim ke admin dan ke akun yang boleh membuka Keuangan.
   // Barang milik perusahaan lain diperlakukan seperti tidak ada.
@@ -60,7 +60,7 @@ function pasangRuteStok(r, db, khususAdmin, butuh, folderFotoBarang) {
     await produk.simpanRincian(db, idBaru, b);
     return idBaru;
   }) }));
-  r.post('/stok/barang/massal', khususAdmin, async (req, res) => res.json(await transaksi(db, async () => await master.aksiMassal(db, req.body.ids, String(req.body.aksi || ''), req.lingkup, req.pengguna.nama))));
+  r.post ('/stok/barang/massal', khususAdmin, async (req, res) => res.json (await transaksi(db, async () => await master.aksiMassal(db, req.body.ids, String(req.body.aksi || ''), req.lingkup, req.pengguna.nama))));
   r.post('/stok/barang/:id', khususAdmin, async (req, res) => {
     await transaksi(db, async () => { await stok.ubahBarang(db, id(req), req.body); await produk.simpanRincian(db, id(req), req.body); });
     res.json({ ok: true });
@@ -72,7 +72,7 @@ function pasangRuteStok(r, db, khususAdmin, butuh, folderFotoBarang) {
   });
   r.post('/stok/keluar', butuh('stok-keluar'), async (req, res) => res.json(await stok.stokKeluarBanyak(db, { alasan: req.body.alasan, biaya: req.body.biaya, items: req.body.items }, req.pengguna.nama, await perusahaan.kerja(db, req.lingkup))));
   r.post('/stok/barang/:id/opname', khususAdmin, async (req, res) => {
-    const b = await stok.stokOpname(db, id(req), req.body, req.pengguna.nama);
+    const b = stok.stokOpname(db, id(req), req.body, req.pengguna.nama);
     res.json({ id: b.id, kode: b.kode, stok: b.stok });
   });
 
