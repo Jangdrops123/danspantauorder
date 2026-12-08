@@ -29,7 +29,7 @@ const MENU = [
   ] },
   // POS toko offline: kasir berjualan langsung ke pembeli.
   { judul: 'Kasir', ikon: 'kasir', anak: [
-    ['Kasir', '#/kasir'], ['Pelanggan', '#/pelanggan'], ['Laporan Kasir', '#/kasir-laporan'],
+    ['Kasir', '#/kasir'], ['Riwayat Penjualan', '#/kasir-riwayat'], ['Pelanggan', '#/pelanggan'], ['Laporan Kasir', '#/kasir-laporan'],
   ] },
   { judul: 'Gudang', ikon: 'gudang', anak: [
     ['Stok Barang', '#/stok'], ['Stok Masuk', '#/stok-masuk'], ['Stok Keluar', '#/stok-keluar'], ['Riwayat Keluar-Masuk', '#/mutasi'],
@@ -81,13 +81,19 @@ const kunciIzin = (href) => href.replace(/^#\//, '').split('?')[0];
 function menuUntukCeklis() {
   return MENU.filter((m) => !m.admin && !m.bebas).map((m) => ({
     grup: m.judul,
-    butir: m.href
+    butir: (m.href
       ? [{ kunci: kunciIzin(m.href), nama: m.judul, segera: false }]
       : m.anak.map(([nama, href]) => ({ kunci: kunciIzin(href), nama, segera: href.startsWith('#/segera/') }))
         .filter((b, i, semua) => semua.findIndex((x) => x.kunci === b.kunci) === i) // sub-menu Laporan = satu centang "laporan"
-        .map((b) => (b.kunci === 'laporan' ? { ...b, nama: 'Laporan' } : b)),
+        .map((b) => (b.kunci === 'laporan' ? { ...b, nama: 'Laporan' } : b)))
+      .concat((IZIN_TINDAKAN[m.judul] || []).map((b) => ({ ...b, segera: false }))),
   }));
 }
+
+// Izin tindakan per kelompok menu: ikut dicentang di Hak Akses, tetapi bukan menu (tidak tampil di navigasi).
+const IZIN_TINDAKAN = {
+  Kasir: [{ kunci: 'kasir-riwayat-ubah', nama: 'Riwayat Penjualan: ubah & batalkan' }],
+};
 
 /** Menu yang boleh dilihat akun yang sedang masuk. */
 function menuYangBoleh() {
