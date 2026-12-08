@@ -52,8 +52,10 @@ async function ringkasanJaga(db, jagaId) {
       COALESCE(SUM(CASE WHEN cara_bayar = 'transfer' THEN total ELSE 0 END), 0) AS transfer
     FROM pos_jual WHERE jaga_id = ? AND batal_pada IS NULL`).get(jagaId);
   const batal = (await db.prepare('SELECT COUNT(*) AS n FROM pos_jual WHERE jaga_id = ? AND batal_pada IS NOT NULL').get(jagaId)).n;
+  // Dibatalkan dari Riwayat Penjualan sesudah laci dihitung: angka laci giliran itu tidak ikut berubah.
+  const batalSetelahTutup = (await db.prepare('SELECT COUNT(*) AS n FROM pos_jual p JOIN pos_jaga g ON g.id = p.jaga_id WHERE p.jaga_id = ? AND p.batal_pada >= g.tutup_pada').get(jagaId)).n;
   const j = await db.prepare('SELECT uang_awal FROM pos_jaga WHERE id = ?').get(jagaId);
-  return { ...r, batal, uang_awal: j ? j.uang_awal : 0, uang_seharusnya: (j ? j.uang_awal : 0) + r.tunai };
+  return { ...r, batal, batal_setelah_tutup: batalSetelahTutup, uang_awal: j ? j.uang_awal : 0, uang_seharusnya: (j ? j.uang_awal : 0) + r.tunai };
 }
 
 /** Giliran jaga yang masih buka milik satu akun (atau null). */
@@ -197,15 +199,18 @@ async function jual(db, jagaId, isian, pengguna) {
   });
 }
 
-/** Batalkan satu penjualan (faktur tetap ada, bertanda batal): stok dan uangnya dikembalikan. */
-async function batalJual(db, id, { alasan = '' }, oleh = '') {
+/**
+ * Batalkan satu penjualan (faktur tetap ada, bertanda batal): stok dan uangnya dikembalikan.
+ * `bolehTertutup` (Riwayat Penjualan): giliran jaganya boleh sudah ditutup; uangnya dihapus di tanggal penjualan.
+ */
+async function batalJual(db, id, { alasan = '' }, oleh = '', { bolehTertutup = false } = {}) {
   const awal = await detailJual(db, id); // id jaga dibaca dulu tanpa kunci (tidak berubah)
   return transaksi(db, async () => {
     await kunciBaris(db, 'pos_jaga', awal.jaga_id); // urut abjad: pos_jaga lalu pos_jual
     await kunciBaris(db, 'pos_jual', awal.id);
     const j = await detailJual(db, id);
     if (j.batal_pada) throw new Error('Penjualan ini sudah dibatalkan.');
-    if ((await ambilJaga(db, j.jaga_id)).tutup_pada) throw new Error('Giliran jaganya sudah ditutup, jadi penjualan ini tidak bisa dibatalkan dari kasir. Catat pengembaliannya lewat admin.');
+    if (!bolehTertutup && (await ambilJaga(db, j.jaga_id)).tutup_pada) throw new Error('Giliran jaganya sudah ditutup, jadi penjualan ini tidak bisa dibatalkan dari kasir. Catat pengembaliannya lewat admin.');
     const sebab = teks(alasan, 200);
     if (sebab.length < 3) throw new Error('Tulis alasan pembatalan.');
     for (const k of await db.prepare('SELECT barang_id, jumlah FROM pos_keluar WHERE jual_id = ?').all(j.id)) {
@@ -213,6 +218,19 @@ async function batalJual(db, id, { alasan = '' }, oleh = '') {
     }
     await kas.hapusDariSumber(db, 'pos', j.id);
     await db.prepare('UPDATE pos_jual SET batal_pada = ?, batal_oleh = ?, batal_alasan = ? WHERE id = ?').run(sekarang(), oleh, sebab, j.id);
+    return detailJual(db, j.id);
+  });
+}
+
+/** Ubah pelanggan dan catatan satu penjualan (Riwayat Penjualan). Uang, stok, dan barangnya tidak berubah. */
+async function ubahJual(db, id, { pelanggan_id, pelanggan: nama = '', catatan = '' } = {}) {
+  const plg = await pelanggan.untukJual(db, pelanggan_id);
+  return transaksi(db, async () => {
+    await kunciBaris(db, 'pos_jual', parseInt(id, 10) || 0);
+    const j = await detailJual(db, id);
+    if (j.batal_pada) throw new Error('Penjualan ini sudah dibatalkan, jadi tidak bisa diubah.');
+    await db.prepare('UPDATE pos_jual SET pelanggan = ?, pelanggan_id = ?, catatan = ? WHERE id = ?')
+      .run(plg ? plg.nama : teks(nama, 80), plg ? plg.id : null, teks(catatan, 200), j.id);
     return detailJual(db, j.id);
   });
 }
@@ -226,8 +244,8 @@ async function daftarJual(db, { jaga_id, dari = '', sampai = '', toko = '', cari
   syaratTanggal('substr(j.waktu, 1, 10)', dari, sampai, syarat, nilai);
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
   if (kata) {
-    syarat.push('(j.nomor ILIKE ? ESCAPE \'\' OR j.pelanggan ILIKE ? ESCAPE \'\' OR j.kasir ILIKE ? ESCAPE \'\' OR EXISTS (SELECT 1 FROM pos_jual_item i WHERE i.jual_id = j.id AND (i.kode ILIKE ? ESCAPE \'\' OR i.nama ILIKE ? ESCAPE \'\')))');
-    nilai.push(`%${kata}%`, `%${kata}%`, `%${kata}%`, `%${kata}%`, `%${kata}%`);
+    syarat.push('(j.nomor ILIKE ? ESCAPE \'\' OR j.pelanggan ILIKE ? ESCAPE \'\' OR j.kasir ILIKE ? ESCAPE \'\' OR j.catatan ILIKE ? ESCAPE \'\' OR EXISTS (SELECT 1 FROM pos_jual_item i WHERE i.jual_id = j.id AND (i.kode ILIKE ? ESCAPE \'\' OR i.nama ILIKE ? ESCAPE \'\')))');
+    nilai.push(`%${kata}%`, `%${kata}%`, `%${kata}%`, `%${kata}%`, `%${kata}%`, `%${kata}%`);
   }
   return (await db.prepare(`SELECT j.id, j.nomor, j.waktu, j.kasir, j.pelanggan, j.catatan, j.total, j.total_qty, j.cara_bayar, j.dibayar, j.kembali, j.batal_pada, j.batal_oleh, j.batal_alasan,
       ${denganHpp ? 'j.hpp,' : ''} (SELECT t.nama FROM toko t WHERE t.id = j.toko_id) AS toko, (SELECT a.nama FROM kas_akun a WHERE a.id = j.akun_id) AS akun,
@@ -266,5 +284,5 @@ async function hppHarian(db) {
 
 module.exports = {
   CARA, tokoOffline, akunTransfer, daftarProduk, jagaAktif, ambilJaga, ringkasanJaga, mulaiJaga, selesaiJaga,
-  jual, batalJual, detailJual, daftarJual, daftarJaga, penjualanBulan, hppHarian,
+  jual, batalJual, ubahJual, detailJual, daftarJual, daftarJaga, penjualanBulan, hppHarian,
 };
