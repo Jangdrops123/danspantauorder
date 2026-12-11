@@ -64,6 +64,7 @@ function pasangRutePos(r, db, khususAdmin, butuh) {
   r.post('/pos/jual/:id/batal', butuh('kasir'), async (req, res) => {
     const kunci = `batal-${req.pengguna.id}`;
     if (pembatasSetuju.diblokir(kunci)) return res.status(429).json({ pesan: 'Terlalu banyak percobaan kata sandi pengelola. Coba lagi 5 menit lagi.' });
+    if (!await jualSaya(req, res)) return undefined; // penjualan perusahaan lain: seperti tidak ada
     const pengelola = await auth.cekPengelola(db, req.body.pengelola, req.body.sandi);
     if (!pengelola) { pembatasSetuju.gagal(kunci); return res.status(403).json({ pesan: 'Username atau kata sandi pengelola salah. Pembatalan butuh persetujuan akun admin.' }); }
     pembatasSetuju.berhasil(kunci);

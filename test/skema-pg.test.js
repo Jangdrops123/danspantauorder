@@ -3,7 +3,15 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { dbUji } = require('./bantu');
 const auth = require('../src/auth');
-const { jenisPg } = require('../src/salin-ke-pg');
+/** Tipe SQLite (patokan) -> tipe PostgreSQL yang dipakai saat pindah. */
+function jenisPg(tipe) {
+  const t = String(tipe || '').toUpperCase();
+  if (t.includes('INT')) return 'bigint';
+  if (/CHAR|CLOB|TEXT/.test(t)) return 'text';
+  if (t.includes('BLOB')) return 'bytea';
+  if (/REAL|FLOA|DOUB/.test(t)) return 'double precision';
+  return 'text';
+}
 
 const NOCASE = ['pengguna.username', 'orders.no_pesanan', 'orders.resi', 'toko.nama', 'lokasi.kode', 'pemasok.nama', 'kas_akun.nama',
   'biaya_kategori.nama', 'pola_bagi.nama', 'perusahaan.nama', 'barang.kode', 'desty_retur.no_pesanan', 'desty_retur.resi_retur', 'sku_tunggu.sku'];

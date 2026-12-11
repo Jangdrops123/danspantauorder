@@ -67,7 +67,7 @@ async function catat(db, jenis, refId, { tanggal, jumlah, akun_id = null, catata
   const n = uang(jumlah, 'Jumlah pembayaran');
   if (n > sisa) throw new Error(`Pembayaran melebihi sisa (sisa Rp${sisa.toLocaleString('id-ID')}).`);
   const tgl = tanggalSah(tanggal);
-  await pastikanTerbuka(db, tgl);
+  await pastikanTerbuka(db, tgl, await pemilik(db, jenis, refId));
   const id = Number((await db.prepare('INSERT INTO pelunasan (jenis, ref_id, tanggal, jumlah, catatan, oleh, dibuat) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .run(jenis, refId, tgl, n, teks(catatan, 200), oleh, sekarang())).lastInsertRowid);
   if (parseInt(akun_id, 10)) await kas.catat(db, { tanggal: tgl, akun_id, arah, jumlah: n, kategori, keterangan }, oleh, { sumber: jenis, ref_id: id, untuk });
@@ -76,6 +76,12 @@ async function catat(db, jenis, refId, { tanggal, jumlah, akun_id = null, catata
 
 const INDUK = { pengeluaran: 'pengeluaran', hp: 'hutang_piutang' };
 
+/** Perusahaan pemilik dokumen asal (untuk tutup buku per perusahaan). Pengeluaran bisa dibagi beberapa perusahaan. */
+async function pemilik(db, jenis, refId) {
+  if (jenis === 'hp') return (await db.prepare('SELECT perusahaan_id FROM hutang_piutang WHERE id = ?').get(refId) || {}).perusahaan_id;
+  return require('./layanan-bagi').ambil(db, 'pengeluaran', refId);
+}
+
 /** Hapus satu pelunasan yang salah catat; uangnya kembali ke saldo akun. Mengembalikan nomor dokumen asalnya. */
 async function hapus(db, id, jenis) {
   // Induk dibaca dulu tanpa kunci (pelunasan tidak pindah induk), lalu dikunci dan pelunasannya dibaca ulang.
@@ -83,7 +89,7 @@ async function hapus(db, id, jenis) {
   return denganKunci(db, INDUK[jenis], awal ? awal.ref_id : [], async () => {
     const l = await db.prepare('SELECT * FROM pelunasan WHERE id = ? AND jenis = ?').get(parseInt(id, 10) || 0, jenis);
     if (!l) throw new Error('Pembayaran tidak ditemukan.');
-    await pastikanTerbuka(db, l.tanggal);
+    await pastikanTerbuka(db, l.tanggal, await pemilik(db, jenis, l.ref_id));
     await db.prepare('DELETE FROM pelunasan WHERE id = ?').run(l.id);
     await kas.hapusDariSumber(db, jenis, l.id);
     return l.ref_id;
@@ -93,7 +99,8 @@ async function hapus(db, id, jenis) {
 /** Hapus semua pelunasan satu dokumen (dipakai saat dokumennya dibatalkan). */
 async function hapusSemua(db, jenis, refId) {
   const semua = await db.prepare('SELECT id, tanggal, bunga_id FROM pelunasan WHERE jenis = ? AND ref_id = ?').all(jenis, refId);
-  for (const l of semua) { await pastikanTerbuka(db, l.tanggal); await kas.hapusDariSumber(db, jenis, l.id); }
+  const untuk = await pemilik(db, jenis, refId);
+  for (const l of semua) { await pastikanTerbuka(db, l.tanggal, untuk); await kas.hapusDariSumber(db, jenis, l.id); }
   await db.prepare('DELETE FROM pelunasan WHERE jenis = ? AND ref_id = ?').run(jenis, refId);
   return semua;
 }

@@ -65,3 +65,8 @@ test('pembatas per akun memblokir username yang sama walau sandi berbeda-beda', 
     await u.tutup();
   }
 });
+test('username dengan huruf besar (keyboard HP) tetap bisa masuk', async () => {
+  const { db } = await dbUji();
+  await auth.buatPengguna(db, { username: 'kasir1', nama: 'Kasir', sandi: 'rahasia123', peran: 'admin' });
+  assert.ok(await auth.masuk(db, ' Kasir1 ', 'rahasia123'));
+});

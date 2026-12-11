@@ -26,3 +26,23 @@ test('halamanStok: saringan, halaman, nonaktif, kode dus', async () => {
   assert.strictEqual(h({}).ringkas.jenis, 3);
   assert.strictEqual(h({}).perHalaman, 2);
 });
+
+test('daftarStok: stok dan HPP bundle dihitung dari isinya', async () => {
+  const { db, idP } = await dbUji();
+  const barang = async (kode, modal, jenis = 'barang') => Number((await db.prepare("INSERT INTO barang (kode, nama, dibuat, perusahaan_id, modal, jenis) VALUES (?, ?, '2026-12-08', ?, ?, ?)")
+    .run(kode, kode, idP, modal, jenis)).lastInsertRowid);
+  const a = await barang('A', 1000);
+  const b = await barang('B', 300);
+  const paket = await barang('PAKET', 0, 'bundle');
+  const kosong = await barang('KOSONG', 0, 'bundle');
+  await db.prepare('INSERT INTO bundle_isi (bundle_id, barang_id, jumlah, urut) VALUES (?, ?, 2, 1), (?, ?, 3, 0)').run(paket, a, paket, b);
+  await stok.catatMutasi(db, a, 7, 'masuk', 'uji', 'uji'); // 7 / 2 = 3 paket
+  await stok.catatMutasi(db, b, 10, 'masuk', 'uji', 'uji'); // 10 / 3 = 3 paket
+  await stok.catatMutasi(db, b, -1, 'keluar', 'uji', 'uji'); // 9 / 3 = 3 paket
+  const r = await stok.daftarStok(db, { perusahaan: idP, denganModal: true });
+  const p = r.baris.find((x) => x.id === paket);
+  assert.deepStrictEqual([p.stok, p.modal, p.isi], [3, 2 * 1000 + 3 * 300, [{ kode: 'B', jumlah: 3 }, { kode: 'A', jumlah: 2 }]]);
+  const k = r.baris.find((x) => x.id === kosong);
+  assert.deepStrictEqual([k.stok, k.modal, k.isi], [0, 0, []]);
+  assert.strictEqual(r.ringkas.nilaiStok, 7 * 1000 + 9 * 300); // bundle tidak dihitung dua kali
+});

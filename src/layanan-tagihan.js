@@ -153,7 +153,7 @@ async function hapusBayar(db, bayarId) {
     const b = await db.prepare('SELECT * FROM tagihan_bayar WHERE id = ?').get(parseInt(bayarId, 10) || 0);
     if (!b) throw new Error('Pembayaran tidak ditemukan.');
     if (b.retur_beli_id) throw new Error('Potongan ini berasal dari Retur ke Pemasok dan tidak bisa dihapus dari sini.');
-    await pastikanTerbuka(db, b.tanggal);
+    await pastikanTerbuka(db, b.tanggal, (await ambilKepala(db, b.tagihan_id)).perusahaan_id);
     await db.prepare('DELETE FROM tagihan_bayar WHERE id = ?').run(b.id);
     await kas.hapusDariSumber(db, 'tagihan', b.id); // uangnya kembali ke saldo akun
     return b.tagihan_id;

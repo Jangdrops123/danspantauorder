@@ -285,12 +285,19 @@ async function daftarStok(db, { cari = '', denganModal = false, perusahaan: idP 
     ORDER BY b.aktif DESC, b.kode, b.perusahaan_id NULLS FIRST`).all(kata, `%${kata}%`, `%${kata}%`, `%${kata}%`, `%${kata}%`, lingkup, lingkup);
   // Bundle tidak punya stok sendiri: yang ditampilkan adalah berapa bundle yang bisa dibuat dari stok isinya,
   // dan HPP-nya jumlah HPP isinya. Nilai stok bundle tidak dijumlahkan lagi (sudah terhitung di isinya).
-  const semua = new Map((await db.prepare(`SELECT b.id, b.kode, b.modal, COALESCE((SELECT SUM(m.jumlah) FROM mutasi_stok m WHERE m.barang_id = b.id), 0) AS stok FROM barang b`).all()).map((x) => [x.id, x]));
-  const isiBundle = db.prepare('SELECT barang_id, jumlah FROM bundle_isi WHERE bundle_id = ? ORDER BY urut');
+  // Isi semua bundle yang tampil, sekaligus dalam satu kueri (bukan satu kueri per bundle, bukan stok semua barang).
+  const isiPer = new Map();
+  for (const i of await db.prepare(`SELECT i.bundle_id, i.barang_id, i.jumlah, COALESCE(b.kode, '?') AS kode, COALESCE(b.modal, 0) AS modal,
+      COALESCE((SELECT SUM(m.jumlah) FROM mutasi_stok m WHERE m.barang_id = i.barang_id), 0) AS stok
+    FROM bundle_isi i LEFT JOIN barang b ON b.id = i.barang_id WHERE i.bundle_id = ANY(?::bigint[]) ORDER BY i.bundle_id, i.urut`)
+    .all(baris.filter((b) => b.jenis === 'bundle').map((b) => b.id))) {
+    if (!isiPer.has(i.bundle_id)) isiPer.set(i.bundle_id, []);
+    isiPer.get(i.bundle_id).push(i);
+  }
   let nilai = 0;
   for (const b of baris) {
     if (b.jenis === 'bundle') {
-      const isi = (await isiBundle.all(b.id)).map((i) => ({ ...i, ...(semua.get(i.barang_id) || { kode: '?', modal: 0, stok: 0 }) }));
+      const isi = isiPer.get(b.id) || [];
       b.isi = isi.map((i) => ({ kode: i.kode, jumlah: i.jumlah }));
       b.stok = isi.length ? Math.max(0, Math.min(...isi.map((i) => Math.floor(i.stok / i.jumlah)))) : 0;
       b.modal = isi.reduce((s, i) => s + (i.modal || 0) * i.jumlah, 0);

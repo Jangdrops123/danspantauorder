@@ -249,7 +249,7 @@ async function hapus(db, id) {
 
 /** Dipanggil menu lain saat catatan asalnya dihapus / dibatalkan. */
 async function hapusDariSumber(db, sumber, refId) {
-  for (const m of await db.prepare('SELECT tanggal FROM kas_mutasi WHERE sumber = ? AND ref_id = ?').all(sumber, refId)) await pastikanTerbuka(db, m.tanggal);
+  for (const m of await db.prepare('SELECT * FROM kas_mutasi WHERE sumber = ? AND ref_id = ?').all(sumber, refId)) await pastikanTerbuka(db, m.tanggal, await untukMutasi(db, m));
   await db.prepare('DELETE FROM kas_bagi WHERE mutasi_id IN (SELECT id FROM kas_mutasi WHERE sumber = ? AND ref_id = ?)').run(sumber, refId);
   return Number((await db.prepare('DELETE FROM kas_mutasi WHERE sumber = ? AND ref_id = ?').run(sumber, refId)).changes);
 }

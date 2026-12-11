@@ -35,6 +35,9 @@ test('riwayat penjualan: lihat-saja ditolak mengubah, izin ubah boleh, perusahaa
     await peran.buatPeran(db, { nama: 'Ubah', izin: ['kasir-riwayat', 'kasir-riwayat-ubah'] });
     await auth.buatPengguna(db, { username: 'lihat', nama: 'Lihat Saja', sandi: 'rahasia123', peran: 'lihat' });
     await auth.buatPengguna(db, { username: 'ubah', nama: 'Boleh Ubah', sandi: 'rahasia123', peran: 'ubah' });
+    await peran.buatPeran(db, { nama: 'Kasir Uji', izin: ['kasir'] });
+    await auth.buatPengguna(db, { username: 'kasiruji', nama: 'Kasir Uji', sandi: 'rahasia123', peran: 'kasir-uji' });
+    await auth.buatPengguna(db, { username: 'bos', nama: 'Bos', sandi: 'rahasia123', peran: 'admin' });
     const f = await penjualan(db, idP, 'Kios', 1);
     const idP2 = Number((await db.prepare("INSERT INTO perusahaan (nama, dibuat) VALUES ('Kedua', '2026-12-01')").run()).lastInsertRowid);
     const lain = await penjualan(db, idP2, 'Kios Kedua', 2);
@@ -67,6 +70,9 @@ test('riwayat penjualan: lihat-saja ditolak mengubah, izin ubah boleh, perusahaa
     assert.deepStrictEqual([u.status, u.isi.catatan], [200, 'titip']);
     assert.strictEqual((await minta(ubah, `/pos/jual/${lain.id}/ubah`, { catatan: 'x' })).status, 404);
     assert.strictEqual((await minta(ubah, `/pos/jual/${lain.id}/batal-riwayat`, { alasan: 'salah input' })).status, 404);
+    // Batal dari layar kasir (dengan sandi admin) juga tidak menyentuh penjualan perusahaan lain.
+    const kasirUji = await masuk('kasiruji');
+    assert.strictEqual((await minta(kasirUji, `/pos/jual/${lain.id}/batal`, { pengelola: 'bos', sandi: 'rahasia123', alasan: 'salah input' })).status, 404);
     const b = await minta(ubah, `/pos/jual/${f.id}/batal-riwayat`, { alasan: 'salah input' });
     assert.strictEqual(b.status, 200);
     assert.ok(b.isi.batal_pada);

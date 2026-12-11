@@ -116,7 +116,7 @@ async function ubah(db, id, isian) {
   return denganKunci(db, 'pengeluaran', id, async () => {
     const p = await ambilKepala(db, id);
     if (p.batal) throw new Error('Pengeluaran ini sudah dibatalkan.');
-    await pastikanTerbuka(db, p.tanggal);
+    await pastikanTerbuka(db, p.tanggal, p.bagi);
     const k = await ambilKategori(db, isian.kategori_id ?? p.kategori_id, { harusAktif: Number(isian.kategori_id) !== p.kategori_id && isian.kategori_id !== undefined });
     const keterangan = isian.keterangan === undefined ? p.keterangan : teks(isian.keterangan, 200);
     if (keterangan.length < 2) throw new Error('Keterangan tidak boleh kosong.');
