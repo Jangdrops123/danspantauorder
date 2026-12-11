@@ -1,4 +1,5 @@
 const video = require('./layanan-video');
+const perusahaan = require('./layanan-perusahaan');
 const { bacaHalaman } = require('./halaman');
 
 /**
@@ -25,14 +26,19 @@ function pasangRuteVideo(r, db, folder, butuh) {
     res.json(v);
   });
 
-  r.get('/order/:id/video', bolehLihat, async (req, res) => res.json(await video.videoOrder(db, id(req))));
+  r.get('/order/:id/video', bolehLihat, async (req, res) => {
+    // Pesanan perusahaan lain diperlakukan seperti tidak ada.
+    if (!await perusahaan.milikOrder(db, id(req), req.lingkup)) return res.status(404).json({ pesan: 'Pesanan tidak ditemukan.' });
+    res.json(await video.videoOrder(db, id(req)));
+  });
   r.get('/video-ringkasan', butuh('video'), async (req, res) => res.json(await video.ringkasanVideo(db)));
   r.get('/video-daftar', butuh('video'), async (req, res) => res.json(await video.daftarVideo(db, {
     cari: String(req.query.cari || ''), jenis: String(req.query.jenis || ''), ...bacaHalaman(req.query), lingkup: req.lingkup,
   })));
 
   r.get('/video/:id/file', bolehLihat, async (req, res) => {
-    const v = await video.lokasiVideo(db, folder, id(req));
+    // Video milik pesanan perusahaan lain diperlakukan seperti tidak ada (disaring di lokasiVideo).
+    const v = await video.lokasiVideo(db, folder, id(req), req.lingkup);
     if (!v) return res.status(404).json({ pesan: 'Video tidak ditemukan.' });
     const unduh = req.query.unduh === '1' ? 'attachment' : 'inline';
     res.setHeader('Content-Disposition', `${unduh}; filename="${v.nama_file}"`);

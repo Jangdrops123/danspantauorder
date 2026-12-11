@@ -4,6 +4,7 @@ const po = require('./layanan-po');
 const tagihan = require('./layanan-tagihan');
 const returBeli = require('./layanan-retur-beli');
 const stok = require('./layanan-stok');
+const perusahaan = require('./layanan-perusahaan');
 const multer = require('multer');
 const lampiran = require('./layanan-lampiran');
 const { transaksi } = require('./db');
@@ -69,7 +70,11 @@ function pasangRutePembelian(r, db, khususAdmin, butuh, folderLampiran) {
   r.get('/tagihan/po-bisa-ditagih', butuh('tagihan-pemasok'), async (req, res) => res.json(
     (await po.daftar(db, { perusahaan: req.lingkup })).baris.filter((p) => !['draf', 'batal'].includes(p.status)).map((p) => ({ id: p.id, nomor: p.nomor, pemasok: p.pemasok })),
   ));
-  r.get('/tagihan/saran-po/:id', butuh('tagihan-pemasok'), async (req, res) => res.json(await tagihan.saranDariPo(db, id(req))));
+  r.get('/tagihan/saran-po/:id', butuh('tagihan-pemasok'), async (req, res) => {
+    // PO perusahaan lain diperlakukan seperti tidak ada.
+    if (!await perusahaan.milikDokumen(db, 'po', id(req), req.lingkup)) return res.status(404).json({ pesan: 'PO tidak ditemukan.' });
+    res.json(await tagihan.saranDariPo(db, id(req)));
+  });
   r.get('/tagihan/:id', butuh('tagihan-pemasok', 'retur-pemasok'), async (req, res) => res.json(await tagihan.detail(db, id(req))));
   r.post('/tagihan', butuh('tagihan-pemasok'), async (req, res) => res.json({ id: await tagihan.buat(db, denganPerusahaan(req), oleh(req)) }));
   r.post('/tagihan/:id/bayar', butuh('tagihan-pemasok'), async (req, res) => {
@@ -110,7 +115,7 @@ function pasangRutePembelian(r, db, khususAdmin, butuh, folderLampiran) {
 
   // ---------- Retur ke Pemasok ----------
   r.get('/retur-beli', butuh('retur-pemasok'), async (req, res) => res.json({ status: returBeli.STATUS, penyelesaian: returBeli.PENYELESAIAN, ...await returBeli.daftar(db, { status: q(req, 'status'), cari: q(req, 'cari'), perusahaan: req.lingkup }) }));
-  r.get('/retur-beli/rijek-siap', butuh('retur-pemasok'), async (req, res) => res.json(await returBeli.rijekSiapRetur(db)));
+  r.get('/retur-beli/rijek-siap', butuh('retur-pemasok'), async (req, res) => res.json(await returBeli.rijekSiapRetur(db, req.lingkup)));
   r.get('/retur-beli/tagihan-terbuka/:id', butuh('retur-pemasok'), async (req, res) => {
     const nama = (await pemasok.ambil(db, id(req))).nama;
     res.json((await tagihan.daftar(db, { status: 'terbuka' })).baris.filter((t) => t.pemasok === nama).map((t) => ({ id: t.id, nomor: t.nomor, no_faktur: t.no_faktur, sisa: t.sisa })));

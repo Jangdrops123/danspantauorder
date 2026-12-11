@@ -136,7 +136,7 @@ async function sinkronRetur(db, orderId, oleh = '') {
     const tgl = String(o.retur_diterima_pada || '').slice(0, 10) || hariIni();
     for (const [idBarang, jumlah] of await stok.kebutuhanOrder(db, orderId)) {
       // Nomor diambil langsung dari tabel penghitung (tanpa transaksi sendiri) karena kita sudah di dalam transaksi.
-      const nomor = await nomorBerikut(db, 'rijek', tgl, { dalamTransaksi: true });
+      const nomor = await nomorBerikut(db, 'rijek', tgl);
       await (await sisip(db, { barangId: idBarang, jumlah, sumber: 'retur', orderId, referensi: o.resi || o.no_pesanan, alasan: o.retur_catatan || 'Retur pembeli, kondisi rijek', tanggal: tgl }, oleh))(nomor);
     }
   });

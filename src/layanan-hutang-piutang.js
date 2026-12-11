@@ -67,7 +67,7 @@ async function buat(db, isian, oleh = '') {
   // Dicatat atas satu perusahaan: yang dikirim rute (perusahaan yang sedang dibuka), atau satu-satunya perusahaan.
   const idP = await require('./layanan-perusahaan').untukDokumen(db, isian.perusahaan_id);
   await pastikanTerbuka(db, tanggal, idP);
-  const nomor = await nomorBerikut(db, jenis, tanggal, { dalamTransaksi: true });
+  const nomor = await nomorBerikut(db, jenis, tanggal);
   const id = Number((await db.prepare(`INSERT INTO hutang_piutang (nomor, jenis, kategori, pihak, tanggal, jatuh_tempo, jumlah, keterangan, dibuat_oleh, dibuat, perusahaan_id)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(nomor, jenis, isian.kategori, pihak, tanggal, jatuhTempo, jumlah, teks(isian.keterangan, 200), oleh, sekarang(), idP)).lastInsertRowid);
   if (parseInt(isian.akun_id, 10)) {

@@ -3,7 +3,7 @@
 // dari buku mutasi (setiap masuk / keluar dicatat), supaya asal-usul tiap angka bisa dilacak.
 const { sekarang, syaratTanggal } = require('./waktu');
 const perusahaan = require('./layanan-perusahaan');
-const { transaksi, kunciBaris } = require('./db');
+const { transaksi, kunciBaris, denganKunci } = require('./db');
 
 /**
  * Kunci baris barang `ids` (stok / HPP-nya akan dibaca lalu dipakai), lalu jalankan `kerja`.
@@ -11,9 +11,7 @@ const { transaksi, kunciBaris } = require('./db');
  * Di luar transaksi: `kerja` dibungkus transaksi baru.
  */
 async function denganKunciBarang(db, ids, kerja) {
-  if (!db._als.getStore()) return transaksi(db, async () => await denganKunciBarang(db, ids, kerja));
-  await kunciBaris(db, 'barang', ids);
-  return kerja();
+  return denganKunci(db, 'barang', ids, kerja);
 }
 
 /**

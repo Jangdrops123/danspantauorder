@@ -205,7 +205,7 @@ const JENIS = {
       const tgl = tanggalSaja(b.tanggal);
       if (!tgl) throw new Error(`Tanggal "${teks(b.tanggal)}" tidak terbaca.`);
       await sudahAda(db, 'SELECT 1 AS x FROM tagihan WHERE batal = 0 AND pemasok_id = ? AND tanggal = ? AND jumlah = ? AND COALESCE(no_faktur, \'\') = ?', s.id, tgl, Math.round(angkaAman(b.jumlah)), teks(b.no_faktur).replace(/\s+/g, ' ').slice(0, 60));
-      await tagihan.buat(db, { perusahaan_id: lingkup > 0 ? lingkup : undefined, pemasok_id: s.id, no_faktur: b.no_faktur, tanggal: tgl, jatuh_tempo: tanggalSaja(b.jatuh_tempo), jumlah: angkaAman(b.jumlah), ppn: teks(b.ppn) === '' ? '' : angkaAman(b.ppn), catatan: b.catatan }, oleh, { dalamTransaksi: true });
+      await tagihan.buat(db, { perusahaan_id: lingkup > 0 ? lingkup : undefined, pemasok_id: s.id, no_faktur: b.no_faktur, tanggal: tgl, jatuh_tempo: tanggalSaja(b.jatuh_tempo), jumlah: angkaAman(b.jumlah), ppn: teks(b.ppn) === '' ? '' : angkaAman(b.ppn), catatan: b.catatan }, oleh);
       return 'baru';
     },
   },

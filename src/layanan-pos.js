@@ -168,7 +168,7 @@ async function jual(db, jagaId, isian, pengguna) {
     }
     await kunciBaris(db, 'barang', urai.flatMap(([, fisik, dus]) => [...fisik.keys(), ...dus.keys()]));
     const tanggal = hariIni();
-    const nomor = await nomorBerikut(db, 'kasir', tanggal, { dalamTransaksi: true });
+    const nomor = await nomorBerikut(db, 'kasir', tanggal);
     const idJual = Number((await db.prepare(`INSERT INTO pos_jual (nomor, jaga_id, toko_id, waktu, kasir, pelanggan, pelanggan_id, catatan, total, total_qty, hpp, cara_bayar, akun_id, dibayar, kembali)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`).run(nomor, jaga.id, toko.id, sekarang(), pengguna.nama, plg ? plg.nama : teks(isian.pelanggan, 80), plg ? plg.id : null, teks(isian.catatan, 200),
       total, totalQty, isian.cara_bayar, akunId, dibayar, dibayar - total)).lastInsertRowid);

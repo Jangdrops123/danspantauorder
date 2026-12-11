@@ -53,10 +53,15 @@ async function daftar(db, { status = '', cari = '', perusahaan: idP = 0 } = {}) 
   return { baris: baris.map((b) => ({ ...b, nama_status: STATUS[b.status] || b.status, nama_penyelesaian: PENYELESAIAN[b.penyelesaian] || null })), hitung };
 }
 
-/** Barang rijek yang sudah diputuskan "dikembalikan ke pemasok" tetapi belum masuk dokumen retur. */
-async function rijekSiapRetur(db) {
+/**
+ * Barang rijek yang sudah diputuskan "dikembalikan ke pemasok" tetapi belum masuk dokumen retur.
+ * Rijek mengikuti perusahaan barangnya, jadi disaring menurut lingkup.
+ */
+async function rijekSiapRetur(db, lingkup = 0) {
+  const n = parseInt(lingkup, 10) || 0; // 0 = semua; negatif = akun tanpa perusahaan, jadi tidak ada yang terlihat
   return db.prepare(`SELECT r.id AS rijek_id, r.nomor, b.kode, r.jumlah, r.nilai AS harga, r.alasan
-    FROM rijek r JOIN barang b ON b.id = r.barang_id WHERE r.status = 'retur_pemasok' AND r.retur_beli_id IS NULL ORDER BY r.id`).all();
+    FROM rijek r JOIN barang b ON b.id = r.barang_id WHERE r.status = 'retur_pemasok' AND r.retur_beli_id IS NULL
+      AND (${n} = 0 OR b.perusahaan_id = ${n}) ORDER BY r.id`).all();
 }
 
 async function simpanDraf(db, id, isian, oleh = '') {

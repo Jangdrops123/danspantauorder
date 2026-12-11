@@ -88,8 +88,7 @@ async function saranDariPo(db, poId) {
   };
 }
 
-/** `dalamTransaksi` = pemanggil sudah membuka transaksi (misalnya upload massal). */
-async function buat(db, isian, oleh = '', { dalamTransaksi = false } = {}) {
+async function buat(db, isian, oleh = '') {
   return denganKunci(db, 'po', isian.po_id, async () => {
     const s = await pemasok.ambil(db, isian.pemasok_id);
     const tanggal = tanggalSah(isian.tanggal);
@@ -117,7 +116,7 @@ async function buat(db, isian, oleh = '', { dalamTransaksi = false } = {}) {
     if (jatuhTempo < tanggal) throw new Error('Jatuh tempo tidak boleh sebelum tanggal tagihan.');
     if (!idP) idP = await require('./layanan-perusahaan').untukDokumen(db, isian.perusahaan_id);
     await pastikanTerbuka(db, tanggal, idP);
-    const nomor = await nomorBerikut(db, 'tagihan', tanggal, { dalamTransaksi });
+    const nomor = await nomorBerikut(db, 'tagihan', tanggal);
     return Number((await db.prepare(`INSERT INTO tagihan (nomor, no_faktur, no_faktur_pajak, pemasok_id, po_id, tanggal, jatuh_tempo, jumlah, ppn, catatan, dibuat_oleh, dibuat, perusahaan_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(nomor, teks(isian.no_faktur, 60), teks(isian.no_faktur_pajak, 40), s.id, poId, tanggal, jatuhTempo, jumlah, ppn, teks(isian.catatan, 300), oleh, sekarang(), idP)).lastInsertRowid);
   });

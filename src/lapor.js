@@ -122,8 +122,11 @@ const BARIS_MAKS = 400; // pengaman supaya ingatan tidak membengkak kalau Telegr
 /** Tampung satu baris laporan. Tidak melakukan apa-apa kalau Telegram belum dipasang atau laporannya dimatikan. */
 async function lapor(db, kunci, baris) {
   if (!TOPIK[kunci] || !baris) return false;
+  // Cek token dulu: kalau belum terpasang, tidak perlu baca pengaturan lain (lapor dipanggil tiap scan).
+  const token = await nilaiPengaturan(db, 'telegram_token');
+  if (!token) return false;
   const s = await ambilSambungan(db);
-  if (!s.adaToken || !s.chat) return false;
+  if (!s.chat) return false;
   if ((await bacaJson(db, 'telegram_lapor_mati', [])).includes(kunci)) return false;
   const daftar = antrean.get(kunci) || [];
   if (daftar.length < BARIS_MAKS) daftar.push(String(baris).replace(/\s+/g, ' ').slice(0, 300));

@@ -96,9 +96,13 @@ async function videoOrder(db, orderId) {
   return db.prepare('SELECT id, jenis, nama_file, ukuran, durasi, oleh, pada FROM video WHERE order_id = ? ORDER BY id').all(orderId);
 }
 
-/** Lokasi file di disk untuk satu video, atau null kalau catatan / filenya tidak ada. */
-async function lokasiVideo(db, folder, id) {
-  const v = await db.prepare('SELECT * FROM video WHERE id = ?').get(id);
+/**
+ * Lokasi file di disk untuk satu video, atau null kalau catatan / filenya tidak ada atau videonya milik
+ * pesanan perusahaan lain (disaring menurut lingkup, sama seperti daftarVideo).
+ */
+async function lokasiVideo(db, folder, id, lingkup = 0) {
+  const S = require('./layanan-perusahaan').syaratLingkup(lingkup, 'o.');
+  const v = await db.prepare(`SELECT v.* FROM video v JOIN orders o ON o.id = v.order_id WHERE v.id = ?${S ? ` AND ${S}` : ''}`).get(id);
   if (!v) return null;
   const lokasi = path.join(folder, v.jenis, namaAman(v.nama_file));
   return fs.existsSync(lokasi) ? { ...v, lokasi } : null;

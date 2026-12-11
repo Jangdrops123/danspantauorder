@@ -99,7 +99,7 @@ async function buat(db, isian, oleh = '') {
   // Untuk perusahaan mana: isian layar; kalau kosong dan berasal dari biaya rutin, ikut pembagian biaya rutinnya.
   const kosong = isian.bagi === undefined || isian.bagi === null || isian.bagi === '' || (Array.isArray(isian.bagi) && !isian.bagi.length);
   const pembagian = await bagi.rapikan(db, kosong && rutinId ? await bagi.ambil(db, 'rutin', rutinId) : isian.bagi);
-  const nomor = await nomorBerikut(db, 'pengeluaran', tanggal, { dalamTransaksi: true });
+  const nomor = await nomorBerikut(db, 'pengeluaran', tanggal);
   const id = Number((await db.prepare(`INSERT INTO pengeluaran (nomor, tanggal, kategori_id, keterangan, penerima, jumlah, ppn, no_faktur_pajak, jatuh_tempo, rutin_id, dibuat_oleh, dibuat)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(nomor, tanggal, k.id, keterangan, teks(isian.penerima, 80), jumlah, ppn, teks(isian.no_faktur_pajak, 40), jatuhTempo, rutinId, oleh, sekarang())).lastInsertRowid);
   await pastikanTerbuka(db, tanggal, pembagian); // tutup buku milik tiap perusahaan yang ikut menanggung

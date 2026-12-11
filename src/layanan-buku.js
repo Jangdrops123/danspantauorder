@@ -413,7 +413,7 @@ async function buatJurnal(db, isian, oleh = '') {
   const debit = baris.reduce((s, b) => s + b.debit, 0);
   const kredit = baris.reduce((s, b) => s + b.kredit, 0);
   if (debit !== kredit) throw new Error(`Jurnal belum seimbang: debit Rp${debit.toLocaleString('id-ID')}, kredit Rp${kredit.toLocaleString('id-ID')}.`);
-  const nomor = await nomorBerikut(db, 'jurnal', tanggal, { dalamTransaksi: true });
+  const nomor = await nomorBerikut(db, 'jurnal', tanggal);
   const id = Number((await db.prepare('INSERT INTO jurnal (nomor, tanggal, keterangan, dibuat_oleh, dibuat, perusahaan_id) VALUES (?, ?, ?, ?, ?, ?)').run(nomor, tanggal, keterangan, oleh, sekarang(), idP)).lastInsertRowid);
   const tambah = db.prepare('INSERT INTO jurnal_baris (jurnal_id, akun, debit, kredit) VALUES (?, ?, ?, ?)');
   for (const b of baris) await tambah.run(id, b.akun, b.debit, b.kredit);

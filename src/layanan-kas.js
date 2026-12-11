@@ -34,16 +34,14 @@ const SUMBER_OTOMATIS = {
 };
 const NAMA_KATEGORI = { ...KATEGORI.masuk, ...KATEGORI.keluar, transfer: 'Transfer antar akun' };
 const teks = require('./teks');
-const { transaksi, kunciBaris } = require('./db');
+const { transaksi, kunciBaris, denganKunci } = require('./db');
 
 /**
  * Kunci akun `ids` (saldo / ada-tidaknya mutasinya akan dibaca lalu dipakai), lalu jalankan `kerja`.
  * Di luar transaksi: `kerja` dibungkus transaksi baru (sama seperti stok.denganKunciBarang).
  */
 async function denganKunciAkun(db, ids, kerja) {
-  if (!db._als.getStore()) return transaksi(db, async () => await denganKunciAkun(db, ids, kerja));
-  await kunciBaris(db, 'kas_akun', ids);
-  return kerja();
+  return denganKunci(db, 'kas_akun', ids, kerja);
 }
 
 function uang(v, nama) {
@@ -76,21 +74,32 @@ function sqlAkunTerlihat(alias, lingkup) {
 }
 const akunTerlihat = async (db, akunId, lingkup) => !!await db.prepare(`SELECT 1 AS x FROM kas_akun a WHERE a.id = ? AND ${sqlAkunTerlihat('a', lingkup)}`).get(parseInt(akunId, 10) || 0);
 
+/** Perusahaan bawaan satu akun: pemiliknya, atau perusahaan pertama untuk akun bersama. */
+const pemilikBawaan = async (db, a) => (a.bersama ? await perusahaan.utama(db) : (a.perusahaan_id || await perusahaan.utama(db)));
+
 /** Untuk perusahaan mana satu mutasi: dari kas_bagi; mutasi lama tanpa catatan = pemilik akunnya. */
 async function untukMutasi(db, m) {
   const baris = await db.prepare('SELECT perusahaan_id, jumlah FROM kas_bagi WHERE mutasi_id = ?').all(m.id);
   if (baris.length) return baris;
   const a = await db.prepare('SELECT perusahaan_id, bersama FROM kas_akun WHERE id = ?').get(m.akun_id) || {};
-  return [{ perusahaan_id: a.bersama ? await perusahaan.utama(db) : (a.perusahaan_id || await perusahaan.utama(db)), jumlah: m.jumlah }];
+  return [{ perusahaan_id: await pemilikBawaan(db, a), jumlah: m.jumlah }];
 }
 
-/** Bagian tiap perusahaan di saldo satu akun bersama: bagian saldo awal + semua mutasi yang ditandai untuknya. */
+/**
+ * Bagian tiap perusahaan di saldo satu akun bersama: bagian saldo awal + semua mutasi yang ditandai untuknya.
+ * Dihitung dengan beberapa query tetap (bukan satu query per mutasi), karena dipanggil untuk tiap akun bersama.
+ */
 async function bagianBersama(db, akunId) {
   const peta = new Map();
-  for (const r of await db.prepare('SELECT perusahaan_id, jumlah FROM kas_awal WHERE akun_id = ?').all(akunId)) peta.set(r.perusahaan_id, r.jumlah);
-  for (const m of await db.prepare('SELECT id, akun_id, jumlah FROM kas_mutasi WHERE akun_id = ?').all(akunId)) {
-    for (const u of await untukMutasi(db, m)) peta.set(u.perusahaan_id, (peta.get(u.perusahaan_id) || 0) + u.jumlah);
-  }
+  const tambah = (id, jumlah) => peta.set(id, (peta.get(id) || 0) + jumlah);
+  for (const r of await db.prepare('SELECT perusahaan_id, jumlah FROM kas_awal WHERE akun_id = ?').all(akunId)) tambah(r.perusahaan_id, r.jumlah);
+  // Mutasi yang sudah ditandai: bagiannya ada di kas_bagi (satu mutasi bisa dibagi beberapa perusahaan).
+  for (const r of await db.prepare(`SELECT b.perusahaan_id, SUM(b.jumlah) AS jumlah FROM kas_bagi b
+      JOIN kas_mutasi m ON m.id = b.mutasi_id WHERE m.akun_id = ? GROUP BY b.perusahaan_id`).all(akunId)) tambah(r.perusahaan_id, Number(r.jumlah));
+  // Mutasi lama tanpa penanda: seluruhnya milik pemilik bawaan akun (akun bersama = perusahaan pertama).
+  const lama = await db.prepare(`SELECT a.bersama, a.perusahaan_id, SUM(m.jumlah) AS jumlah FROM kas_mutasi m JOIN kas_akun a ON a.id = m.akun_id
+      WHERE m.akun_id = ? AND NOT EXISTS (SELECT 1 FROM kas_bagi b WHERE b.mutasi_id = m.id) GROUP BY a.bersama, a.perusahaan_id`).get(akunId);
+  if (lama && Number(lama.jumlah)) tambah(await pemilikBawaan(db, lama), Number(lama.jumlah));
   return (await perusahaan.daftar(db)).filter((p) => p.aktif || peta.get(p.id)).map((p) => ({ perusahaan_id: p.id, nama: p.nama, saldo: Math.round(peta.get(p.id) || 0) }));
 }
 
@@ -265,18 +274,39 @@ async function daftarMutasi(db, { akun = '', bulan = '', cari = '', lingkup = 0,
   const kata = String(cari || '').trim().replace(/[%_]/g, '');
   if (kata) { syarat.push('m.keterangan ILIKE ? ESCAPE \'\''); nilai.push(`%${kata}%`); }
   const di = syarat.length ? `WHERE ${syarat.join(' AND ')}` : '';
+  const mutasiList = await db.prepare(`SELECT m.id, m.tanggal, m.akun_id, a.nama AS akun, m.jumlah, m.kategori, m.keterangan, m.sumber, m.oleh
+    FROM kas_mutasi m JOIN kas_akun a ON a.id = m.akun_id ${di} ORDER BY m.tanggal DESC, m.id DESC LIMIT ? OFFSET ?`).all(...nilai, halaman ? perHalaman : 500, halaman ? (halaman - 1) * perHalaman : 0);
   const baris = [];
-  for (const m of await db.prepare(`SELECT m.id, m.tanggal, m.akun_id, a.nama AS akun, m.jumlah, m.kategori, m.keterangan, m.sumber, m.oleh
-    FROM kas_mutasi m JOIN kas_akun a ON a.id = m.akun_id ${di} ORDER BY m.tanggal DESC, m.id DESC LIMIT ? OFFSET ?`).all(...nilai, halaman ? perHalaman : 500, halaman ? (halaman - 1) * perHalaman : 0)) {
-    // Untuk perusahaan mana (hanya ditampilkan kalau perusahaannya lebih dari satu).
-    let untuk;
-    if (banyak) {
-      const semua = await untukMutasi(db, m);
-      const tulisan = [];
-      for (const u of semua) tulisan.push(`${await namaP(db, u.perusahaan_id)}${semua.length > 1 ? ` Rp${Math.abs(Math.round(u.jumlah)).toLocaleString('id-ID')}` : ''}`);
-      untuk = tulisan.join(' · ');
+  if (banyak) {
+    // Ambil semua bagiannya sekaligus (bukan satu query per mutasi).
+    const ids = mutasiList.map((m) => m.id);
+    const akunIds = [...new Set(mutasiList.map((m) => m.akun_id))];
+    const bagiMap = new Map();
+    if (ids.length) {
+      for (const r of await db.prepare('SELECT mutasi_id, perusahaan_id, jumlah FROM kas_bagi WHERE mutasi_id = ANY(?::int[])').all(ids)) {
+        if (!bagiMap.has(r.mutasi_id)) bagiMap.set(r.mutasi_id, []);
+        bagiMap.get(r.mutasi_id).push({ perusahaan_id: r.perusahaan_id, jumlah: r.jumlah });
+      }
     }
-    baris.push({ ...m, nama_kategori: NAMA_KATEGORI[m.kategori] || m.kategori, untuk });
+    const akunMap = new Map();
+    if (akunIds.length) {
+      for (const a of await db.prepare('SELECT id, perusahaan_id, bersama FROM kas_akun WHERE id = ANY(?::int[])').all(akunIds)) akunMap.set(a.id, a);
+    }
+    const perusahaanList = await perusahaan.daftar(db);
+    const namaMap = new Map(perusahaanList.map((p) => [p.id, p.nama]));
+    const utama = await perusahaan.utama(db);
+    for (const m of mutasiList) {
+      let semua = bagiMap.get(m.id);
+      if (!semua || !semua.length) {
+        const a = akunMap.get(m.akun_id) || {};
+        const pemilikId = a.bersama ? utama : (a.perusahaan_id || utama);
+        semua = [{ perusahaan_id: pemilikId, jumlah: m.jumlah }];
+      }
+      const tulisan = semua.map((u) => `${namaMap.get(u.perusahaan_id) || ''}${semua.length > 1 ? ` Rp${Math.abs(Math.round(u.jumlah)).toLocaleString('id-ID')}` : ''}`);
+      baris.push({ ...m, nama_kategori: NAMA_KATEGORI[m.kategori] || m.kategori, untuk: tulisan.join(' · ') });
+    }
+  } else {
+    for (const m of mutasiList) baris.push({ ...m, nama_kategori: NAMA_KATEGORI[m.kategori] || m.kategori, untuk: undefined });
   }
   // Transfer antar akun tidak dihitung sebagai pemasukan / pengeluaran usaha (kecuali sedang melihat satu akun).
   const jumlah = await db.prepare(`SELECT COALESCE(SUM(CASE WHEN m.jumlah > 0 THEN m.jumlah END), 0) AS masuk,

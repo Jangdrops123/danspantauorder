@@ -3,6 +3,7 @@
 const { hariIni } = require('./waktu');
 const buku = require('./layanan-buku');
 const kas = require('./layanan-kas');
+const perusahaan = require('./layanan-perusahaan');
 
 /** "2026-11" -> satu bulan; "2026" -> satu tahun. Mengembalikan rentang tanggal dan periode sebelumnya. */
 function bacaPeriode(p) {
@@ -73,6 +74,28 @@ async function arusKasPerusahaan(db, idP, { dari, sampai }) {
   for (const x of awalBersama) { const a = akun.get(x.akun_id); if (a && x.jumlah) saldoAwalAkun.push({ nama: a.nama, jumlah: x.jumlah, dibuat: a.dibuat }); }
   const semua = await db.prepare('SELECT id, akun_id, tanggal, jumlah, kategori, sumber, pasangan_id FROM kas_mutasi WHERE tanggal <= ? ORDER BY id').all(sampai);
   const peta = new Map(semua.map((m) => [m.id, m]));
+  // Bagian tiap mutasi (kas_bagi) diambil sekali, bukan satu query per mutasi.
+  const ids = semua.map((m) => m.id);
+  const bagiMap = new Map();
+  if (ids.length) {
+    for (const r of await db.prepare('SELECT mutasi_id, perusahaan_id, jumlah FROM kas_bagi WHERE mutasi_id = ANY(?::int[])').all(ids)) {
+      if (!bagiMap.has(r.mutasi_id)) bagiMap.set(r.mutasi_id, []);
+      bagiMap.get(r.mutasi_id).push({ perusahaan_id: r.perusahaan_id, jumlah: r.jumlah });
+    }
+  }
+  const akunIds = [...new Set(semua.map((m) => m.akun_id))];
+  const akunMap = new Map();
+  if (akunIds.length) {
+    for (const a of await db.prepare('SELECT id, perusahaan_id, bersama FROM kas_akun WHERE id = ANY(?::int[])').all(akunIds)) akunMap.set(a.id, a);
+  }
+  const utama = await perusahaan.utama(db);
+  const untukMutasiMemori = (m) => {
+    const rows = bagiMap.get(m.id);
+    if (rows && rows.length) return rows;
+    const a = akunMap.get(m.akun_id) || {};
+    const pemilikId = a.bersama ? utama : (a.perusahaan_id || utama);
+    return [{ perusahaan_id: pemilikId, jumlah: m.jumlah }];
+  };
   let sebelum = saldoAwalAkun.filter((a) => a.dibuat < dari).reduce((s, a) => s + a.jumlah, 0);
   let akhir = saldoAwalAkun.filter((a) => a.dibuat <= sampai).reduce((s, a) => s + a.jumlah, 0);
   const kelompok = new Map(); // "jenis|nama" -> jumlah
@@ -80,7 +103,7 @@ async function arusKasPerusahaan(db, idP, { dari, sampai }) {
   for (const m of semua) {
     const a = akun.get(m.akun_id);
     if (!a) continue;
-    const untuk = await kas.untukMutasi(db, m);
+    const untuk = untukMutasiMemori(m);
     // Uang yang bergerak milik siapa: rekening bersama = menurut penandaannya; rekening satu perusahaan = pemiliknya.
     const milik = a.bersama ? untuk.filter((u) => u.perusahaan_id === idP).reduce((s, u) => s + u.jumlah, 0) : (a.perusahaan_id === idP ? m.jumlah : 0);
     if (!milik) continue;
@@ -88,7 +111,7 @@ async function arusKasPerusahaan(db, idP, { dari, sampai }) {
     if (m.tanggal < dari) { sebelum += milik; continue; }
     if (m.sumber === 'transfer') {
       const pasangan = peta.get(m.pasangan_id) || await db.prepare('SELECT id, akun_id, jumlah FROM kas_mutasi WHERE id = ?').get(m.pasangan_id || 0);
-      const lawan = pasangan ? (await kas.untukMutasi(db, pasangan))[0].perusahaan_id : idP;
+      const lawan = pasangan ? ((bagiMap.has(pasangan.id) || akunMap.has(pasangan.akun_id)) ? untukMutasiMemori(pasangan)[0].perusahaan_id : (await kas.untukMutasi(db, pasangan))[0].perusahaan_id) : idP;
       if (lawan !== untuk[0].perusahaan_id) tambah('antar', milik < 0 ? 'Bayar hutang ke perusahaan lain' : 'Terima pembayaran dari perusahaan lain', milik);
       continue; // pindah antar rekening sendiri bukan arus kas
     }
