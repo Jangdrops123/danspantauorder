@@ -56,7 +56,6 @@ function pasangRuteStok(r, db, khususAdmin, butuh, folderFotoBarang) {
 
   // Barang baru / ubah barang: data dasar (kode, nama, HPP, stok minimum) lalu rinciannya (barcode, jenis, dus, dan lainnya).
   // Barang baru (juga dari Duplikasi dan "Daftarkan manual"): SKU, Kode Item, dan Barcode tidak boleh kembar.
-  // SKU barang yang pernah dihapus dihidupkan lagi (riwayat stoknya tetap).
   r.post('/stok/barang', khususAdmin, async (req, res) => res.json({ id: await transaksi(db, async () => {
     const idP = await perusahaan.kerja(db, req.lingkup);
     await master.periksaUnik(db, req.body, idP);
@@ -65,7 +64,11 @@ function pasangRuteStok(r, db, khususAdmin, butuh, folderFotoBarang) {
     await produk.simpanRincian(db, idBaru, b);
     return idBaru;
   }) }));
-  r.post('/stok/barang/massal', khususAdmin, async (req, res) => res.json(await transaksi(db, async () => await master.aksiMassal(db, req.body.ids, String(req.body.aksi || ''), req.lingkup, req.pengguna.nama))));
+  r.post('/stok/barang/massal', khususAdmin, async (req, res) => {
+    const { foto, ...h } = await transaksi(db, async () => await master.aksiMassal(db, req.body.ids, String(req.body.aksi || ''), req.lingkup, req.pengguna.nama));
+    master.buangFoto(folderFotoBarang, foto); // sesudah transaksi berhasil
+    res.json(h);
+  });
   r.post('/stok/barang/:id', khususAdmin, async (req, res) => {
     await transaksi(db, async () => { await stok.ubahBarang(db, id(req), req.body); await produk.simpanRincian(db, id(req), req.body); });
     res.json({ ok: true });

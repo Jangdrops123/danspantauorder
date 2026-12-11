@@ -108,12 +108,12 @@ HAL.stok = {
     const NAMA_AKSI = { aktifkan: 'Aktifkan', nonaktifkan: 'Nonaktifkan', hapus: 'Hapus' };
     const jalankanMassal = async (ids, aksi) => {
       const pesan = aksi === 'hapus'
-        ? `Hapus ${ids.length} barang? Barang hilang dari daftar, riwayatnya tetap. Hanya barang dengan stok 0 yang bukan isi bundle / dus dan tidak dibutuhkan pesanan yang bisa dihapus.`
+        ? `Hapus ${ids.length} barang? Barang hilang dari daftar dan SKU-nya bisa dipakai lagi; barang yang sudah punya riwayat transaksi tetap tersimpan di laporan. Hanya barang dengan stok 0 yang bukan isi bundle / dus dan tidak dibutuhkan pesanan yang bisa dihapus.`
         : `${NAMA_AKSI[aksi]} ${ids.length} barang?`;
       if (!confirm(pesan)) return;
       try {
         const h = await api('/stok/barang/massal', { data: { ids, aksi } });
-        pesanMassal = `<div class="peringatan hijau" style="flex:1;margin:0"><div><b>${h.jumlah} barang</b>: ${NAMA_AKSI[aksi].toLowerCase()} berhasil.</div></div>`;
+        pesanMassal = `<div class="peringatan hijau" style="flex:1;margin:0"><div><b>${h.jumlah} barang</b>: ${NAMA_AKSI[aksi].toLowerCase()} berhasil${aksi === 'hapus' ? ` (${h.dibuang} dihapus permanen, ${h.diarsip} disimpan untuk riwayat)` : ''}.</div></div>`;
         dipilih.clear();
         await muat();
       } catch (err) { pesanMassal = `<div class="peringatan merah" style="flex:1;margin:0"><div>${esc(err.message)}</div></div>`; gambarMassal(); }

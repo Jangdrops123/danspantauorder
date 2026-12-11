@@ -1,4 +1,4 @@
-// Uji untuk temuan review akhir: barang yang dihapus (lunak) tidak boleh ikut dipakai diam-diam.
+// Uji untuk temuan review akhir: barang yang dihapus tidak boleh ikut dipakai diam-diam.
 const test = require('node:test');
 const assert = require('node:assert');
 const { dbUji, fileExcel } = require('./bantu');
@@ -18,21 +18,23 @@ test('dus yang dihapus tidak bisa dipasang', async () => {
   assert.strictEqual((await stok.cariBarang(db, 'Sepatu A', idP)).kemasan_id, null);
 });
 
-test('ambil dari desty menghidupkan isi bundle yang dihapus', async () => {
+test('ambil dari desty mendaftarkan lagi isi bundle yang dihapus', async () => {
   const { db, idP } = await dbUji();
   const idIsi = await buat(db, idP, 'Isi A');
   await hapus(db, idP, idIsi);
   const h0 = { sku: 0, baru: 0, dilengkapi: 0, sama: 0, bundle: 0, bundleGagal: 0, gabungan: 0, tanpaToko: 0, tanpaKode: 0, gagal: 0, menunggu: 0, catatan: [] };
   await desty.olahSku(db, { productName: 'Paket' }, { skuNumber: 'Paket A', isBundleProduct: true, bundleChildSkuList: [{ skuNumber: 'Isi A', productName: 'Isi A', bundleQuantity: 1 }], bindingMarketplaceSkuList: [{ platformName: 'Shopee', platformShopId: '1' }] }, new Map([['shopee|1', idP]]), h0, []);
   assert.deepStrictEqual((await master.ambilDariDesty(db, ['Paket A'], idP, 'uji')).dibuat, ['Paket A']);
-  assert.strictEqual((await stok.ambilBarang(db, idIsi)).dihapus_pada, null);
+  const isi = await stok.cariBarang(db, 'Isi A', idP);
+  assert.ok(isi && isi.id !== idIsi);
 });
 
-test('transfer dan rijek tidak memakai barang yang dihapus', async () => {
+test('transfer dan rijek tidak memakai barang yang dihapus; SKU-nya bebas dipakai lagi', async () => {
   const { db, idP } = await dbUji();
-  await hapus(db, idP, await buat(db, idP, 'A1'));
+  const lama = await buat(db, idP, 'A1');
+  await hapus(db, idP, lama);
   assert.strictEqual(await stok.cariBarang(db, 'A1', idP), null);
-  await assert.rejects(async () => await stok.pastikanBarang(db, 'A1', idP), /sudah dihapus/);
+  assert.notStrictEqual(await stok.pastikanBarang(db, 'A1', idP), lama);
 });
 
 test('hapus ditolak bila ada dokumen draf', async () => {

@@ -70,13 +70,16 @@ test('kemasan tak dikenal', async () => {
   assert.match(h.galat[0].pesan, /^Rincian tidak disimpan: /);
 });
 
-test('hidup lagi', async () => {
+test('SKU barang yang dihapus cara lama bisa didaftarkan lagi sesudah pembersihan', async () => {
   const { db, idP } = await dbUji();
   await simpan(db, idP, [['A1', '', '', '', '', '']]);
+  const lama = (await stok.cariBarang(db, 'A1', idP)).id;
   await db.prepare("UPDATE barang SET aktif = 0, dihapus_pada = '2026-12-01', dihapus_oleh = 'x'").run();
+  await require('../src/layanan-master-barang').bersihkanBarangTerhapus(db, require('node:os').tmpdir());
   const h = await simpan(db, idP, [['A1', '', '', '', '', '']]);
   assert.strictEqual(h.baru, 1);
   const b = await stok.cariBarang(db, 'A1', idP);
+  assert.notStrictEqual(b.id, lama);
   assert.strictEqual(b.dihapus_pada, null);
   assert.strictEqual(b.aktif, 1);
 });

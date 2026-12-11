@@ -1,7 +1,7 @@
 // Master barang: satu jalur simpan untuk impor Excel (barang & bundle), pendaftaran SKU dari daftar tunggu, dan form barang.
 //   SKU = kolom `kode` (tampil sebagai "Nama Barang (SKU)"), `nama` = Kode Item.
 //   Sel kosong tidak pernah menimpa isian yang sudah ada.
-const { titikSimpan } = require('./db');
+const { titikSimpan, transaksi } = require('./db');
 const stok = require('./layanan-stok');
 const produk = require('./layanan-produk');
 const perusahaan = require('./layanan-perusahaan');
@@ -23,7 +23,6 @@ const PANTAU = [['nama', 'Kode Item'], ['barcode', 'Barcode'], ['modal', 'HPP'],
 /**
  * Simpan satu barang dari isian impor / form. Kunci isian: kode, nama, stok, modal, min, barcode, satuan, kategori, harga_jual.
  * (jenis, kemasan, isi diurus `simpanRincianSilang` karena bisa menunjuk barang lain.)
- * Barang yang dihapus (lunak) dengan SKU yang sama dihidupkan lagi.
  */
 async function simpanBarang(db, isian, { perusahaan: idP, oleh = '' } = {}) {
   const kode = rapikanSku(isian.kode);
@@ -34,18 +33,13 @@ async function simpanBarang(db, isian, { perusahaan: idP, oleh = '' } = {}) {
   if (kode.length > 80) throw new Error('SKU maksimal 80 karakter.');
   if (teks(isian.jenis).toLowerCase() === 'bundle' && ada(isian.stok)) throw new Error('Bundle tidak punya stok sendiri; kosongkan kolom Stok.');
   const p = idP || await perusahaan.utama(db);
-  // Termasuk barang yang sudah dihapus (lunak): SKU-nya didaftarkan lagi dengan menghidupkan baris lama.
-  const cariLama = async () => await db.prepare('SELECT * FROM barang WHERE kode = ? AND perusahaan_id IS NOT DISTINCT FROM ?').get(kode, p) || null;
+  const cariLama = async () => await db.prepare('SELECT * FROM barang WHERE kode = ? AND perusahaan_id IS NOT DISTINCT FROM ? AND dihapus_pada IS NULL').get(kode, p) || null;
   const lama0 = await cariLama();
   return stok.denganKunciBarang(db, lama0 ? lama0.id : [], async () => {
     const lama = lama0 && await cariLama(); // dibaca ulang sesudah dikunci
-    const status = lama && !lama.dihapus_pada ? 'diperbarui' : 'baru';
+    const status = lama ? 'diperbarui' : 'baru';
     const id = lama ? lama.id : await stok.pastikanBarang(db, kode, p);
     const sebelum = lama ? await stok.ambilBarang(db, id) : {};
-    if (lama && lama.dihapus_pada) {
-      await db.prepare('UPDATE barang SET aktif = 1, dihapus_pada = NULL, dihapus_oleh = NULL WHERE id = ?').run(id);
-      await riwayat.catat(db, oleh, 'Barang dihidupkan lagi', `${kode} (didaftarkan ulang)`);
-    }
 
     const ubah = {};
     if (ada(isian.nama)) ubah.nama = teks(isian.nama);
@@ -73,7 +67,7 @@ async function simpanBarang(db, isian, { perusahaan: idP, oleh = '' } = {}) {
   });
 }
 
-/** Id barang (termasuk yang dihapus lunak) berkode `kode` di perusahaan `idP`: barang lama yang akan disentuh, untuk dikunci sebelum loop. */
+/** Id barang berkode `kode` di perusahaan `idP`: barang lama yang akan disentuh, untuk dikunci sebelum loop. */
 async function idBarangLama(db, kode, idP) {
   const p = idP || await perusahaan.utama(db);
   return (await db.prepare('SELECT id FROM barang WHERE kode = ANY(?::citext[]) AND perusahaan_id IS NOT DISTINCT FROM ?').all(kode.map(rapikanSku), p)).map((r) => r.id);
@@ -174,7 +168,56 @@ async function alasanTidakBolehHapus(db, b) {
 }
 
 /**
- * Aksi massal Admin: aktifkan / nonaktifkan / hapus (lunak). Semua id harus barang milik perusahaan `idP`
+ * Hapus satu barang: dibuang permanen (beserta rak tambahan dan isi bundle miliknya) bila tidak dirujuk riwayat apa pun.
+ * Bila database menolak karena masih dirujuk (mutasi stok, PO, penjualan, ...), baris tetap ada supaya laporan utuh,
+ * tetapi SKU-nya diganti "KODE~dihapus-<id>" sehingga SKU aslinya bebas dipakai barang baru.
+ */
+async function buangAtauArsip(db, b, kini, oleh) {
+  const { foto } = await db.prepare('SELECT foto FROM barang WHERE id = ?').get(b.id);
+  try {
+    await titikSimpan(db, 'hapus_barang', async () => {
+      await db.prepare('DELETE FROM barang_lokasi_lain WHERE barang_id = ?').run(b.id);
+      await db.prepare('DELETE FROM bundle_isi WHERE bundle_id = ?').run(b.id);
+      await db.prepare('DELETE FROM barang WHERE id = ?').run(b.id);
+    });
+    return { dibuang: true, foto: foto || null };
+  } catch (e) {
+    if (e.code !== '23503') throw e; // 23503 = masih dirujuk tabel lain
+    await db.prepare("UPDATE barang SET kode = kode || '~dihapus-' || id, aktif = 0, dihapus_pada = ?, dihapus_oleh = ? WHERE id = ?").run(kini, oleh, b.id);
+    return { dibuang: false, foto: null };
+  }
+}
+
+/** Jalankan `buangAtauArsip` untuk banyak barang; hasil dihitung, nama foto yang ikut terbuang dikumpulkan. */
+async function buangBanyak(db, barang, kini, oleh) {
+  const h = { dibuang: 0, diarsip: 0, foto: [] };
+  for (const b of barang) {
+    const x = await buangAtauArsip(db, b, kini ?? b.dihapus_pada, oleh ?? (b.dihapus_oleh || 'otomatis'));
+    if (x.dibuang) h.dibuang++; else h.diarsip++;
+    if (x.foto) h.foto.push(x.foto);
+  }
+  return h;
+}
+
+/** Barang "dihapus" dari cara lama (SKU belum diarsip) dibuang / diarsip sekali saat aplikasi mulai. Tanggal hapus aslinya dipertahankan. */
+async function bersihkanBarangTerhapus(db, folderFoto) {
+  const h = await transaksi(db, async () => {
+    const barang = await db.prepare("SELECT id, kode, dihapus_pada, dihapus_oleh FROM barang WHERE dihapus_pada IS NOT NULL AND kode NOT LIKE '%~dihapus-%'").all();
+    const hasil = await buangBanyak(db, barang);
+    if (barang.length) await riwayat.catat(db, 'otomatis', 'Bersihkan barang terhapus', `${hasil.dibuang} permanen, ${hasil.diarsip} diarsip`);
+    return hasil;
+  });
+  buangFoto(folderFoto, h.foto);
+  return { dibuang: h.dibuang, diarsip: h.diarsip };
+}
+
+/** Hapus file foto barang dari disk (dipanggil sesudah transaksi berhasil). */
+function buangFoto(folder, daftar) {
+  for (const f of daftar || []) if (/^barang-\d+-\d+\.(png|jpg|webp)$/.test(f)) require('node:fs').rmSync(path.join(folder, f), { force: true });
+}
+
+/**
+ * Aksi massal Admin: aktifkan / nonaktifkan / hapus. Semua id harus barang milik perusahaan `idP`
  * (idP = 0: perusahaan mana saja) yang belum dihapus; satu saja yang tidak sah membatalkan seluruh aksi.
  */
 async function aksiMassal(db, ids, aksi, idP, oleh = '') {
@@ -198,13 +241,15 @@ async function aksiMassalTerkunci(db, daftar, aksi, lingkup, oleh) {
     if (ditolak.length) throw new Error(`Tidak ada yang dihapus. ${ditolak.slice(0, 10).map(([k, a]) => `${k}: ${a}`).join('; ')}${ditolak.length > 10 ? `; dan ${ditolak.length - 10} lainnya` : ''}.`);
   }
   const kini = require('./waktu').sekarang();
-  const ubah = {
-    aktifkan: db.prepare('UPDATE barang SET aktif = 1 WHERE id = ?'),
-    nonaktifkan: db.prepare('UPDATE barang SET aktif = 0 WHERE id = ?'),
-    hapus: db.prepare('UPDATE barang SET aktif = 0, dihapus_pada = ?, dihapus_oleh = ? WHERE id = ?'),
-  }[aksi];
-  for (const b of barang) { if (aksi === 'hapus') await ubah.run(kini, oleh, b.id); else await ubah.run(b.id); }
-  await riwayat.catat(db, oleh, AKSI[aksi], `${barang.length} barang: ${barang.slice(0, 20).map((b) => b.kode).join(', ')}${barang.length > 20 ? ', …' : ''}`);
+  const daftarKode = `${barang.slice(0, 20).map((b) => b.kode).join(', ')}${barang.length > 20 ? ', …' : ''}`;
+  if (aksi === 'hapus') {
+    const h = await buangBanyak(db, barang, kini, oleh);
+    await riwayat.catat(db, oleh, AKSI[aksi], `${barang.length} barang (${h.dibuang} permanen, ${h.diarsip} diarsip): ${daftarKode}`);
+    return { jumlah: barang.length, ...h };
+  }
+  const ubah = db.prepare(`UPDATE barang SET aktif = ${aksi === 'aktifkan' ? 1 : 0} WHERE id = ?`);
+  for (const b of barang) await ubah.run(b.id);
+  await riwayat.catat(db, oleh, AKSI[aksi], `${barang.length} barang: ${daftarKode}`);
   return { jumlah: barang.length };
 }
 
@@ -267,4 +312,4 @@ async function unduhFotoSusulan(db, folder, rincian, ambilFoto = fetch) {
   return gagal;
 }
 
-module.exports = { periksaUnik, aksiMassal, ambilDariDesty, idBarangLama, unduhFotoSusulan, periksaZipFoto, simpanZipFoto, rapikanSku, simpanBarang, simpanRincianSilang, simpanBundle };
+module.exports = { periksaUnik, aksiMassal, bersihkanBarangTerhapus, buangFoto, ambilDariDesty, idBarangLama, unduhFotoSusulan, periksaZipFoto, simpanZipFoto, rapikanSku, simpanBarang, simpanRincianSilang, simpanBundle };

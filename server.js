@@ -12,6 +12,7 @@ const { buatRute } = require('./src/rute');
 const { lengkapiDariRetur } = require('./src/layanan-rijek');
 const { bersihkanFotoYatim } = require('./src/layanan-foto-rijek');
 const { tarikBilaWaktunya } = require('./src/layanan-desty');
+const { bersihkanBarangTerhapus } = require('./src/layanan-master-barang');
 
 async function buatAplikasi(db, opsi = {}) {
   const app = express();
@@ -79,6 +80,8 @@ if (require.main === module) {
       if (n) await catat(db, 'otomatis', 'Catatan rijek dibuat dari retur lama', `${n} pesanan`);
       await bersihkanFotoYatim(db, folderFoto);
     } catch (e) { console.error('Penyiapan barang rijek gagal:', e.message); }
+    // Barang "dihapus" cara lama (SKU masih terpegang) dibuang permanen / SKU-nya diarsip; jalan berikutnya tidak mengubah apa pun.
+    try { await bersihkanBarangTerhapus(db, path.join(folderData, 'foto-barang')); } catch (e) { console.error('Pembersihan barang terhapus gagal:', e.message); }
     (await buatAplikasi(db, { folderVideo, folderLogo: path.join(folderData, 'logo'), folderFoto, folderLampiran: path.join(folderData, 'lampiran'), folderFotoBarang: path.join(folderData, 'foto-barang') })).listen(port, () => {
       console.log(`Dans Pantau Order berjalan di http://localhost:${port}`);
     });
