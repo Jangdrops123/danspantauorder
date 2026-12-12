@@ -1,7 +1,36 @@
 // Mode scan untuk dokumen Barang Masuk yang memenuhi PO.
-//   - Hanya barang yang ADA di PO yang diterima scan-nya; kode lain ditolak tanpa menampilkan data barang itu.
-//   - Tiap scan menambah 1 ke barangnya. Tabelnya hanya memuat barang PO: sisa, sudah di-scan, dan selisihnya.
-//   - Barang yang ikut datang padahal tidak dipesan ditambahkan lewat pencarian khusus "Barang di luar PO".
+//   - Tiap scan menambah 1 ke barangnya. Barang yang tidak ada di PO tetap diterima, ditandai "Di Luar PO"
+//     (PO tetap harus ditutup manual bila ada barang di luar PO atau jumlah lebih).
+//   - Tabelnya memuat barang PO (sisa, sudah di-scan, selisih) lalu barang di luar PO.
+//   - Barang di luar PO juga bisa dicari lewat nama di kotak "Barang di luar PO".
+//   - Kode yang sama dalam 400 ms dianggap satu scan (pembaca barcode kadang mengirim dua kali).
+const rapiKode = (v) => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** Tanda satu baris barang untuk PO terpilih `p` (atau null): di luar PO, atau lebih dari sisa PO. */
+function tandaPo(p, kode, jumlah) {
+  if (!p) return { luar: false, lebih: 0 };
+  const k = rapiKode(kode);
+  if (!(p.kode_po || p.items.map((i) => i.kode)).some((x) => rapiKode(x) === k)) return { luar: true, lebih: 0 };
+  const item = p.items.find((i) => rapiKode(i.kode) === k);
+  return { luar: false, lebih: Math.max(0, (Number(jumlah) || 0) - (item ? item.jumlah : 0)) };
+}
+
+function lencanaPo(t) {
+  if (t.luar) return '<span class="lencana s-batal">Di Luar PO</span>';
+  return t.lebih ? `<span class="lencana s-retur">lebih ${t.lebih} dari sisa PO</span>` : '';
+}
+
+/** Mengembalikan fungsi(kode): false bila kode yang sama sudah di-scan kurang dari `ms` yang lalu. */
+function penahanScanGanda(ms = 400, jam = Date.now) {
+  let akhir = { kode: null, waktu: -Infinity };
+  return (kode) => {
+    const k = rapiKode(kode); const t = jam();
+    const boleh = !(k === akhir.kode && t - akhir.waktu < ms);
+    if (boleh) akhir = { kode: k, waktu: t }; // yang diabaikan tidak memperpanjang jeda
+    return boleh;
+  };
+}
+
 function pasangScanPo({ form, badan, barisHtml, poTerbuka, daftarBarang, hitung }) {
   const panel = document.getElementById('panel-scan-po');
   if (!panel) return { aktif: () => false, segarkan() {} };
