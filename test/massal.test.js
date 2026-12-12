@@ -70,6 +70,17 @@ test('hapus bundle: isi bundle miliknya ikut terbuang, isinya tetap', async () =
   assert.strictEqual((await stok.ambilBarang(db, a)).kode, 'A1');
 });
 
+test('isi bundle yang bundlenya sudah dihapus bisa dihapus', async () => {
+  const { db, idP } = await dbUji();
+  const a = await buat(db, idP, 'A1');
+  const p = await buat(db, idP, 'Paket');
+  await produk.simpanRincian(db, p, { jenis: 'bundle', isi: 'A1 x2' });
+  await db.prepare("INSERT INTO mutasi_stok (barang_id, jumlah, jenis, pada) VALUES (?, 0, 'masuk', '2026-12-01 00:00:00')").run(p); // bundle punya riwayat
+  assert.strictEqual((await master.aksiMassal(db, [p], 'hapus', idP, 'uji')).diarsip, 1);
+  assert.strictEqual((await master.aksiMassal(db, [a], 'hapus', idP, 'uji')).diarsip, 1); // masih dirujuk isi bundle arsip
+  assert.ok(await stok.pastikanBarang(db, 'A1', idP));
+});
+
 test('pembersihan awal: barang dihapus lama dibuang/diarsip, jalan kedua tidak mengubah apa pun', async () => {
   const { db, idP } = await dbUji();
   const a = await buat(db, idP, 'A1'); const b = await buat(db, idP, 'B1', { stok: 1 });

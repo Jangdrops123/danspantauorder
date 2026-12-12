@@ -159,7 +159,8 @@ async function alasanTidakBolehHapus(db, b) {
     ['Retur ke Pemasok', "SELECT 1 AS x FROM retur_beli_item i JOIN retur_beli t ON t.id = i.retur_id WHERE i.barang_id = ? AND t.status = 'draf' LIMIT 1"],
   ];
   for (const [nama, sql] of DOKUMEN) if (await db.prepare(sql).get(b.id)) return `masih ada di dokumen yang belum selesai (${nama})`;
-  if (await db.prepare('SELECT 1 AS x FROM bundle_isi WHERE barang_id = ? LIMIT 1').get(b.id)) return 'menjadi isi bundle lain';
+  // Bundle yang sudah dihapus (diarsip untuk riwayat) tidak dihitung: tersembunyi, jadi tak bisa dilepas pengguna.
+  if (await db.prepare('SELECT 1 AS x FROM bundle_isi i JOIN barang x ON x.id = i.bundle_id AND x.dihapus_pada IS NULL WHERE i.barang_id = ? LIMIT 1').get(b.id)) return 'menjadi isi bundle lain';
   if (await db.prepare('SELECT 1 AS x FROM barang WHERE kemasan_id = ? AND dihapus_pada IS NULL LIMIT 1').get(b.id)) return 'dipakai sebagai dus barang lain';
   for (const o of await db.prepare("SELECT id FROM orders WHERE status = 'masuk'").all()) {
     if ((await stok.kebutuhanOrder(db, o.id)).has(b.id)) return 'dibutuhkan pesanan yang belum diambil';
