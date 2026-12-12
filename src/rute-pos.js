@@ -6,8 +6,8 @@ const auth = require('./auth');
 const pelanggan = require('./layanan-pelanggan');
 
 /**
- * Alamat API POS toko offline. Menu "Kasir" untuk berjualan; menu "Laporan Kasir" untuk melihat semua
- * giliran jaga dan penjualan. Membatalkan penjualan butuh kata sandi pengelola (akun admin).
+ * Alamat API POS toko offline. Menu "Kasir" untuk berjualan; menu "Riwayat Penjualan" (izin "kasir-laporan", dulu
+ * Laporan Kasir) untuk melihat semua giliran jaga dan penjualan. Membatalkan penjualan butuh kata sandi pengelola (akun admin).
  */
 function pasangRutePos(r, db, khususAdmin, butuh) {
   const id = (req) => parseInt(req.params.id, 10) || 0;
@@ -50,11 +50,11 @@ function pasangRutePos(r, db, khususAdmin, butuh) {
     if (req.lingkup !== 0 && f.perusahaan_id !== req.lingkup) { res.status(404).json({ pesan: 'Penjualan tidak ditemukan.' }); return null; }
     return f;
   };
-  r.get('/pos/jual/:id', butuh('kasir', 'kasir-laporan', 'kasir-riwayat'), async (req, res) => {
+  r.get('/pos/jual/:id', butuh('kasir', 'kasir-laporan'), async (req, res) => {
     const f = await jualSaya(req, res, { denganHpp: bolehModal(req) });
     if (!f) return undefined;
     // Kasir hanya boleh membuka fakturnya sendiri pada giliran yang sedang berjalan.
-    if (!peran.boleh(req.izin, 'kasir-laporan', 'kasir-riwayat')) {
+    if (!peran.boleh(req.izin, 'kasir-laporan')) {
       const j = await pos.jagaAktif(db, req.pengguna.id);
       if (!j || f.jaga_id !== j.id) return res.status(403).json({ pesan: 'Faktur ini bukan dari giliran jaga yang sedang berjalan.' });
     }
@@ -72,11 +72,14 @@ function pasangRutePos(r, db, khususAdmin, butuh) {
     return res.json({ faktur: f, jaga: await pos.jagaAktif(db, req.pengguna.id) });
   });
 
-  // Kasir > Riwayat Penjualan: penjualan semua tanggal. Ubah pelanggan/catatan dan batal butuh izin "kasir-riwayat-ubah"
-  // (tanpa sandi admin; giliran yang sudah ditutup juga boleh). Tanpa HPP/laba dan angka laci.
-  r.get('/pos/riwayat', butuh('kasir-riwayat'), async (req, res) => {
-    const d = await pos.daftarJual(db, { dari: req.query.dari, sampai: req.query.sampai, cari: String(req.query.cari || ''), lingkup: req.lingkup, ...bacaHalaman(req.query) });
-    res.json({ jual: d.baris, total: d.total, halaman: d.halaman, perHalaman: d.perHalaman, bolehUbah: peran.boleh(req.izin, 'kasir-riwayat-ubah') });
+  // Kasir > Riwayat Penjualan: ringkasan dan giliran jaga pada rentang tanggal, lalu penjualan per halaman.
+  // HPP / laba hanya untuk yang boleh melihat modal. Ubah pelanggan/catatan dan batal butuh izin "kasir-riwayat-ubah"
+  // (tanpa sandi admin; giliran yang sudah ditutup juga boleh).
+  r.get('/pos/riwayat', butuh('kasir-laporan'), async (req, res) => {
+    const saring = { dari: req.query.dari, sampai: req.query.sampai, cari: String(req.query.cari || ''), lingkup: req.lingkup, denganHpp: bolehModal(req) };
+    const d = await pos.daftarJual(db, { ...saring, ...bacaHalaman(req.query) });
+    res.json({ jual: d.baris, total: d.total, halaman: d.halaman, perHalaman: d.perHalaman, bolehUbah: peran.boleh(req.izin, 'kasir-riwayat-ubah'),
+      bolehHpp: bolehModal(req), ringkas: await pos.ringkasJual(db, saring), jaga: await pos.daftarJaga(db, saring) });
   });
   r.post('/pos/jual/:id/ubah', butuh('kasir-riwayat-ubah'), async (req, res) => {
     if (!await jualSaya(req, res)) return undefined;
@@ -92,20 +95,6 @@ function pasangRutePos(r, db, khususAdmin, butuh) {
   r.post('/pelanggan', butuh('pelanggan', 'kasir'), async (req, res) => res.json({ id: await pelanggan.simpan(db, 0, req.body) }));
   r.post('/pelanggan/:id', butuh('pelanggan'), async (req, res) => res.json({ id: await pelanggan.simpan(db, id(req), req.body) }));
 
-  // Laporan kasir: semua giliran jaga dan penjualan pada rentang tanggal.
-  r.get('/pos/laporan', butuh('kasir-laporan'), async (req, res) => {
-    const saring = { dari: req.query.dari, sampai: req.query.sampai, lingkup: req.lingkup };
-    const jual = await pos.daftarJual(db, { ...saring, cari: String(req.query.cari || ''), denganHpp: bolehModal(req), batas: 5000 });
-    const sah = jual.filter((j) => !j.batal_pada);
-    res.json({
-      bolehHpp: bolehModal(req), jaga: await pos.daftarJaga(db, saring), jual,
-      ringkas: {
-        transaksi: sah.length, batal: jual.length - sah.length, hargaDiubah: sah.filter((j) => j.harga_diubah).length, selisihHarga: sah.reduce((s, j) => s + (j.selisih_harga || 0), 0), nilai: sah.reduce((s, j) => s + j.total, 0), qty: sah.reduce((s, j) => s + j.total_qty, 0),
-        tunai: sah.filter((j) => j.cara_bayar === 'tunai').reduce((s, j) => s + j.total, 0), transfer: sah.filter((j) => j.cara_bayar === 'transfer').reduce((s, j) => s + j.total, 0),
-        ...(bolehModal(req) ? { hpp: sah.reduce((s, j) => s + (j.hpp || 0), 0) } : {}),
-      },
-    });
-  });
 }
 
 module.exports = { pasangRutePos };

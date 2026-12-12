@@ -29,7 +29,8 @@ const MENU = [
   ] },
   // POS toko offline: kasir berjualan langsung ke pembeli.
   { judul: 'Kasir', ikon: 'kasir', anak: [
-    ['Kasir', '#/kasir'], ['Riwayat Penjualan', '#/kasir-riwayat'], ['Pelanggan', '#/pelanggan'], ['Laporan Kasir', '#/kasir-laporan'],
+    // Riwayat Penjualan memakai alamat (dan izin) lama "kasir-laporan": halaman Laporan Kasir digabung ke sini.
+    ['Kasir', '#/kasir'], ['Riwayat Penjualan', '#/kasir-laporan'], ['Pelanggan', '#/pelanggan'],
   ] },
   { judul: 'Gudang', ikon: 'gudang', anak: [
     ['Stok Barang', '#/stok'], ['Stok Masuk', '#/stok-masuk'], ['Stok Keluar', '#/stok-keluar'], ['Riwayat Keluar-Masuk', '#/mutasi'],

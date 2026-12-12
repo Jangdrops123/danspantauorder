@@ -1,4 +1,5 @@
-// Riwayat Penjualan lewat HTTP: izin lihat dan izin ubah/batal dicek di server, dan penjualan perusahaan lain tidak tersentuh.
+// Riwayat Penjualan (gabungan dengan Laporan Kasir) lewat HTTP: izin lihat dan izin ubah/batal dicek di server,
+// ringkasan dan giliran jaga ikut, laba hanya untuk yang boleh melihat HPP, dan penjualan perusahaan lain tidak tersentuh.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -31,8 +32,8 @@ test('riwayat penjualan: lihat-saja ditolak mengubah, izin ubah boleh, perusahaa
   await new Promise((selesai, gagal) => { server.once('listening', selesai); server.once('error', gagal); });
   const asal = `http://127.0.0.1:${server.address().port}`;
   try {
-    await peran.buatPeran(db, { nama: 'Lihat', izin: ['kasir-riwayat'] });
-    await peran.buatPeran(db, { nama: 'Ubah', izin: ['kasir-riwayat', 'kasir-riwayat-ubah'] });
+    await peran.buatPeran(db, { nama: 'Lihat', izin: ['kasir-laporan'] });
+    await peran.buatPeran(db, { nama: 'Ubah', izin: ['kasir-laporan', 'kasir-riwayat-ubah'] });
     await auth.buatPengguna(db, { username: 'lihat', nama: 'Lihat Saja', sandi: 'rahasia123', peran: 'lihat' });
     await auth.buatPengguna(db, { username: 'ubah', nama: 'Boleh Ubah', sandi: 'rahasia123', peran: 'ubah' });
     await peran.buatPeran(db, { nama: 'Kasir Uji', izin: ['kasir'] });
@@ -59,6 +60,15 @@ test('riwayat penjualan: lihat-saja ditolak mengubah, izin ubah boleh, perusahaa
     assert.strictEqual(r1.isi.bolehUbah, false);
     assert.deepStrictEqual(r1.isi.jual.map((j) => j.id), [f.id]);
     assert.ok(!('hpp' in r1.isi.jual[0]));
+    assert.deepStrictEqual([r1.isi.ringkas.transaksi, r1.isi.ringkas.nilai, r1.isi.ringkas.tunai, r1.isi.ringkas.qty], [1, 5000, 5000, 1]);
+    assert.ok(!('hpp' in r1.isi.ringkas));
+    assert.strictEqual(r1.isi.jaga.length, 1);
+    assert.strictEqual(r1.isi.bolehHpp, false);
+    assert.strictEqual((await minta(lihat, '/pos/riwayat?cari=tidak-ada')).isi.ringkas.transaksi, 0); // ringkasan ikut saringan
+    assert.ok(!String((await fetch(`${asal}/api/pos/laporan`, { headers: { cookie: lihat } })).headers.get('content-type')).includes('json')); // Laporan Kasir sudah digabung
+    const bos = await masuk('bos');
+    const rb = await minta(bos, '/pos/riwayat');
+    assert.deepStrictEqual([rb.isi.bolehHpp, rb.isi.ringkas.hpp, rb.isi.jual.find((j) => j.id === f.id).hpp], [true, 6000, 3000]); // admin melihat dua perusahaan
     assert.strictEqual((await minta(lihat, `/pos/jual/${f.id}`)).status, 200);
     assert.strictEqual((await minta(lihat, `/pos/jual/${f.id}/ubah`, { catatan: 'x' })).status, 403);
     assert.strictEqual((await minta(lihat, `/pos/jual/${f.id}/batal-riwayat`, { alasan: 'salah input' })).status, 403);

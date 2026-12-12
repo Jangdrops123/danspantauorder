@@ -1,7 +1,7 @@
 // POS toko offline (Kasir).
 //   Giliran jaga: kasir menghitung uang laci saat mulai dan saat selesai; selisihnya dicatat.
 //   Penjualan  : harga bawaan dari master data (harga jual) dan BISA DIUBAH kasir per barang; harga aslinya tetap
-//                dicatat supaya perubahan terlihat di Laporan Kasir. Stok gudang langsung berkurang (toko offline masih
+//                dicatat supaya perubahan terlihat di Riwayat Penjualan. Stok gudang langsung berkurang (toko offline masih
 //                satu gudang dengan marketplace): bundle mengurangi stok isinya, dan dus tiap barang ikut keluar.
 //                Uang tunai masuk akun kas laci toko; transfer / QRIS masuk akun yang dipilih.
 //   Pembatalan : hanya selama giliran jaganya masih buka, dengan persetujuan pengelola. Faktur aslinya tidak
@@ -236,7 +236,8 @@ async function ubahJual(db, id, { pelanggan_id, pelanggan: nama = '', catatan = 
 }
 
 /** Daftar penjualan, terbaru dulu. */
-async function daftarJual(db, { jaga_id, dari = '', sampai = '', toko = '', cari = '', denganHpp = false, batas = 500, lingkup = 0, halaman, perHalaman = 50 } = {}) {
+/** Syarat WHERE penjualan (lingkup, giliran, toko, tanggal, kata cari); dipakai daftar dan ringkasannya supaya selalu sama. */
+function saringanJual({ jaga_id, dari = '', sampai = '', toko = '', cari = '', lingkup = 0 } = {}) {
   const syarat = []; const nilai = [];
   if (syaratLingkup(lingkup)) syarat.push(syaratLingkup(lingkup, 'j.'));
   if (parseInt(jaga_id, 10)) { syarat.push('j.jaga_id = ?'); nilai.push(parseInt(jaga_id, 10)); }
@@ -247,7 +248,11 @@ async function daftarJual(db, { jaga_id, dari = '', sampai = '', toko = '', cari
     syarat.push('(j.nomor ILIKE ? ESCAPE \'\' OR j.pelanggan ILIKE ? ESCAPE \'\' OR j.kasir ILIKE ? ESCAPE \'\' OR j.catatan ILIKE ? ESCAPE \'\' OR EXISTS (SELECT 1 FROM pos_jual_item i WHERE i.jual_id = j.id AND (i.kode ILIKE ? ESCAPE \'\' OR i.nama ILIKE ? ESCAPE \'\')))');
     nilai.push(`%${kata}%`, `%${kata}%`, `%${kata}%`, `%${kata}%`, `%${kata}%`, `%${kata}%`);
   }
-  const di = syarat.length ? `WHERE ${syarat.join(' AND ')}` : '';
+  return { di: syarat.length ? `WHERE ${syarat.join(' AND ')}` : '', nilai };
+}
+
+async function daftarJual(db, { denganHpp = false, batas = 500, halaman, perHalaman = 50, ...saring } = {}) {
+  const { di, nilai } = saringanJual(saring);
   const baris = (await db.prepare(`SELECT j.id, j.nomor, j.waktu, j.kasir, j.pelanggan, j.catatan, j.total, j.total_qty, j.cara_bayar, j.dibayar, j.kembali, j.batal_pada, j.batal_oleh, j.batal_alasan,
       ${denganHpp ? 'j.hpp,' : ''} (SELECT t.nama FROM toko t WHERE t.id = j.toko_id) AS toko, (SELECT a.nama FROM kas_akun a WHERE a.id = j.akun_id) AS akun,
       (SELECT string_agg(i.kode || ' x' || i.jumlah, ', ' ORDER BY i.id) FROM pos_jual_item i WHERE i.jual_id = j.id) AS barang,
@@ -260,7 +265,23 @@ async function daftarJual(db, { jaga_id, dari = '', sampai = '', toko = '', cari
   return { baris, total: (await db.prepare(`SELECT COUNT(*) AS n FROM pos_jual j ${di}`).get(...nilai)).n, halaman, perHalaman };
 }
 
-/** Daftar giliran jaga (laporan kasir), terbaru dulu, dengan angkanya masing-masing. */
+/** Angka ringkasan SEMUA penjualan yang cocok dengan saringan (bukan hanya satu halaman). Yang dibatalkan hanya dihitung jumlahnya. */
+async function ringkasJual(db, { denganHpp = false, ...saring } = {}) {
+  const { di, nilai } = saringanJual(saring);
+  const sah = 'j.batal_pada IS NULL';
+  const r = await db.prepare(`SELECT COUNT(*) FILTER (WHERE ${sah}) AS transaksi, COUNT(*) FILTER (WHERE NOT ${sah}) AS batal,
+      COALESCE(SUM(j.total) FILTER (WHERE ${sah}), 0) AS nilai, COALESCE(SUM(j.total_qty) FILTER (WHERE ${sah}), 0) AS qty,
+      COALESCE(SUM(j.total) FILTER (WHERE ${sah} AND j.cara_bayar = 'tunai'), 0) AS tunai,
+      COALESCE(SUM(j.total) FILTER (WHERE ${sah} AND j.cara_bayar = 'transfer'), 0) AS transfer,
+      COALESCE(SUM(j.hpp) FILTER (WHERE ${sah}), 0) AS hpp,
+      COUNT(*) FILTER (WHERE ${sah} AND d.n > 0) AS "hargaDiubah", COALESCE(SUM(d.selisih) FILTER (WHERE ${sah}), 0) AS "selisihHarga"
+    FROM pos_jual j LEFT JOIN LATERAL (SELECT COUNT(*) FILTER (WHERE i.harga <> i.harga_master) AS n, COALESCE(SUM((i.harga - i.harga_master) * i.jumlah), 0) AS selisih
+      FROM pos_jual_item i WHERE i.jual_id = j.id AND i.harga_master IS NOT NULL) d ON true ${di}`).get(...nilai);
+  if (!denganHpp) delete r.hpp;
+  return r;
+}
+
+/** Daftar giliran jaga (Riwayat Penjualan), terbaru dulu, dengan angkanya masing-masing. */
 async function daftarJaga(db, { dari = '', sampai = '', lingkup = 0 } = {}) {
   const syarat = []; const nilai = [];
   if (syaratLingkup(lingkup)) syarat.push(syaratLingkup(lingkup, 'j.'));
@@ -288,5 +309,5 @@ async function hppHarian(db) {
 
 module.exports = {
   CARA, tokoOffline, akunTransfer, daftarProduk, jagaAktif, ambilJaga, ringkasanJaga, mulaiJaga, selesaiJaga,
-  jual, batalJual, ubahJual, detailJual, daftarJual, daftarJaga, penjualanBulan, hppHarian,
+  jual, batalJual, ubahJual, detailJual, daftarJual, ringkasJual, daftarJaga, penjualanBulan, hppHarian,
 };
