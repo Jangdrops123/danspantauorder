@@ -32,9 +32,12 @@ async function ambilKepala(db, id) {
 
 async function detail(db, id, { denganHarga = false } = {}) {
   const t = await ambilKepala(db, id);
+  // luar_po: dokumen untuk PO, tapi barangnya tidak ada di PO itu (dihitung dari po_item, tidak disimpan).
   t.items = await db.prepare(`SELECT i.barang_id, b.kode, b.nama, i.jumlah, i.harga,
-      (SELECT l.kode FROM lokasi l WHERE l.id = b.lokasi_id) AS lokasi
-    FROM terima_item i JOIN barang b ON b.id = i.barang_id WHERE i.terima_id = ? ORDER BY i.id`).all(id);
+      (SELECT l.kode FROM lokasi l WHERE l.id = b.lokasi_id) AS lokasi,
+      (?::bigint IS NOT NULL AND NOT EXISTS (SELECT 1 FROM po_item p WHERE p.po_id = ?::bigint AND p.barang_id = i.barang_id)) AS luar_po
+    FROM terima_item i JOIN barang b ON b.id = i.barang_id WHERE i.terima_id = ? ORDER BY i.id`).all(t.po_id, t.po_id, id);
+  for (const i of t.items) i.luar_po = !!i.luar_po; // lapisan db mengembalikan 1/0
   t.total_pcs = t.items.reduce((s, i) => s + i.jumlah, 0);
   if (denganHarga) t.total_nilai = t.items.reduce((s, i) => s + i.jumlah * (i.harga || 0), 0);
   else { for (const i of t.items) delete i.harga; delete t.catatan_harga; }

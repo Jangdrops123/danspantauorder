@@ -305,7 +305,9 @@ async function terbuka(db, { denganHarga = false, perusahaan: idP = 0 } = {}) {
   const hasil = [];
   for (const p of daftar) {
     const harga = denganHarga ? await hargaPo(db, p.id) : null;
-    hasil.push({ ...p, items: (await barisItem(db, p.id)).filter((i) => i.sisa > 0).map((i) => ({ kode: i.kode, jumlah: i.sisa, ...(harga ? { harga: harga.get(i.barang_id) || '' } : {}) })) });
+    const semua = await barisItem(db, p.id);
+    // kode_po: semua barang PO (juga yang sudah lengkap), supaya scan ulang dianggap "lebih", bukan "di luar PO".
+    hasil.push({ ...p, kode_po: semua.map((i) => i.kode), items: semua.filter((i) => i.sisa > 0).map((i) => ({ kode: i.kode, jumlah: i.sisa, ...(harga ? { harga: harga.get(i.barang_id) || '' } : {}) })) });
   }
   return hasil;
 }
