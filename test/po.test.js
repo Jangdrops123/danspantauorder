@@ -63,3 +63,17 @@ test('kode_po memuat barang yang sisanya 0; luar_po per baris dokumen', async ()
   const tanpaPo = await terima.simpanDraf(db, 0, { sumber: 'lainnya', tanggal: '2026-12-04', items: [{ kode: 'C1', jumlah: 1 }], perusahaan_id: idP }, 'uji');
   assert.deepStrictEqual((await terima.detail(db, tanpaPo)).items.map((i) => i.luar_po), [false]);
 });
+
+test('ke: urutan kedatangan per PO, dokumen batal tidak dihitung', async () => {
+  const { db, idP } = await dbUji();
+  const id = await buatPo(db, idP, [{ kode: 'A1', jumlah: 3 }]);
+  const d1 = await terimaBarang(db, id, [{ kode: 'A1', jumlah: 1 }]);
+  const d2 = await terimaBarang(db, id, [{ kode: 'A1', jumlah: 1 }]);
+  await terima.batalkan(db, d1, 'salah', 'uji');
+  const d3 = await terimaBarang(db, id, [{ kode: 'A1', jumlah: 1 }]);
+  assert.strictEqual((await terima.detail(db, d2)).ke, 1);
+  assert.strictEqual((await terima.detail(db, d3)).ke, 2);
+  assert.strictEqual((await terima.detail(db, d1)).ke, null);
+  const tanpaPo = await terima.simpanDraf(db, 0, { sumber: 'lainnya', tanggal: '2026-12-04', items: [{ kode: 'A1', jumlah: 1 }], perusahaan_id: idP }, 'uji');
+  assert.strictEqual((await terima.detail(db, tanpaPo)).ke, null);
+});

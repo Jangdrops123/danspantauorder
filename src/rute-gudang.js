@@ -69,7 +69,7 @@ function pasangRuteGudang(r, db, khususAdmin, butuh, folderFoto) {
   }));
   r.get('/terima/po-terbuka', butuh('barang-masuk'), async (req, res) => res.json(await require('./layanan-po').terbuka(db, { denganHarga: bolehModal(req), perusahaan: req.lingkup })));
   r.get('/terima/barang', butuh('barang-masuk'), async (req, res) => res.json((await stok.daftarStok(db, { perusahaan: req.lingkup })).baris.filter((b) => b.aktif && b.jenis !== 'bundle').map((b) => ({ kode: b.kode, nama: b.nama, barcode: b.barcode || '' }))));
-  r.get('/terima/:id', butuh('barang-masuk'), async (req, res) => res.json(await terima.detail(db, id(req), { denganHarga: bolehModal(req) })));
+  r.get('/terima/:id', butuh('barang-masuk', 'purchase-order', 'tagihan-pemasok'), async (req, res) => res.json(await terima.detail(db, id(req), { denganHarga: bolehModal(req) })));
   // File hanya dibaca dan dikembalikan sebagai baris formulir; belum ada yang disimpan.
   r.post('/terima/baca-file', butuh('barang-masuk'), unggah.single('file'), (req, res) => {
     if (!req.file) return res.status(400).json({ pesan: 'Pilih file dulu.' });

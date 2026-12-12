@@ -42,6 +42,8 @@ async function detail(db, id, { denganHarga = false } = {}) {
   if (denganHarga) t.total_nilai = t.items.reduce((s, i) => s + i.jumlah * (i.harga || 0), 0);
   else { for (const i of t.items) delete i.harga; delete t.catatan_harga; }
   t.nama_sumber = SUMBER[t.sumber] || t.sumber;
+  // ke: kedatangan ke-berapa untuk PO-nya (dokumen batal tidak dihitung), sama dengan urutan di halaman PO.
+  t.ke = t.po_id && t.status !== 'batal' ? Number((await db.prepare("SELECT COUNT(*) AS n FROM terima WHERE po_id = ? AND status <> 'batal' AND id <= ?").get(t.po_id, t.id)).n) : null;
   t.nomor_po = t.po_id ? (await db.prepare('SELECT nomor FROM po WHERE id = ?').get(t.po_id) || {}).nomor : null;
   return t;
 }
