@@ -207,33 +207,25 @@ async function laporanKasir(db, { dari, sampai, perusahaan, denganHpp, batas, ..
       COALESCE(SUM(CASE WHEN j.batal_pada IS NULL THEN j.total END), 0) AS nilai, COALESCE(SUM(CASE WHEN j.batal_pada IS NULL THEN j.total_qty END), 0) AS qty,
       COALESCE(SUM(CASE WHEN j.batal_pada IS NULL AND j.cara_bayar = 'tunai' THEN j.total END), 0) AS tunai,
       COALESCE(SUM(CASE WHEN j.batal_pada IS NULL AND j.cara_bayar <> 'tunai' THEN j.total END), 0) AS transfer,
-      COALESCE(SUM(CASE WHEN j.batal_pada IS NULL THEN j.hpp END), 0) AS hpp, COUNT(*) AS semua,
-      SUM((j.batal_pada IS NULL AND d.n > 0)::int) AS harga_diubah, COALESCE(SUM(CASE WHEN j.batal_pada IS NULL THEN d.selisih END), 0) AS selisih_harga
-    FROM pos_jual j LEFT JOIN LATERAL (SELECT COUNT(*) FILTER (WHERE i.harga <> i.harga_master) AS n, COALESCE(SUM((i.harga - i.harga_master) * i.jumlah), 0) AS selisih
-      FROM pos_jual_item i WHERE i.jual_id = j.id AND i.harga_master IS NOT NULL) d ON true
-    WHERE ${t.sql}${L ? ` AND ${L}` : ''}${saringJual(o)}`).get(...t.nilai);
-  const ringkasan = [angka('Transaksi', r.transaksi), angka('Dibatalkan', r.batal), rupiah('Total penjualan', r.nilai), angka('Barang terjual (qty)', r.qty), rupiah('Tunai', r.tunai), rupiah('Transfer', r.transfer),
-    angka('Penjualan dengan harga diubah', r.harga_diubah), rupiah('Selisih harga diubah', r.selisih_harga)];
+      COALESCE(SUM(CASE WHEN j.batal_pada IS NULL THEN j.hpp END), 0) AS hpp, COUNT(*) AS semua ${dari_}`).get(...t.nilai);
+  const ringkasan = [angka('Transaksi', r.transaksi), angka('Dibatalkan', r.batal), rupiah('Total penjualan', r.nilai), angka('Barang terjual (qty)', r.qty), rupiah('Tunai', r.tunai), rupiah('Transfer', r.transfer)];
   if (denganHpp) ringkasan.push(rupiah('HPP', r.hpp), rupiah('Laba kotor', r.nilai - r.hpp));
   const kolom = [k('nomor', 'Nomor'), k('waktu', 'Waktu'), k('toko', 'Toko'), k('kasir', 'Kasir'), k('pelanggan', 'Pelanggan'), k('qty', 'Qty', 'angka'), k('total', 'Total', 'rupiah'), k('bayar', 'Cara bayar'), k('status', 'Status')];
-  if (denganHpp) kolom.push(k('hpp', 'HPP', 'rupiah'), k('laba', 'Laba', 'rupiah'));
+  if (denganHpp) kolom.push(k('hpp', 'HPP', 'rupiah'));
   const baris = await db.prepare(`SELECT j.nomor, substr(j.waktu, 1, 16) AS waktu, (SELECT t.nama FROM toko t WHERE t.id = j.toko_id) AS toko, j.kasir, j.pelanggan,
       j.total_qty AS qty, j.total, j.cara_bayar AS bayar, CASE WHEN j.batal_pada IS NULL THEN 'Sah' ELSE 'Batal' END AS status, j.hpp
     ${dari_} ORDER BY j.waktu DESC LIMIT ?`).all(...t.nilai, batas);
-  for (const b of baris) { if (denganHpp) b.laba = b.status === 'Sah' ? b.total - (b.hpp || 0) : null; else delete b.hpp; }
+  if (!denganHpp) for (const b of baris) delete b.hpp;
   // Rekap per giliran jaga yang dibuka di periode ini.
   const tj = saringTanggal('substr(g.buka_pada, 1, 10)', dari, sampai);
   const Lg = syaratLingkup(perusahaan, 'g.');
   const shift = await db.prepare(`SELECT g.kasir, (SELECT t.nama FROM toko t WHERE t.id = g.toko_id) AS toko, substr(g.buka_pada, 1, 16) AS buka, substr(g.tutup_pada, 1, 16) AS tutup,
       (SELECT COUNT(*) FROM pos_jual x WHERE x.jaga_id = g.id AND x.batal_pada IS NULL${saringJual(o, 'x.')}) AS transaksi,
-      (SELECT COALESCE(SUM(x.total), 0) FROM pos_jual x WHERE x.jaga_id = g.id AND x.batal_pada IS NULL${saringJual(o, 'x.')}) AS total,
-      g.uang_awal, g.uang_seharusnya, g.uang_hitung, g.selisih
+      (SELECT COALESCE(SUM(x.total), 0) FROM pos_jual x WHERE x.jaga_id = g.id AND x.batal_pada IS NULL${saringJual(o, 'x.')}) AS total, g.selisih
     FROM pos_jaga g WHERE ${tj.sql}${Lg ? ` AND ${Lg}` : ''}${saringToko(o, 'g.')} ORDER BY g.buka_pada DESC`).all(...tj.nilai);
   const rekap = { judul: 'Per kasir & giliran jaga', kolom: [{ judul: 'Kasir', format: 'teks' }, { judul: 'Toko', format: 'teks' }, { judul: 'Buka', format: 'teks' }, { judul: 'Tutup', format: 'teks' },
-    { judul: 'Transaksi', format: 'angka' }, { judul: 'Total', format: 'rupiah' },
-    { judul: 'Laci awal', format: 'rupiah' }, { judul: 'Seharusnya', format: 'rupiah' }, { judul: 'Dihitung', format: 'rupiah' }, { judul: 'Selisih laci', format: 'rupiah' }],
-  baris: shift.filter((g) => !o.pelanggan || g.transaksi > 0).map((g) => [g.kasir || '-', g.toko, g.buka, g.tutup || 'masih jaga', g.transaksi, g.total,
-    g.uang_awal, g.tutup ? g.uang_seharusnya : null, g.tutup ? g.uang_hitung : null, g.tutup ? g.selisih ?? 0 : null]) }; // giliran yang masih jaga: laci belum dihitung
+    { judul: 'Transaksi', format: 'angka' }, { judul: 'Total', format: 'rupiah' }, { judul: 'Selisih laci', format: 'rupiah' }],
+  baris: shift.filter((g) => !o.pelanggan || g.transaksi > 0).map((g) => [g.kasir || '-', g.toko, g.buka, g.tutup || 'masih jaga', g.transaksi, g.total, g.selisih ?? 0]) };
   return { ringkasan, rekap, kolom, baris, total_baris: r.semua };
 }
 

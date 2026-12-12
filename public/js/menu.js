@@ -29,7 +29,7 @@ const MENU = [
   ] },
   // POS toko offline: kasir berjualan langsung ke pembeli.
   { judul: 'Kasir', ikon: 'kasir', anak: [
-    ['Kasir', '#/kasir'], ['Riwayat Penjualan', '#/kasir-riwayat'], ['Pelanggan', '#/pelanggan'],
+    ['Kasir', '#/kasir'], ['Riwayat Penjualan', '#/kasir-riwayat'], ['Pelanggan', '#/pelanggan'], ['Laporan Kasir', '#/kasir-laporan'],
   ] },
   { judul: 'Gudang', ikon: 'gudang', anak: [
     ['Stok Barang', '#/stok'], ['Stok Masuk', '#/stok-masuk'], ['Stok Keluar', '#/stok-keluar'], ['Riwayat Keluar-Masuk', '#/mutasi'],
@@ -92,8 +92,7 @@ function menuUntukCeklis() {
 
 // Izin tindakan per kelompok menu: ikut dicentang di Hak Akses, tetapi bukan menu (tidak tampil di navigasi).
 const IZIN_TINDAKAN = {
-  // "kasir-laporan" dulu menu Laporan Kasir; kini hanya membuka tab Laporan > Penjualan Offline (kuncinya tetap supaya peran lama tidak berubah).
-  Kasir: [{ kunci: 'kasir-riwayat-ubah', nama: 'Riwayat Penjualan: ubah & batalkan' }, { kunci: 'kasir-laporan', nama: 'Laporan Penjualan Offline' }],
+  Kasir: [{ kunci: 'kasir-riwayat-ubah', nama: 'Riwayat Penjualan: ubah & batalkan' }],
 };
 
 /** Menu yang boleh dilihat akun yang sedang masuk. */
