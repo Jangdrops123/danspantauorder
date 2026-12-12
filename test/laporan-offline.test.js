@@ -51,3 +51,25 @@ test('kasir rekap per shift', async () => {
   assert.strictEqual(l.rekap.baris.length, 2);
   assert.ok(l.rekap.baris.some((b) => b.includes('Sari') && b.includes(-5000)));
 });
+
+test('kasir: laci per shift, harga diubah, dan laba per faktur (pindahan Laporan Kasir)', async () => {
+  const u = await siap();
+  const j = await u.jaga('Sari', -5000);
+  await u.db.prepare('UPDATE pos_jaga SET uang_awal = 100000, uang_seharusnya = 250000, uang_hitung = 245000 WHERE id = ?').run(j);
+  const buka = Number((await u.db.prepare("INSERT INTO pos_jaga (toko_id, kasir_id, kasir, buka_pada, uang_awal) VALUES (?, 1, 'Dewi', '2026-12-04 18:00:00', 50000)").run(u.toko)).lastInsertRowid);
+  await u.jual(j, '', [['A', 2, 100, 60]]);
+  await u.jual(buka, '', [['B', 1, 50, 20]]);
+  await u.db.prepare("UPDATE pos_jual_item SET harga_master = 120 WHERE kode = 'A'").run(); // A dijual 100, harga master 120
+  await u.jual(j, '', [['A', 1, 100, 60]], true); // batal: tidak dihitung
+  await u.db.prepare("UPDATE pos_jual_item SET harga_master = 150 WHERE harga_master IS NULL AND kode = 'A'").run();
+  const l = await lap.laporan(u.db, 'kasir', { ...HARI, denganHpp: true });
+  const judul = l.rekap.kolom.map((k) => k.judul);
+  const kol = (b, nama) => b[judul.indexOf(nama)];
+  const sari = l.rekap.baris.find((b) => b[0] === 'Sari'); const dewi = l.rekap.baris.find((b) => b[0] === 'Dewi');
+  assert.deepStrictEqual([kol(sari, 'Laci awal'), kol(sari, 'Seharusnya'), kol(sari, 'Dihitung'), kol(sari, 'Selisih laci')], [100000, 250000, 245000, -5000]);
+  assert.deepStrictEqual([kol(dewi, 'Laci awal'), kol(dewi, 'Dihitung'), kol(dewi, 'Selisih laci')], [50000, null, null]);
+  assert.strictEqual(angka(l, 'Penjualan dengan harga diubah'), 1);
+  assert.strictEqual(angka(l, 'Selisih harga diubah'), -40);
+  assert.deepStrictEqual(l.baris.map((b) => b.laba).sort(), [30, 80, null].sort());
+  assert.ok(!(await lap.laporan(u.db, 'kasir', HARI)).baris.some((b) => 'laba' in b));
+});

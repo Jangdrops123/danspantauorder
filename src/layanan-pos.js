@@ -1,7 +1,7 @@
 // POS toko offline (Kasir).
 //   Giliran jaga: kasir menghitung uang laci saat mulai dan saat selesai; selisihnya dicatat.
 //   Penjualan  : harga bawaan dari master data (harga jual) dan BISA DIUBAH kasir per barang; harga aslinya tetap
-//                dicatat supaya perubahan terlihat di Laporan Kasir. Stok gudang langsung berkurang (toko offline masih
+//                dicatat supaya perubahan terlihat di Riwayat Penjualan dan Laporan. Stok gudang langsung berkurang (toko offline masih
 //                satu gudang dengan marketplace): bundle mengurangi stok isinya, dan dus tiap barang ikut keluar.
 //                Uang tunai masuk akun kas laci toko; transfer / QRIS masuk akun yang dipilih.
 //   Pembatalan : hanya selama giliran jaganya masih buka, dengan persetujuan pengelola. Faktur aslinya tidak
@@ -260,18 +260,6 @@ async function daftarJual(db, { jaga_id, dari = '', sampai = '', toko = '', cari
   return { baris, total: (await db.prepare(`SELECT COUNT(*) AS n FROM pos_jual j ${di}`).get(...nilai)).n, halaman, perHalaman };
 }
 
-/** Daftar giliran jaga (laporan kasir), terbaru dulu, dengan angkanya masing-masing. */
-async function daftarJaga(db, { dari = '', sampai = '', lingkup = 0 } = {}) {
-  const syarat = []; const nilai = [];
-  if (syaratLingkup(lingkup)) syarat.push(syaratLingkup(lingkup, 'j.'));
-  syaratTanggal('substr(j.buka_pada, 1, 10)', dari, sampai, syarat, nilai);
-  const daftar = (await db.prepare(`SELECT j.*, (SELECT t.nama FROM toko t WHERE t.id = j.toko_id) AS toko FROM pos_jaga j
-    ${syarat.length ? `WHERE ${syarat.join(' AND ')}` : ''} ORDER BY j.id DESC LIMIT 300`).all(...nilai));
-  const hasil = [];
-  for (const j of daftar) hasil.push({ ...j, ringkas: await ringkasanJaga(db, j.id) });
-  return hasil;
-}
-
 /** Penjualan kasir satu bulan ("YYYY-MM") per toko, untuk Laba Penjualan. Yang dibatalkan tidak ikut. */
 async function penjualanBulan(db, bulan, tokoId = 0, lingkup = 0) {
   return db.prepare(`SELECT j.toko_id, (SELECT t.nama FROM toko t WHERE t.id = j.toko_id) AS toko, COUNT(*) AS transaksi,
@@ -288,5 +276,5 @@ async function hppHarian(db) {
 
 module.exports = {
   CARA, tokoOffline, akunTransfer, daftarProduk, jagaAktif, ambilJaga, ringkasanJaga, mulaiJaga, selesaiJaga,
-  jual, batalJual, ubahJual, detailJual, daftarJual, daftarJaga, penjualanBulan, hppHarian,
+  jual, batalJual, ubahJual, detailJual, daftarJual, penjualanBulan, hppHarian,
 };

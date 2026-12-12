@@ -6,8 +6,8 @@ const auth = require('./auth');
 const pelanggan = require('./layanan-pelanggan');
 
 /**
- * Alamat API POS toko offline. Menu "Kasir" untuk berjualan; menu "Laporan Kasir" untuk melihat semua
- * giliran jaga dan penjualan. Membatalkan penjualan butuh kata sandi pengelola (akun admin).
+ * Alamat API POS toko offline. Menu "Kasir" untuk berjualan; "Riwayat Penjualan" untuk penjualan yang sudah lewat
+ * (rekap per giliran jaga ada di Laporan > Penjualan Offline). Membatalkan penjualan butuh kata sandi pengelola (akun admin).
  */
 function pasangRutePos(r, db, khususAdmin, butuh) {
   const id = (req) => parseInt(req.params.id, 10) || 0;
@@ -91,21 +91,6 @@ function pasangRutePos(r, db, khususAdmin, butuh) {
   r.get('/pelanggan', butuh('pelanggan', 'kasir', 'kasir-riwayat-ubah'), async (req, res) => res.json(await pelanggan.daftar(db, { cari: String(req.query.cari || '') })));
   r.post('/pelanggan', butuh('pelanggan', 'kasir'), async (req, res) => res.json({ id: await pelanggan.simpan(db, 0, req.body) }));
   r.post('/pelanggan/:id', butuh('pelanggan'), async (req, res) => res.json({ id: await pelanggan.simpan(db, id(req), req.body) }));
-
-  // Laporan kasir: semua giliran jaga dan penjualan pada rentang tanggal.
-  r.get('/pos/laporan', butuh('kasir-laporan'), async (req, res) => {
-    const saring = { dari: req.query.dari, sampai: req.query.sampai, lingkup: req.lingkup };
-    const jual = await pos.daftarJual(db, { ...saring, cari: String(req.query.cari || ''), denganHpp: bolehModal(req), batas: 5000 });
-    const sah = jual.filter((j) => !j.batal_pada);
-    res.json({
-      bolehHpp: bolehModal(req), jaga: await pos.daftarJaga(db, saring), jual,
-      ringkas: {
-        transaksi: sah.length, batal: jual.length - sah.length, hargaDiubah: sah.filter((j) => j.harga_diubah).length, selisihHarga: sah.reduce((s, j) => s + (j.selisih_harga || 0), 0), nilai: sah.reduce((s, j) => s + j.total, 0), qty: sah.reduce((s, j) => s + j.total_qty, 0),
-        tunai: sah.filter((j) => j.cara_bayar === 'tunai').reduce((s, j) => s + j.total, 0), transfer: sah.filter((j) => j.cara_bayar === 'transfer').reduce((s, j) => s + j.total, 0),
-        ...(bolehModal(req) ? { hpp: sah.reduce((s, j) => s + (j.hpp || 0), 0) } : {}),
-      },
-    });
-  });
 }
 
 module.exports = { pasangRutePos };
