@@ -21,7 +21,7 @@ HAL.rijek = {
 
     const gambar = () => {
       const r = d.ringkas;
-      const kartu = (k, label, kelas = '') => `<div class="angka ${r[k].pcs && kelas ? kelas : ''}"><b>${r[k].pcs}</b><span>${label}${d.bolehNilai && r[k].nilai ? `<br>${rp(r[k].nilai)}` : ''}</span></div>`;
+      const kartu = (k, label, kelas = '') => `<div class="angka ${r[k].pcs && kelas ? kelas : ''}"><b>${r[k].pcs}</b><span>${label}</span>${d.bolehNilai && r[k].nilai ? `<div class="ket">${rp(r[k].nilai)}</div>` : ''}</div>`;
       document.getElementById('kartu-rijek').innerHTML = `<div class="kisi">
         ${kartu('baru', 'Menunggu keputusan (pcs)', 'angka-kuning')}
         ${kartu('diperbaiki', 'Diperbaiki, kembali ke stok', 'angka-hijau')}

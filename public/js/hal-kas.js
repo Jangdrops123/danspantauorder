@@ -32,9 +32,10 @@ HAL['kas-bank'] = {
       document.getElementById('kartu-kas').innerHTML = d.akun.length ? `<div class="kisi">
         <div class="angka ${total < 0 ? 'angka-merah' : 'angka-hijau'}"><b>${rp(total)}</b><span>Total saldo (${aktif.length} akun)</span></div>
         ${d.akun.map((a) => `<div class="angka ${a.saldo < 0 ? 'angka-merah' : ''}" ${a.aktif ? '' : 'style="opacity:.5"'}>
-          <b>${rp(a.saldo)}</b><span>${esc(a.nama)}${banyakPerusahaan() || a.bersama ? ` <span class="lencana ${a.bersama ? 's-dikirim' : 's-siap'}">${esc(a.pemilik || '')}</span>` : ''}<br>${esc(a.nama_jenis)}${a.nomor ? ` · <span class="mono">${esc(a.nomor)}</span>` : ''}${a.aktif ? '' : ' · nonaktif'}
-          ${a.bersama ? a.bagian.map((b) => `<br><span class="kecil-teks ${b.saldo < 0 ? 'galat' : ''}">${esc(b.nama)}: <b>${rp(b.saldo)}</b>${b.saldo < 0 ? ' (memakai uang perusahaan lain)' : ''}</span>`).join('') : ''}
-          ${admin ? `<br><button class="tombol kecil" data-ubah-akun="${a.id}" style="margin-top:6px">Ubah</button>` : ''}</span></div>`).join('')}
+          <b>${rp(a.saldo)}</b><span>${esc(a.nama)}${banyakPerusahaan() || a.bersama ? ` <span class="lencana ${a.bersama ? 's-dikirim' : 's-siap'}">${esc(a.pemilik || '')}</span>` : ''}</span>
+          <div class="ket">${esc(a.nama_jenis)}${a.nomor ? ` · <span class="mono">${esc(a.nomor)}</span>` : ''}${a.aktif ? '' : ' · nonaktif'}
+          ${a.bersama ? a.bagian.map((b) => `<br><span class="${b.saldo < 0 ? 'galat' : ''}">${esc(b.nama)}: <b>${rp(b.saldo)}</b>${b.saldo < 0 ? ' (memakai uang perusahaan lain)' : ''}</span>`).join('') : ''}
+          ${admin ? `<br><button class="tombol kecil" data-ubah-akun="${a.id}" style="margin-top:6px">Ubah</button>` : ''}</div></div>`).join('')}
       </div>` : `<div class="peringatan kuning"><div><b>Belum ada akun.</b> ${admin ? 'Buat dulu akun kas atau rekening bank, lengkap dengan saldo awalnya.' : 'Minta admin membuat akun kas atau rekening bank.'}</div></div>`;
       const pilih = document.getElementById('saring-akun');
       pilih.innerHTML = `<option value="">Semua akun</option>${d.akun.map((a) => `<option value="${a.id}">${esc(a.nama)}</option>`).join('')}`;

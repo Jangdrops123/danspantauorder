@@ -26,7 +26,7 @@ HAL['transfer-stok'] = {
         <div class="kisi">
           <div class="angka ${perlu ? 'angka-kuning' : ''}"><b>${perlu}</b><span>Menunggu tindakan di sini</span></div>
           <div class="angka"><b>${d.baris.filter((t) => t.status === 'dikirim').length}</b><span>Dalam perjalanan</span></div>
-          ${d.antar.map((x) => `<div class="angka"><b>${rp(x.nilai)}</b><span>Nilai barang diterima ${esc(x.ke)} dari ${esc(x.dari)}<br>(${x.transfer} transfer)</span></div>`).join('')}
+          ${d.antar.map((x) => `<div class="angka"><b>${rp(x.nilai)}</b><span>Nilai barang diterima ${esc(x.ke)} dari ${esc(x.dari)}</span><div class="ket">${x.transfer} transfer</div></div>`).join('')}
         </div>`;
       document.getElementById('saring-transfer').innerHTML = pilSaring([['', 'Semua'], ...Object.entries(d.status)], st.status);
       const pg = potongLayar('transfer-stok', d.baris, gambar);

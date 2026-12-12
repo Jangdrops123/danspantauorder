@@ -56,7 +56,7 @@ html[data-tema="kosmik"] .kartu, html[data-tema="kosmik"] .angka, html[data-tema
 }
 html[data-tema="kosmik"] .kartu-masuk { background: linear-gradient(rgba(27, 11, 48, .96), rgba(22, 8, 40, .96)) padding-box, var(--tepi-neon) border-box; box-shadow: 0 0 60px rgba(255, 61, 154, .25); }
 html[data-tema="kosmik"] a.angka:hover, html[data-tema="kosmik"] .kpi a:hover { box-shadow: 0 0 28px rgba(255, 61, 154, .35); }
-html[data-tema="kosmik"] .angka b, html[data-tema="kosmik"] .kpi .nilai, html[data-tema="kosmik"] .tahap .jumlah { text-shadow: 0 0 18px rgba(255, 140, 196, .55); }
+html[data-tema="kosmik"] .angka > b, html[data-tema="kosmik"] .kpi .nilai, html[data-tema="kosmik"] .tahap .jumlah { text-shadow: 0 0 18px rgba(255, 140, 196, .55); }
 
 /* Kartu angka di Beranda: tiap kartu punya planet sendiri */
 html[data-tema="kosmik"] .kpi a { position: relative; overflow: hidden; min-height: 150px; }

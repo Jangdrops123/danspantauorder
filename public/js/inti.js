@@ -51,7 +51,8 @@ function ketSaldo(a) {
 }
 
 function rp(n) {
-  return `Rp${Math.round(Number(n) || 0).toLocaleString('id-ID')}`;
+  // U+2060 (penyambung tak terlihat) sesudah minus: peramban tidak memotong "Rp-" dari angkanya.
+  return `Rp${Math.round(Number(n) || 0).toLocaleString('id-ID').replace('-', '-\u2060')}`;
 }
 
 const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
