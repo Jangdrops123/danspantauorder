@@ -27,3 +27,20 @@ test('jagaForm: kotor setelah input, bersih setelah disimpan', () => {
   dengar.change(); form.isConnected = false; // form sudah diganti → tidak dihitung
   assert.strictEqual(ctx.bolehTinggalkan(), true);
 });
+
+test('kolomBerubah: hanya bila isinya beda dari nilai awal / terakhir disimpan', () => {
+  const ctx = { confirm: () => false, addEventListener: () => {} };
+  vm.runInNewContext(fs.readFileSync('public/js/jaga-isian.js', 'utf8'), ctx);
+  const teks = (value, defaultValue) => ({ type: 'text', value, defaultValue });
+  assert.strictEqual(ctx.kolomBerubah(teks('', '')), false);
+  assert.strictEqual(ctx.kolomBerubah(teks('50000', '')), true);
+  assert.strictEqual(ctx.kolomBerubah(teks('', '')), false); // form scan yang dikosongkan sendiri sesudah scan
+  assert.strictEqual(ctx.kolomBerubah({ ...teks('x', ''), disabled: true }), false);
+  assert.strictEqual(ctx.kolomBerubah({ type: 'hidden', value: '5', defaultValue: '' }), false);
+  assert.strictEqual(ctx.kolomBerubah({ type: 'checkbox', checked: true, defaultChecked: false }), true);
+  const pilih = (terpilih, awal) => ({ type: 'select-one', selectedIndex: terpilih, options: [0, 1, 2].map((i) => ({ defaultSelected: i === awal })) });
+  assert.strictEqual(ctx.kolomBerubah(pilih(0, -1)), false); // tanpa pilihan awal: yang pertama
+  assert.strictEqual(ctx.kolomBerubah(pilih(2, -1)), true);
+  assert.strictEqual(ctx.kolomBerubah(pilih(1, 1)), false);
+  assert.strictEqual(ctx.kolomBerubah({ type: 'select-one', selectedIndex: -1, options: [] }), false);
+});

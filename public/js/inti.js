@@ -37,6 +37,7 @@ async function api(url, opsi = {}) {
   const isi = await jawab.json().catch(() => ({}));
   if (jawab.status === 401 && SAYA) { location.reload(); throw new Error('Sesi habis.'); }
   if (!jawab.ok) throw new Error(isi.pesan || `Gagal (${jawab.status}).`);
+  if (o.method !== 'GET' && typeof tandaiTersimpan === 'function') tandaiTersimpan(); // simpan berhasil: isian form tidak lagi "belum disimpan"
   return isi;
 }
 
