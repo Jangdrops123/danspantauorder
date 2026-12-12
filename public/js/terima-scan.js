@@ -1,8 +1,6 @@
-// Mode scan untuk dokumen Barang Masuk yang memenuhi PO.
+// Scan barang untuk dokumen Barang Masuk yang memenuhi PO; hasilnya langsung ke tabel daftar barang.
 //   - Tiap scan menambah 1 ke barangnya. Barang yang tidak ada di PO tetap diterima, ditandai "Di Luar PO"
 //     (PO tetap harus ditutup manual bila ada barang di luar PO atau jumlah lebih).
-//   - Tabelnya memuat barang PO (sisa, sudah di-scan, selisih) lalu barang di luar PO.
-//   - Barang di luar PO juga bisa dicari lewat nama di kotak "Barang di luar PO".
 //   - Kode yang sama dalam 400 ms dianggap satu scan (pembaca barcode kadang mengirim dua kali).
 const rapiKode = (v) => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();
 
@@ -43,22 +41,18 @@ function penahanScanGanda(ms = 400, jam = Date.now) {
 function pasangScanPo({ form, badan, barisHtml, poTerbuka, daftarBarang, hitung }) {
   const panel = document.getElementById('panel-scan-po');
   if (!panel) return { aktif: () => false, segarkan() {} };
-  const isi = document.getElementById('isi-scan-po');
   const tombol = document.getElementById('mulai-scan-po');
   const masukan = document.getElementById('input-scan-po');
   const pesan = document.getElementById('pesan-scan-po');
-  const tabel = document.getElementById('tabel-scan-po');
-  const cariLuar = document.getElementById('cari-luar-po');
   let aktif = false;
 
-  const rapi = (v) => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();
   const po = () => (form.po_id ? poTerbuka.find((x) => String(x.id) === form.po_id.value) : null);
-  const barisUntuk = (kode) => [...badan.querySelectorAll('tr')].find((tr) => rapi(tr.querySelector('[name=kode]').value) === rapi(kode));
+  const barisUntuk = (kode) => [...badan.querySelectorAll('tr')].find((tr) => rapiKode(tr.querySelector('[name=kode]').value) === rapiKode(kode));
   const jumlahDi = (tr) => (tr ? Number(tr.querySelector('[name=jumlah]').value) || 0 : 0);
   /** Kode barang dari yang di-scan: barcode dicocokkan dulu, lalu kode. Yang tidak dikenal dikembalikan apa adanya. */
   const kodeDari = (teks) => {
-    const k = rapi(teks);
-    const b = daftarBarang.find((x) => (x.barcode && rapi(x.barcode) === k)) || daftarBarang.find((x) => rapi(x.kode) === k);
+    const k = rapiKode(teks);
+    const b = daftarBarang.find((x) => (x.barcode && rapiKode(x.barcode) === k)) || daftarBarang.find((x) => rapiKode(x.kode) === k);
     return b ? b.kode : String(teks).replace(/\s+/g, ' ').trim();
   };
   const tampil = (warna, teks) => { pesan.innerHTML = `<div class="peringatan ${warna}"><div>${esc(teks)}</div></div>`; };
@@ -66,26 +60,11 @@ function pasangScanPo({ form, badan, barisHtml, poTerbuka, daftarBarang, hitung 
   const gambar = () => {
     const p = po();
     const bisa = !!(p && p.items.length);
-    panel.hidden = !bisa;
+    tombol.hidden = !bisa;
     if (!bisa) aktif = false;
-    isi.hidden = !aktif;
-    tombol.textContent = aktif ? 'Selesai scan' : 'Mulai scan';
-    tombol.classList.toggle('utama', !aktif);
-    if (!aktif) return;
-    // Selain sisa PO: barang di luar PO dan barang PO yang sisanya sudah 0 (tampil dengan lencananya).
-    const dalam = new Set(p.items.map((i) => rapi(i.kode)));
-    const luar = [...badan.querySelectorAll('tr')].map((tr) => ({ kode: tr.querySelector('[name=kode]').value.trim(), jumlah: jumlahDi(tr) }))
-      .filter((x) => x.kode && x.jumlah > 0 && !dalam.has(rapi(x.kode)));
-    const lencana = (scan, sisa) => (scan === 0 ? '<span class="lencana s-dikirim">belum</span>'
-      : scan < sisa ? `<span class="lencana s-packing">kurang ${sisa - scan}</span>`
-        : scan === sisa ? '<span class="lencana s-selesai">lengkap</span>' : `<span class="lencana s-retur">lebih ${scan - sisa}</span>`);
-    const total = p.items.reduce((s, i) => s + jumlahDi(barisUntuk(i.kode)), 0);
-    tabel.innerHTML = `<table>
-      <tr><th>Barang di PO</th><th class="kanan">Sisa di PO</th><th class="kanan">Sudah di-scan</th><th>Keadaan</th></tr>
-      ${p.items.map((i) => { const n = jumlahDi(barisUntuk(i.kode)); return `<tr><td>${kodeBerfoto(i.kode)}</td><td class="kanan">${i.jumlah}</td><td class="kanan"><b class="stok-angka">${n}</b></td><td>${lencana(n, i.jumlah)}</td></tr>`; }).join('')}
-      ${luar.map((x) => `<tr><td>${kodeBerfoto(x.kode)} ${lencanaPo(tandaPo(p, x.kode, x.jumlah))}</td><td class="kanan">-</td><td class="kanan"><b class="stok-angka">${x.jumlah}</b></td><td></td></tr>`).join('')}
-      <tr><th>Total barang PO</th><th class="kanan">${p.items.reduce((s, i) => s + i.jumlah, 0)}</th><th class="kanan">${total}</th><th></th></tr>
-    </table>`;
+    panel.hidden = !aktif;
+    tombol.textContent = aktif ? 'Selesai scan' : 'Scan barang';
+    tombol.classList.toggle('utama', aktif);
   };
 
   tombol.onclick = () => {
@@ -108,20 +87,25 @@ function pasangScanPo({ form, badan, barisHtml, poTerbuka, daftarBarang, hitung 
     const p = po();
     if (!p) return;
     const kode = kodeDari(teks);
-    const item = p.items.find((i) => rapi(i.kode) === rapi(kode));
+    const item = p.items.find((i) => rapiKode(i.kode) === rapiKode(kode));
     let tr = barisUntuk(kode);
-    if (!tr) { badan.insertAdjacentHTML('beforeend', barisHtml(item ? { kode: item.kode, harga: item.harga } : { kode })); tr = badan.lastElementChild; }
+    if (!tr) {
+      // Baris kosong dipakai dulu; kalau tidak ada, tambah baris baru.
+      tr = [...badan.children].find((x) => !x.querySelector('[name=kode]').value.trim());
+      if (tr) tr.outerHTML = barisHtml(item ? { kode: item.kode, harga: item.harga } : { kode });
+      else badan.insertAdjacentHTML('beforeend', barisHtml(item ? { kode: item.kode, harga: item.harga } : { kode }));
+      tr = barisUntuk(kode);
+    }
     const n = jumlahDi(tr) + 1;
     tr.querySelector('[name=jumlah]').value = n;
     const sisa = item ? item.jumlah : 0;
     // Barang di luar PO tetap diterima (info saja, scan bisa lanjut); PO-nya nanti ditutup manual.
     if (tandaPo(p, kode, n).luar) {
       bunyi('awas');
-      tampil('kuning', daftarBarang.some((b) => rapi(b.kode) === rapi(kode)) ? `${kode} ditambahkan sebagai barang di luar PO.` : `${kode} barang baru, dibuat saat posting.`);
+      tampil('kuning', daftarBarang.some((b) => rapiKode(b.kode) === rapiKode(kode)) ? `${kode} ditambahkan sebagai barang di luar PO.` : `${kode} barang baru, dibuat saat posting.`);
     } else if (n > sisa) { bunyi('awas'); tampil('kuning', `${kode}: ${n}, melebihi sisa PO (${sisa}).`); }
     else { bunyi('ok'); tampil('hijau', `${kode}: ${n} dari ${sisa}`); }
     hitung();
-    gambar();
   };
   // Enter di kotak scan tidak boleh ikut menyimpan formulir.
   const bolehScan = penahanScanGanda();
@@ -133,28 +117,6 @@ function pasangScanPo({ form, badan, barisHtml, poTerbuka, daftarBarang, hitung 
     if (teks.trim() && bolehScan(kodeDari(teks))) scan(teks);
   });
 
-  const tambahLuar = () => {
-    const p = po();
-    const kode = kodeDari(cariLuar.value);
-    if (!p || !kode) return;
-    if (!tandaPo(p, kode, 0).luar) { tampil('kuning', `${kode} ada di PO ini. Scan saja barangnya.`); return; }
-    const tr = barisUntuk(kode);
-    if (tr) tr.querySelector('[name=jumlah]').value = jumlahDi(tr) + 1;
-    else badan.insertAdjacentHTML('beforeend', barisHtml({ kode, jumlah: 1 }));
-    cariLuar.value = '';
-    tampil('kuning', `${kode} ditambahkan sebagai barang di luar PO. Ubah jumlahnya di daftar barang di bawah.`);
-    hitung();
-    gambar();
-  };
-  document.getElementById('tambah-luar-po').onclick = tambahLuar;
-  // Pencarian keyboard: hanya barang yang TIDAK ada di PO ini yang ditawarkan.
-  pasangCariBarang(cariLuar, {
-    barang: () => { const p = po(); const dalam = new Set(p ? (p.kode_po || []).map((k) => rapi(k)) : []); return daftarBarang.filter((b) => !dalam.has(rapi(b.kode))); },
-    pilih: (b) => { cariLuar.value = b.kode; tambahLuar(); },
-  });
-
-  badan.addEventListener('input', gambar);
-  badan.addEventListener('click', () => setTimeout(gambar, 0)); // baris dihapus
   if (form.po_id) form.po_id.addEventListener('change', () => { aktif = false; pesan.innerHTML = ''; gambar(); });
   gambar();
   return { aktif: () => aktif, segarkan: gambar };

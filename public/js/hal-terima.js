@@ -59,17 +59,19 @@ HAL['barang-masuk'] = {
       // Draf yang PO-nya sudah tidak terbuka tetap menampilkan PO itu supaya tidak terlepas diam-diam.
       if (dok && dok.po_id && !poTerbuka.some((p) => p.id === dok.po_id)) poTerbuka.unshift({ id: dok.po_id, nomor: dok.nomor_po, pemasok: dok.pemasok || '', items: [] });
       const harga = info.bolehHarga;
+      // Satu tabel: data PO (dipesan, sudah datang, sisa) diisi hitung() menurut PO terpilih, isian datang sekarang dan harga.
       const barisHtml = (it = {}) => `<tr>
-        <td><input name="kode" value="${esc(it.kode || '')}" placeholder="Kode barang" maxlength="80" aria-label="Kode barang"><span class="tanda-po"></span></td>
-        <td style="width:120px"><input name="jumlah" type="number" min="1" value="${esc(it.jumlah || '')}" aria-label="Jumlah"></td>
-        ${harga ? `<td style="width:160px"><input name="harga" type="number" min="1" value="${esc(it.harga || '')}" placeholder="kosong = tetap" aria-label="Harga beli per pcs"></td>` : ''}
+        <td><input name="kode" value="${esc(it.kode || '')}" placeholder="Kode barang" maxlength="80" aria-label="Kode barang"></td>
+        <td class="kanan kol-po" data-po="dipesan"></td><td class="kanan kol-po" data-po="diterima"></td><td class="kanan kol-po" data-po="sisa"></td>
+        <td style="width:120px"><input name="jumlah" type="number" min="1" value="${esc(it.jumlah || '')}" aria-label="Datang sekarang"></td>
+        ${harga ? `<td style="width:160px"><input name="harga" type="number" min="1" value="${esc(it.harga || '')}" placeholder="kosong = tetap" aria-label="Harga beli per pcs"><small class="redup harga-po"></small></td><td class="kanan" data-subtotal></td>` : ''}
+        <td class="kol-po"><span class="tanda-po"></span></td>
         <td style="width:44px"><button type="button" class="tombol kecil" data-buang title="Hapus baris" aria-label="Hapus baris">×</button></td></tr>`;
       isi.innerHTML = `
         ${kepala(dok ? 'Lanjutkan draf barang masuk' : 'Barang masuk baru', 'Simpan sebagai draf dulu kalau belum yakin. Stok baru bertambah saat diposting.')}
         <form id="form-terima">
           <div class="kartu">
             ${poTerbuka.length ? `<label>Untuk PO (opsional)<select name="po_id"><option value="">— bukan dari PO —</option>${poTerbuka.map((p) => `<option value="${p.id}" ${dok && dok.po_id === p.id ? 'selected' : ''}>${esc(p.nomor)} · ${esc(p.pemasok)}${p.induk_nomor ? ` · susulan dari ${esc(p.induk_nomor)}` : ''}</option>`).join('')}</select></label>
-            <div id="ringkas-po"></div>
             <p class="redup kecil-teks" style="margin-top:-6px">Memilih PO mengisi pemasok, sisa barang yang belum datang, dan harga belinya. Kalau harga saat barang datang berbeda dari PO, ubah di sini; perubahannya ditampilkan dulu untuk disetujui sebelum diposting.</p>` : ''}
             <div class="baris">
               <label>Tanggal datang<input name="tanggal" type="date" required value="${esc(dok ? dok.tanggal : hariIniTeks())}"></label>
@@ -79,28 +81,21 @@ HAL['barang-masuk'] = {
             </div>
             <label>Catatan (opsional)<input name="catatan" maxlength="300" value="${esc(dok ? dok.catatan || '' : '')}"></label>
           </div>
-          <div class="kartu" id="panel-scan-po" hidden>
-            <div class="kepala-kartu"><h2>Scan barang sesuai PO</h2><button type="button" class="tombol kecil utama" id="mulai-scan-po">Mulai scan</button></div>
-            <p class="redup kecil-teks">Scan barcode atau kode tiap barang yang datang. Hanya barang yang ada di PO ini yang diterima; tiap scan menambah 1.</p>
-            <div id="isi-scan-po" hidden>
-              <input id="input-scan-po" class="scan-po" placeholder="Scan barcode / kode barang di sini…" autocomplete="off" aria-label="Scan barang PO">
-              <div id="pesan-scan-po" style="margin-top:10px"></div>
-              <div class="bungkus-tabel" id="tabel-scan-po"></div>
-              <div class="baris" style="margin-top:12px;align-items:flex-end">
-                <label style="flex:1">Barang di luar PO <span class="redup kecil-teks">(ikut datang padahal tidak dipesan)</span><input id="cari-luar-po" maxlength="80" placeholder="Cari SKU / Kode Item / barcode, lalu Enter" autocomplete="off"></label>
-                <button type="button" class="tombol" id="tambah-luar-po">+ Tambah di luar PO</button>
-              </div>
-            </div>
-          </div>
           <div class="kartu">
             <div class="kepala-kartu"><h2>Daftar barang</h2>
-              <div><button type="button" class="tombol kecil" id="tambah-baris">+ Baris</button>
+              <div><button type="button" class="tombol kecil" id="mulai-scan-po" hidden>Scan barang</button>
+                <button type="button" class="tombol kecil" id="tambah-baris">+ Baris</button>
                 <button type="button" class="tombol kecil" id="isi-file">Isi dari file</button><input type="file" id="file-terima" accept=".xlsx,.xls,.csv" hidden></div></div>
+            <div id="panel-scan-po" hidden style="margin-bottom:10px">
+              <input id="input-scan-po" class="scan-po" placeholder="Scan barcode / kode barang di sini…" autocomplete="off" aria-label="Scan barang">
+              <p class="redup kecil-teks" style="margin:6px 0 0">Tiap scan menambah 1 di baris barangnya. Barang yang tidak ada di PO masuk sebagai baris baru bertanda Di Luar PO.</p>
+              <div id="pesan-scan-po" style="margin-top:8px"></div>
+            </div>
             <p class="redup kecil-teks">Kode yang belum ada di daftar stok otomatis menjadi barang baru.${harga ? ' HPP barang dihitung ulang sebagai rata-rata stok lama dan barang yang baru datang; pesanan yang sudah dikirim tetap memakai HPP lama.' : ''}</p>
             <div class="kasir-cari" style="margin-bottom:10px"><input id="cari-terima" placeholder="Cari barang: SKU / Kode Item / barcode, lalu Enter" aria-label="Cari barang"></div>
             <p class="redup kecil-teks" style="margin:-4px 0 8px">Enter cari / pilih · ↑/↓ pilih baris · ketik angka untuk mengubah jumlah · ${harga ? 'F4 ubah harga · ' : ''}Delete hapus baris · F2 pemasok · F8 simpan · Tab ke Jumlah${harga ? ' / Harga' : ''}, Enter kembali ke pencarian</p>
-            <div class="bungkus-tabel"><table>
-              <thead><tr><th>Kode barang</th><th>Jumlah (pcs)</th>${harga ? '<th>Harga beli / pcs (Rp)</th>' : ''}<th></th></tr></thead>
+            <div class="bungkus-tabel"><table id="tabel-terima" class="tanpa-po">
+              <thead><tr><th>Kode barang</th><th class="kanan kol-po">Dipesan</th><th class="kanan kol-po">Sudah datang</th><th class="kanan kol-po">Sisa</th><th>Datang sekarang (pcs)</th>${harga ? '<th>Harga beli / pcs (Rp)</th><th class="kanan">Subtotal</th>' : ''}<th class="kol-po">Tanda</th><th></th></tr></thead>
               <tbody id="baris-terima">${(dok ? dok.items : [{}, {}, {}]).map(barisHtml).join('')}</tbody>
             </table></div>
             <p id="jumlah-terima" class="redup" style="margin:10px 0 0"></p>
@@ -115,47 +110,42 @@ HAL['barang-masuk'] = {
         </form>`;
       const badan = document.getElementById('baris-terima');
       const galat = document.getElementById('galat-terima');
+      const poDipilih = () => { const fp = document.getElementById('form-terima'); return fp && fp.po_id ? poTerbuka.find((x) => String(x.id) === fp.po_id.value) || null : null; };
+      const itemPo = (p, kode) => (p ? p.items.find((i) => rapiKode(i.kode) === rapiKode(kode)) : null);
+      // Baris barang PO yang datang sekarang-nya kosong / 0 = belum datang, tidak ikut disimpan.
       const kumpulkan = () => [...badan.querySelectorAll('tr')].map((tr) => ({
         kode: tr.querySelector('[name=kode]').value.trim(), jumlah: Number(tr.querySelector('[name=jumlah]').value),
         harga: harga ? tr.querySelector('[name=harga]').value : '',
-      })).filter((b) => b.kode && !(scanPo && scanPo.aktif() && !b.jumlah)); // mode scan: barang PO yang belum di-scan tidak ikut
-      let scanPo = null;
+      })).filter((b) => b.kode && !(b.jumlah <= 0 && itemPo(poDipilih(), b.kode)));
       const hitung = () => {
-        const b = kumpulkan();
-        const pcs = b.reduce((s, x) => s + (x.jumlah || 0), 0);
-        const nilai = b.reduce((s, x) => s + (x.jumlah || 0) * (Number(x.harga) || 0), 0);
-        document.getElementById('jumlah-terima').textContent = `${b.length} jenis barang, ${pcs} pcs${harga && nilai ? `, nilai ${rp(nilai)}` : ''}`;
-        // Lencana "Di Luar PO" / "lebih N dari sisa PO" tiap baris, menurut PO yang sedang dipilih.
-        const fp = document.getElementById('form-terima');
-        const p = fp && fp.po_id ? poTerbuka.find((x) => String(x.id) === fp.po_id.value) : null;
+        const p = poDipilih();
+        document.getElementById('tabel-terima').classList.toggle('tanpa-po', !p);
         for (const tr of badan.querySelectorAll('tr')) {
           const kode = tr.querySelector('[name=kode]').value;
-          tr.querySelector('.tanda-po').innerHTML = kode.trim() ? lencanaPo(tandaPo(p, kode, tr.querySelector('[name=jumlah]').value)) : '';
+          const jumlah = Number(tr.querySelector('[name=jumlah]').value) || 0;
+          const i = itemPo(p, kode);
+          const sel = (nama, nilai) => { tr.querySelector(`[data-po=${nama}]`).textContent = nilai; };
+          sel('dipesan', i ? i.dipesan : '-'); sel('diterima', i ? i.diterima : '-'); sel('sisa', i ? i.jumlah : '-');
+          tr.querySelector('.tanda-po').innerHTML = kode.trim() ? lencanaPo(tandaPo(p, kode, jumlah)) : '';
+          if (harga) {
+            const h = Number(tr.querySelector('[name=harga]').value) || 0;
+            tr.querySelector('[data-subtotal]').textContent = jumlah && h ? rp(jumlah * h) : '-';
+            tr.querySelector('.harga-po').textContent = i && i.harga && h && h !== Number(i.harga) ? `PO: ${rp(i.harga)}` : '';
+          }
         }
+        const b = kumpulkan();
+        const pcs = (xs) => xs.reduce((s, x) => s + (x.jumlah || 0), 0);
+        const nilai = b.reduce((s, x) => s + (x.jumlah || 0) * (Number(x.harga) || 0), 0);
+        const luar = b.filter((x) => tandaPo(p, x.kode, x.jumlah).luar);
+        document.getElementById('jumlah-terima').textContent = `${b.length} jenis · ${pcs(b)} pcs${harga && nilai ? ` · nilai ${rp(nilai)}` : ''}`
+          + (luar.length ? ` (Sesuai PO ${b.length - luar.length} jenis / ${pcs(b) - pcs(luar)} pcs · Di Luar PO ${luar.length} jenis / ${pcs(luar)} pcs)` : '');
       };
       badan.addEventListener('input', hitung);
       // Memilih PO: asal barang pasti pembelian, pemasok dan sisa barang diisi dari PO.
       const f0 = document.getElementById('form-terima');
-      /** Ringkasan isi PO yang dipilih: barang, dipesan, sudah datang, sisa (akun tanpa akses PO: barang dan sisanya saja). */
-      const tampilRingkasPo = async (p) => {
-        const kotak = document.getElementById('ringkas-po');
-        if (!kotak) return;
-        if (!p) { kotak.innerHTML = ''; return; }
-        let baris = p.items.map((i) => ({ kode: i.kode, sisa: i.jumlah }));
-        let lengkap = false;
-        if (boleh('purchase-order')) {
-          try { const d = await api(`/po/${p.id}`); baris = d.items; lengkap = true; } catch (e) { /* pakai ringkasan dari PO terbuka */ }
-        }
-        if (!f0.po_id || f0.po_id.value !== String(p.id)) return; // PO sudah diganti selagi memuat
-        kotak.innerHTML = `<details open class="ringkas-po"><summary>Isi PO ${esc(p.nomor)}</summary><div class="bungkus-tabel"><table>
-          <tr><th>Barang</th>${lengkap ? '<th class="kanan">Dipesan</th><th class="kanan">Sudah datang</th>' : ''}<th class="kanan">Sisa</th></tr>
-          ${baris.map((i) => `<tr><td>${esc(i.kode)}</td>${lengkap ? `<td class="kanan">${i.jumlah}</td><td class="kanan">${i.diterima}</td>` : ''}<td class="kanan">${i.sisa || '-'}</td></tr>`).join('')}
-        </table></div></details>`;
-      };
       const pakaiPo = (isiBarang) => {
         const p = f0.po_id ? poTerbuka.find((x) => String(x.id) === f0.po_id.value) : null;
         f0.sumber.disabled = !!p;
-        tampilRingkasPo(p);
         if (!p) { hitung(); return; } // PO dilepas: lencana ikut hilang
         f0.sumber.value = 'pembelian';
         f0.pemasok.value = p.pemasok;
@@ -167,7 +157,7 @@ HAL['barang-masuk'] = {
         if (!dok && idPoAwal && poTerbuka.some((p) => p.id === idPoAwal)) { f0.po_id.value = String(idPoAwal); pakaiPo(true); } else pakaiPo(false);
       }
       badan.addEventListener('click', (e) => { if (e.target.closest('[data-buang]')) { e.target.closest('tr').remove(); hitung(); } });
-      scanPo = pasangScanPo({ form: f0, badan, barisHtml, poTerbuka, daftarBarang, hitung });
+      pasangScanPo({ form: f0, badan, barisHtml, poTerbuka, daftarBarang, hitung });
       pasangCariKeTabel(document.getElementById('cari-terima'), badan, {
         barang: () => daftarBarang,
         kodeBaris: (tr) => tr.querySelector('[name=kode]').value,

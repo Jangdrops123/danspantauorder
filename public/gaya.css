@@ -419,3 +419,5 @@ dialog::backdrop { background: rgba(3, 6, 14, .7); }
   table:not(.tanpa-kartu) td input, table:not(.tanpa-kartu) td select { width: 100%; }
   .tabel-stok .sel-aksi, .tabel-stok .sel-foto, .tabel-stok .sel-centang { display: inline-block !important; width: auto !important; padding-right: 8px !important; }
 }
+#tabel-terima.tanpa-po .kol-po { display: none; }
+.harga-po:not(:empty) { display: block; margin-top: 2px; }
