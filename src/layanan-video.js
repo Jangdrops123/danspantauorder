@@ -147,9 +147,28 @@ async function hapusVideoLama(db, folder, hari) {
   return lama.length;
 }
 
+/**
+ * File video tanpa catatan (catatannya hilang karena pesanannya dihapus, atau data dikosongkan) dihapus dari disk,
+ * termasuk sisa upload yang terputus (.sementara-*). Hanya dipanggil saat aplikasi mulai, sebelum ada upload berjalan.
+ */
+async function hapusVideoYatim(db, folder) {
+  let n = 0;
+  for (const jenis of JENIS) {
+    const dir = path.join(folder, jenis);
+    if (!fs.existsSync(dir)) continue;
+    const tercatat = new Set((await db.prepare('SELECT nama_file FROM video WHERE jenis = ?').all(jenis)).map((v) => v.nama_file));
+    for (const nama of fs.readdirSync(dir)) {
+      if (tercatat.has(nama) || !fs.statSync(path.join(dir, nama)).isFile()) continue;
+      fs.rmSync(path.join(dir, nama), { force: true });
+      n++;
+    }
+  }
+  return n;
+}
+
 async function ringkasanVideo(db) {
   const r = await db.prepare('SELECT COUNT(*) AS jumlah, COALESCE(SUM(ukuran), 0) AS ukuran FROM video').get();
   return { jumlah: r.jumlah, ukuran: r.ukuran };
 }
 
-module.exports = { JENIS, simpanVideo, videoOrder, daftarVideo, lokasiVideo, ringkasanVideo, hapusVideoLama, namaAman };
+module.exports = { JENIS, simpanVideo, videoOrder, daftarVideo, lokasiVideo, ringkasanVideo, hapusVideoLama, hapusVideoYatim, namaAman };

@@ -2,7 +2,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const express = require('express');
 const { bukaDb, ambilPengaturan } = require('./src/db');
-const { hapusVideoLama } = require('./src/layanan-video');
+const { hapusVideoLama, hapusVideoYatim } = require('./src/layanan-video');
 const { catat } = require('./src/riwayat');
 const { kirimHarianBilaWaktunya, teksRingkasan } = require('./src/telegram');
 const { ringkasan } = require('./src/layanan-order');
@@ -57,6 +57,11 @@ if (require.main === module) {
         if (n) await catat(db, 'otomatis', 'Hapus otomatis video lama', `${n} video`);
       } catch (e) { console.error('Pembersihan video gagal:', e.message); }
     };
+    // File video yang catatannya sudah tidak ada (pesanan dihapus / data dikosongkan): sekali saat mulai, sebelum ada upload.
+    try {
+      const yatim = await hapusVideoYatim(db, folderVideo);
+      if (yatim) await catat(db, 'otomatis', 'Hapus video tanpa catatan', `${yatim} file`);
+    } catch (e) { console.error('Pembersihan video tanpa catatan gagal:', e.message); }
     await bersihkanVideo();
     setInterval(bersihkanVideo, 6 * 60 * 60 * 1000).unref();
     // Ringkasan harian ke Telegram (kalau dinyalakan di Admin > Sambungan), diperiksa tiap 5 menit.

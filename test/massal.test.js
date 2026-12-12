@@ -81,6 +81,19 @@ test('isi bundle yang bundlenya sudah dihapus bisa dihapus', async () => {
   assert.ok(await stok.pastikanBarang(db, 'A1', idP));
 });
 
+test('galat selain foreign key saat hapus membatalkan aksi, bukan mengarsip', async () => {
+  const { db, idP } = await dbUji();
+  const a = await buat(db, idP, 'A1');
+  const asli = db.prepare;
+  db.prepare = (sql) => (sql.startsWith('DELETE FROM barang WHERE') ? { run: async () => { const e = new Error('koneksi putus'); e.code = '08006'; throw e; } } : Reflect.apply(asli, db, [sql]));
+  try {
+    await assert.rejects(async () => await master.aksiMassal(db, [a], 'hapus', idP, 'uji'), /koneksi putus/);
+  } finally { db.prepare = asli; }
+  const b = await stok.ambilBarang(db, a);
+  assert.strictEqual(String(b.kode), 'A1');
+  assert.strictEqual(b.dihapus_pada, null);
+});
+
 test('pembersihan awal: barang dihapus lama dibuang/diarsip, jalan kedua tidak mengubah apa pun', async () => {
   const { db, idP } = await dbUji();
   const a = await buat(db, idP, 'A1'); const b = await buat(db, idP, 'B1', { stok: 1 });
