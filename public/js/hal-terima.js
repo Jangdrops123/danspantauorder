@@ -60,7 +60,7 @@ HAL['barang-masuk'] = {
       if (dok && dok.po_id && !poTerbuka.some((p) => p.id === dok.po_id)) poTerbuka.unshift({ id: dok.po_id, nomor: dok.nomor_po, pemasok: dok.pemasok || '', items: [] });
       const harga = info.bolehHarga;
       const barisHtml = (it = {}) => `<tr>
-        <td><input name="kode" value="${esc(it.kode || '')}" placeholder="Kode barang" maxlength="80" aria-label="Kode barang"></td>
+        <td><input name="kode" value="${esc(it.kode || '')}" placeholder="Kode barang" maxlength="80" aria-label="Kode barang"><span class="tanda-po"></span></td>
         <td style="width:120px"><input name="jumlah" type="number" min="1" value="${esc(it.jumlah || '')}" aria-label="Jumlah"></td>
         ${harga ? `<td style="width:160px"><input name="harga" type="number" min="1" value="${esc(it.harga || '')}" placeholder="kosong = tetap" aria-label="Harga beli per pcs"></td>` : ''}
         <td style="width:44px"><button type="button" class="tombol kecil" data-buang title="Hapus baris" aria-label="Hapus baris">×</button></td></tr>`;
@@ -125,6 +125,13 @@ HAL['barang-masuk'] = {
         const pcs = b.reduce((s, x) => s + (x.jumlah || 0), 0);
         const nilai = b.reduce((s, x) => s + (x.jumlah || 0) * (Number(x.harga) || 0), 0);
         document.getElementById('jumlah-terima').textContent = `${b.length} jenis barang, ${pcs} pcs${harga && nilai ? `, nilai ${rp(nilai)}` : ''}`;
+        // Lencana "Di Luar PO" / "lebih N dari sisa PO" tiap baris, menurut PO yang sedang dipilih.
+        const fp = document.getElementById('form-terima');
+        const p = fp && fp.po_id ? poTerbuka.find((x) => String(x.id) === fp.po_id.value) : null;
+        for (const tr of badan.querySelectorAll('tr')) {
+          const kode = tr.querySelector('[name=kode]').value;
+          tr.querySelector('.tanda-po').innerHTML = kode.trim() ? lencanaPo(tandaPo(p, kode, tr.querySelector('[name=jumlah]').value)) : '';
+        }
       };
       badan.addEventListener('input', hitung);
       // Memilih PO: asal barang pasti pembelian, pemasok dan sisa barang diisi dari PO.
@@ -149,10 +156,11 @@ HAL['barang-masuk'] = {
         const p = f0.po_id ? poTerbuka.find((x) => String(x.id) === f0.po_id.value) : null;
         f0.sumber.disabled = !!p;
         tampilRingkasPo(p);
-        if (!p) return;
+        if (!p) { hitung(); return; } // PO dilepas: lencana ikut hilang
         f0.sumber.value = 'pembelian';
         f0.pemasok.value = p.pemasok;
-        if (isiBarang && p.items.length) { badan.innerHTML = p.items.map(barisHtml).join(''); hitung(); }
+        if (isiBarang && p.items.length) badan.innerHTML = p.items.map(barisHtml).join('');
+        hitung();
       };
       if (f0.po_id) {
         f0.po_id.onchange = () => pakaiPo(true);
@@ -240,7 +248,7 @@ HAL['barang-masuk'] = {
       const harga = d.total_nilai !== undefined;
       const tabelBarang = (kelas = '') => `<table ${kelas}>
         <tr><th>No</th><th>Kode barang</th><th>Lokasi</th><th class="kanan">Jumlah</th>${harga ? '<th class="kanan">Harga beli</th><th class="kanan">Subtotal</th>' : ''}</tr>
-        ${d.items.map((i, n) => `<tr><td>${n + 1}</td><td>${kodeBerfoto(i.kode)}</td><td class="mono">${esc(i.lokasi || '-')}</td><td class="kanan">${i.jumlah}</td>
+        ${d.items.map((i, n) => `<tr><td>${n + 1}</td><td>${kodeBerfoto(i.kode)}${i.luar_po ? ' <span class="lencana s-batal">Di Luar PO</span>' : ''}</td><td class="mono">${esc(i.lokasi || '-')}</td><td class="kanan">${i.jumlah}</td>
           ${harga ? `<td class="kanan">${i.harga ? rp(i.harga) : '-'}</td><td class="kanan">${i.harga ? rp(i.harga * i.jumlah) : '-'}</td>` : ''}</tr>`).join('')}
         <tr><th colspan="3">Total</th><th class="kanan">${d.total_pcs}</th>${harga ? `<th></th><th class="kanan">${rp(d.total_nilai)}</th>` : ''}</tr>
       </table>`;

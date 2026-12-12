@@ -8,9 +8,9 @@ const rapiKode = (v) => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase(
 
 /** Tanda satu baris barang untuk PO terpilih `p` (atau null): di luar PO, atau lebih dari sisa PO. */
 function tandaPo(p, kode, jumlah) {
-  if (!p) return { luar: false, lebih: 0 };
+  if (!p || !p.kode_po) return { luar: false, lebih: 0 }; // PO yang isinya tidak dimuat (mis. draf untuk PO yang sudah ditutup)
   const k = rapiKode(kode);
-  if (!(p.kode_po || p.items.map((i) => i.kode)).some((x) => rapiKode(x) === k)) return { luar: true, lebih: 0 };
+  if (!p.kode_po.some((x) => rapiKode(x) === k)) return { luar: true, lebih: 0 };
   const item = p.items.find((i) => rapiKode(i.kode) === k);
   return { luar: false, lebih: Math.max(0, (Number(jumlah) || 0) - (item ? item.jumlah : 0)) };
 }
@@ -63,6 +63,7 @@ function pasangScanPo({ form, badan, barisHtml, poTerbuka, daftarBarang, hitung 
     tombol.textContent = aktif ? 'Selesai scan' : 'Mulai scan';
     tombol.classList.toggle('utama', !aktif);
     if (!aktif) return;
+    // Selain sisa PO: barang di luar PO dan barang PO yang sisanya sudah 0 (tampil dengan lencananya).
     const dalam = new Set(p.items.map((i) => rapi(i.kode)));
     const luar = [...badan.querySelectorAll('tr')].map((tr) => ({ kode: tr.querySelector('[name=kode]').value.trim(), jumlah: jumlahDi(tr) }))
       .filter((x) => x.kode && x.jumlah > 0 && !dalam.has(rapi(x.kode)));
@@ -73,7 +74,7 @@ function pasangScanPo({ form, badan, barisHtml, poTerbuka, daftarBarang, hitung 
     tabel.innerHTML = `<table>
       <tr><th>Barang di PO</th><th class="kanan">Sisa di PO</th><th class="kanan">Sudah di-scan</th><th>Keadaan</th></tr>
       ${p.items.map((i) => { const n = jumlahDi(barisUntuk(i.kode)); return `<tr><td>${kodeBerfoto(i.kode)}</td><td class="kanan">${i.jumlah}</td><td class="kanan"><b class="stok-angka">${n}</b></td><td>${lencana(n, i.jumlah)}</td></tr>`; }).join('')}
-      ${luar.map((x) => `<tr><td>${kodeBerfoto(x.kode)} <span class="lencana s-batal">di luar PO</span></td><td class="kanan">-</td><td class="kanan"><b class="stok-angka">${x.jumlah}</b></td><td></td></tr>`).join('')}
+      ${luar.map((x) => `<tr><td>${kodeBerfoto(x.kode)} ${lencanaPo(tandaPo(p, x.kode, x.jumlah))}</td><td class="kanan">-</td><td class="kanan"><b class="stok-angka">${x.jumlah}</b></td><td></td></tr>`).join('')}
       <tr><th>Total barang PO</th><th class="kanan">${p.items.reduce((s, i) => s + i.jumlah, 0)}</th><th class="kanan">${total}</th><th></th></tr>
     </table>`;
   };
@@ -99,35 +100,35 @@ function pasangScanPo({ form, badan, barisHtml, poTerbuka, daftarBarang, hitung 
     if (!p) return;
     const kode = kodeDari(teks);
     const item = p.items.find((i) => rapi(i.kode) === rapi(kode));
-    if (!item) {
-      bunyi('tolak');
-      tampil('merah', `"${String(teks).trim()}" bukan barang di PO ini. Kalau memang ikut datang, tambahkan lewat "Barang di luar PO" di bawah.`);
-      return;
-    }
-    let tr = barisUntuk(item.kode);
-    if (!tr) { badan.insertAdjacentHTML('beforeend', barisHtml({ kode: item.kode, harga: item.harga })); tr = badan.lastElementChild; }
-    const kotak = tr.querySelector('[name=jumlah]');
+    let tr = barisUntuk(kode);
+    if (!tr) { badan.insertAdjacentHTML('beforeend', barisHtml(item ? { kode: item.kode, harga: item.harga } : { kode })); tr = badan.lastElementChild; }
     const n = jumlahDi(tr) + 1;
-    kotak.value = n;
-    if (n > item.jumlah) { bunyi('awas'); tampil('kuning', `${item.kode}: ${n}, melebihi sisa PO (${item.jumlah}).`); }
-    else { bunyi('ok'); tampil('hijau', `${item.kode}: ${n} dari ${item.jumlah}`); }
+    tr.querySelector('[name=jumlah]').value = n;
+    const sisa = item ? item.jumlah : 0;
+    // Barang di luar PO tetap diterima (info saja, scan bisa lanjut); PO-nya nanti ditutup manual.
+    if (tandaPo(p, kode, n).luar) {
+      bunyi('awas');
+      tampil('kuning', daftarBarang.some((b) => rapi(b.kode) === rapi(kode)) ? `${kode} ditambahkan sebagai barang di luar PO.` : `${kode} barang baru, dibuat saat posting.`);
+    } else if (n > sisa) { bunyi('awas'); tampil('kuning', `${kode}: ${n}, melebihi sisa PO (${sisa}).`); }
+    else { bunyi('ok'); tampil('hijau', `${kode}: ${n} dari ${sisa}`); }
     hitung();
     gambar();
   };
   // Enter di kotak scan tidak boleh ikut menyimpan formulir.
+  const bolehScan = penahanScanGanda();
   masukan.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
     const teks = masukan.value;
     masukan.value = '';
-    if (teks.trim()) scan(teks);
+    if (teks.trim() && bolehScan(kodeDari(teks))) scan(teks);
   });
 
   const tambahLuar = () => {
     const p = po();
     const kode = kodeDari(cariLuar.value);
     if (!p || !kode) return;
-    if (p.items.some((i) => rapi(i.kode) === rapi(kode))) { tampil('kuning', `${kode} ada di PO ini. Scan saja barangnya.`); return; }
+    if (!tandaPo(p, kode, 0).luar) { tampil('kuning', `${kode} ada di PO ini. Scan saja barangnya.`); return; }
     const tr = barisUntuk(kode);
     if (tr) tr.querySelector('[name=jumlah]').value = jumlahDi(tr) + 1;
     else badan.insertAdjacentHTML('beforeend', barisHtml({ kode, jumlah: 1 }));
@@ -139,7 +140,7 @@ function pasangScanPo({ form, badan, barisHtml, poTerbuka, daftarBarang, hitung 
   document.getElementById('tambah-luar-po').onclick = tambahLuar;
   // Pencarian keyboard: hanya barang yang TIDAK ada di PO ini yang ditawarkan.
   pasangCariBarang(cariLuar, {
-    barang: () => { const p = po(); const dalam = new Set(p ? p.items.map((i) => rapi(i.kode)) : []); return daftarBarang.filter((b) => !dalam.has(rapi(b.kode))); },
+    barang: () => { const p = po(); const dalam = new Set(p ? (p.kode_po || []).map((k) => rapi(k)) : []); return daftarBarang.filter((b) => !dalam.has(rapi(b.kode))); },
     pilih: (b) => { cariLuar.value = b.kode; tambahLuar(); },
   });
 

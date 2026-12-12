@@ -127,6 +127,7 @@ a.angka:hover { border-color: var(--utama); color: inherit; }
 .angka.angka-hijau > b { color: var(--hijau-terang); }
 .kisi .angka > b { font-size: clamp(15px, 9cqi, 26px); }
 .stok-angka { font-size: 20px; }
+.tanda-po:not(:empty) { display: inline-block; margin-top: 4px; }
 td.galat { color: var(--merah-terang); }
 
 /* Beranda */
