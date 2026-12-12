@@ -6,18 +6,27 @@
 //   - Kode yang sama dalam 400 ms dianggap satu scan (pembaca barcode kadang mengirim dua kali).
 const rapiKode = (v) => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();
 
-/** Tanda satu baris barang untuk PO terpilih `p` (atau null): di luar PO, atau lebih dari sisa PO. */
+/**
+ * Tanda satu baris barang untuk PO terpilih `p` (atau null): di luar PO, lebih / kurang dari sisa, atau pas sesuai PO.
+ * Jumlah kosong / 0 (barang belum datang) tanpa tanda.
+ */
 function tandaPo(p, kode, jumlah) {
-  if (!p || !p.kode_po) return { luar: false, lebih: 0 }; // PO yang isinya tidak dimuat (mis. draf untuk PO yang sudah ditutup)
+  const t = { luar: false, lebih: 0, kurang: 0, sesuai: false };
+  if (!p || !p.kode_po) return t; // PO yang isinya tidak dimuat (mis. draf untuk PO yang sudah ditutup)
   const k = rapiKode(kode);
-  if (!p.kode_po.some((x) => rapiKode(x) === k)) return { luar: true, lebih: 0 };
+  if (!p.kode_po.some((x) => rapiKode(x) === k)) return { ...t, luar: true };
+  const n = Number(jumlah) || 0;
+  if (!n) return t;
   const item = p.items.find((i) => rapiKode(i.kode) === k);
-  return { luar: false, lebih: Math.max(0, (Number(jumlah) || 0) - (item ? item.jumlah : 0)) };
+  const sisa = item ? item.jumlah : 0;
+  return { ...t, lebih: Math.max(0, n - sisa), kurang: Math.max(0, sisa - n), sesuai: n === sisa };
 }
 
 function lencanaPo(t) {
   if (t.luar) return '<span class="lencana s-batal">Di Luar PO</span>';
-  return t.lebih ? `<span class="lencana s-retur">lebih ${t.lebih} dari sisa PO</span>` : '';
+  if (t.lebih) return `<span class="lencana s-retur">lebih ${t.lebih} dari sisa PO</span>`;
+  if (t.kurang) return `<span class="lencana s-packing">kurang ${t.kurang}</span>`;
+  return t.sesuai ? '<span class="lencana s-selesai">Sesuai PO</span>' : '';
 }
 
 /** Mengembalikan fungsi(kode): false bila kode yang sama sudah di-scan kurang dari `ms` yang lalu. */

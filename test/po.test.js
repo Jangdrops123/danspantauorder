@@ -58,6 +58,8 @@ test('kode_po memuat barang yang sisanya 0; luar_po per baris dokumen', async ()
   const p = (await po.terbuka(db)).find((x) => x.id === id);
   assert.deepStrictEqual(p.kode_po.sort(), ['A1', 'B1']);
   assert.deepStrictEqual(p.items.map((i) => i.kode), ['B1']); // A1 sudah lengkap: tidak ditawarkan, tapi tetap barang PO
+  assert.strictEqual(p.items[0].dipesan, 1);
+  assert.strictEqual(p.items[0].diterima, 0);
   const d = await terima.detail(db, dok);
   assert.deepStrictEqual(d.items.map((i) => [i.kode, i.luar_po]), [['A1', false], ['C1', true]]);
   const tanpaPo = await terima.simpanDraf(db, 0, { sumber: 'lainnya', tanggal: '2026-12-04', items: [{ kode: 'C1', jumlah: 1 }], perusahaan_id: idP }, 'uji');
