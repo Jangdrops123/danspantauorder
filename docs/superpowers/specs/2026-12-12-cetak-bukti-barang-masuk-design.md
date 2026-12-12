@@ -53,3 +53,23 @@ surat jalan. Barang di luar PO harus terlihat jelas di cetakan, supaya ikut dita
 - `ke` dihitung di `layanan-terima.detail`: urutan dokumen tidak batal dengan `po_id` sama, menurut `id`
   (sama dengan urutan di halaman PO).
 - Letak fungsi isi dokumen: file bersama gudang yang sudah dimuat kedua halaman.
+
+## Revisi: formulir "Barang masuk baru" jadi satu tabel terpadu (disetujui "Ya, sesuai")
+
+Sekarang ada tiga tabel untuk data yang sama: "Isi PO …" (`tampilRingkasPo`, kolom Dipesan/Sudah datang hanya untuk
+izin `purchase-order`), tabel panel scan (`terima-scan.js`), dan "Daftar barang". Ketiganya diganti satu tabel.
+
+- Kolom: Kode barang · Dipesan · Sudah datang · Sisa · Datang sekarang (isian) · Harga beli / pcs (isian, bila boleh
+  harga) · Subtotal (bila boleh harga) · Tanda · hapus. Tanpa PO: Dipesan, Sudah datang, Sisa, dan Tanda disembunyikan.
+- Data Dipesan / Sudah datang ikut dari `po.terbuka()` (item: `dipesan`, `diterima`), jadi berlaku untuk semua
+  pengguna Barang Masuk; tidak ada lagi ambil `/po/:id` dari formulir.
+- Memilih PO: barang PO yang masih bersisa muncul, Datang sekarang = sisa (seperti sekarang).
+- Scan: tombol "Scan barang" membuka kotak scan di atas tabel; tiap scan +1 di baris yang cocok, barang lain jadi baris
+  baru bertanda Di Luar PO; penahan scan ganda 400 ms dan bunyi tetap; mulai scan mengosongkan isian (tanya dulu bila
+  sudah diubah tangan). Tabel milik panel scan dan kotak "Barang di luar PO" dihapus.
+- Cari barang, + Baris, Isi dari file: mengisi tabel yang sama.
+- Tanda per baris (hanya bila PO dipilih): `Sesuai PO` (pas sisa), `kurang N`, `lebih N dari sisa PO`, `Di Luar PO`.
+- Baris PO dengan Datang sekarang kosong/0 tidak ikut disimpan. Baris yang diketik sendiri tanpa jumlah tetap ditolak server.
+- Harga diubah dari harga PO: keterangan kecil `PO: Rp…` di bawah isian. Persetujuan harga saat posting tidak berubah.
+- Ringkasan di bawah tabel: `N jenis · N pcs · nilai Rp…`, ditambah `(Sesuai PO a jenis / b pcs · Di Luar PO c jenis / d pcs)` bila ada barang di luar PO.
+- Layar HP: pola kartu tabel yang sudah ada (`tabel-kartu.js`).

@@ -81,3 +81,26 @@
 - [ ] **Step 4: Tes penuh** — DB uji, `node --env-file=<uji-5434.env> --test --test-reporter=tap test/*.test.js` — Expected: fail 0.
 - [ ] **Step 5: Cek layar** (preview `pantau-layar-e2e`, akun uji): PO dengan 2 kedatangan, salah satunya ada barang di luar PO → klik Rincian → Cetak, dan menu Cetak → "Bukti barang masuk ke-2": jendela cetak berisi kop, ke-N, tanda, bagian luar PO, ringkasan; tidak ada error console. Halaman Barang Masuk → Cetak memberi dokumen yang sama.
 - [ ] **Step 6: Commit** `Cetak Bukti Rincian Barang Masuk dari halaman PO dan Barang Masuk; cetak A4 rapi`, lalu pasang `docker compose up -d --build app` dan cek HTTP 200.
+
+### Task 4: Formulir Barang Masuk — satu tabel terpadu
+
+**Files:**
+- Modify: `src/layanan-po.js` (`terbuka`: item tambah `dipesan`, `diterima`), `public/js/terima-scan.js`, `public/js/hal-terima.js` (`tampilForm`)
+- Test: `test/po.test.js`, `test/terima-scan.test.js`
+
+**Interfaces:**
+- Produces: `po.terbuka()` item `{ kode, jumlah /*sisa*/, dipesan, diterima, harga? }`; `tandaPo(p, kode, jumlah)` → `{ luar, lebih, kurang, sesuai }`; `lencanaPo(t)` → `Di Luar PO` (s-batal) / `lebih N dari sisa PO` (s-retur) / `kurang N` (s-packing) / `Sesuai PO` (s-selesai) / `''`.
+- `pasangScanPo({ form, badan, barisHtml, poTerbuka, daftarBarang, hitung })` tetap, tanpa tabel dan tanpa kotak luar PO; mengembalikan `{ aktif, segarkan }`.
+
+- [ ] **Step 1: Tes gagal** — `test/po.test.js` (tes `kode_po…`): `p.items[0]` untuk B1 punya `dipesan === 1`, `diterima === 0`. `test/terima-scan.test.js`: `t(p, 'B1', 1)` → `{ luar: false, lebih: 0, kurang: 0, sesuai: true }`; PO `{ items: [{ kode: 'B1', jumlah: 3 }] }`, `t(p, 'B1', 1)` → `kurang: 2, sesuai: false`; `t(p, 'C1', 1)` → `sesuai: false`; `t(null, …)` semua false/0; `lencanaPo({ sesuai: true })` cocok `/s-selesai">Sesuai PO</`, `lencanaPo({ kurang: 2 })` cocok `/s-packing">kurang 2</`. Ubah assert deepStrictEqual lama mengikuti bentuk baru.
+- [ ] **Step 2: Jalankan** kedua tes — Expected: FAIL.
+- [ ] **Step 3: Implementasi** `terbuka` dan `tandaPo` / `lencanaPo` (kurang = sisa − jumlah bila 0 < jumlah < sisa; jumlah 0/kosong → tanpa tanda).
+- [ ] **Step 4: Jalankan** — Expected: PASS. Commit `Barang masuk: data dipesan/diterima di PO terbuka; tanda Sesuai PO dan kurang`.
+- [ ] **Step 5: Formulir** (`hal-terima.js`):
+  - Hapus `#ringkas-po`/`tampilRingkasPo`. `barisHtml(it)` membawa `data-po="1"` untuk baris dari PO, sel Dipesan/Sudah datang/Sisa (`-` bila bukan barang PO), isian jumlah, harga + `<small class="redup harga-po">` bila beda dari `it.harga_po`, sel Subtotal, sel `.tanda-po`.
+  - Kolom PO dan Tanda disembunyikan lewat kelas pada `<table>` (mis. `tanpa-po`) saat PO tidak dipilih; `pakaiPo` mengganti kelas itu.
+  - `kumpulkan()` melewati baris `data-po` dengan jumlah kosong/0 (menggantikan filter mode scan).
+  - `hitung()` mengisi Subtotal, tanda, keterangan harga PO, dan ringkasan sesuai spec.
+- [ ] **Step 6: Panel scan** (`terima-scan.js` + markup di `hal-terima.js`): panel jadi bilah di atas tabel (tombol `Scan barang` / `Selesai scan` + kotak scan + pesan); hapus `#tabel-scan-po`, `#cari-luar-po`, `#tambah-luar-po`, `gambar()` tabel. Baris baru dari scan memakai `barisHtml` dengan data PO bila barang ada di PO.
+- [ ] **Step 7: Tes penuh + cek layar** (1600 px dan 375 px): pilih PO → baris PO terisi sisa; scan B1 dua kali cepat → +1; scan X9 → baris Di Luar PO; ketik C2 lebih dari sisa → `lebih 1 dari sisa PO`; kosongkan satu baris PO → tidak ikut tersimpan; ubah harga → `PO: Rp…`; posting → persetujuan harga muncul; tanpa PO → kolom PO tersembunyi; tidak ada error console.
+- [ ] **Step 8: Commit** `Barang masuk: isi PO, scan, dan daftar barang jadi satu tabel`, pasang ulang dan cek HTTP 200.
