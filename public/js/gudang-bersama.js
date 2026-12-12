@@ -50,7 +50,9 @@ function htmlDokumen(judul, isiHtml, idPerusahaan, { logo } = {}) {
     th { background: #eee; } .kanan { text-align: right; } .kosong { width: 90px; }
     dl { display: grid; grid-template-columns: 130px 1fr; gap: 2px 10px; margin: 0; } dt { color: #555; } dd { margin: 0; }
     .ttd { display: flex; gap: 40px; margin-top: 46px; } .ttd div { flex: 1; text-align: center; border-top: 1px solid #111; padding-top: 4px; }
-    @media print { body { margin: 10mm; } }
+    @page { size: A4; margin: 12mm; }
+    thead { display: table-header-group; } tr, dl, .ttd { break-inside: avoid; } h3 { break-after: avoid; }
+    @media print { body { margin: 0; } }
   </style></head><body>
     <div class="atas"><div style="display:flex;gap:12px;align-items:center">${gambarLogo ? `<img src="${esc(gambarLogo)}" alt="" style="max-height:54px;max-width:120px">` : ''}<div><div class="usaha">${esc(kop.nama || usaha)}</div>${kop.rincian ? `<div style="font-size:11px;color:#444">${esc(kop.rincian)}</div>` : ''}<h1>${esc(judul)}</h1></div></div><div>Dicetak ${esc(new Date().toLocaleString('id-ID'))}</div></div>
     ${isiHtml}

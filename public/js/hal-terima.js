@@ -276,8 +276,7 @@ HAL['barang-masuk'] = {
           ${d.status === 'selesai' && admin ? '<button class="tombol merah" id="batal-terima" style="margin-left:auto">Batalkan dokumen</button>' : ''}
         </div>`;
       document.getElementById('kembali-terima').onclick = tampilDaftar;
-      document.getElementById('cetak-terima').onclick = () => cetakDokumenMilik(d.perusahaan_id, `Bukti Barang Masuk ${d.nomor || ''}`,
-        `${rincian.replace('class="rinci"', '')}${tabelBarang()}<div class="ttd"><div>Diserahkan oleh</div><div>Diterima oleh</div><div>Diperiksa oleh</div></div>`);
+      document.getElementById('cetak-terima').onclick = () => cetakBuktiTerima(d);
       const batal = document.getElementById('batal-terima');
       if (batal) batal.onclick = async () => {
         const alasan = prompt('Batalkan dokumen ini? Stok yang tadi bertambah akan dikurangi lagi, dan HPP barang dikembalikan ke angka sebelum dokumen ini.\n\nTulis alasannya:');

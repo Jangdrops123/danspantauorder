@@ -189,7 +189,8 @@ HAL['purchase-order'] = {
             ${adaGabungan ? '<button class="tombol" id="gabungan-po">Faktur gabungan</button>' : ''}
             ${p.status !== 'draf' ? `<button class="tombol" data-pdf="semua">PDF ringkasan</button>
             <button class="tombol" data-pdf="sisa">PDF sisa</button>
-            <button class="tombol" data-pdf="selisih">PDF sisa & selisih</button>` : ''}`)}
+            <button class="tombol" data-pdf="selisih">PDF sisa & selisih</button>` : ''}
+            ${p.penerimaan.map((t, n) => `<button class="tombol" data-cetak-bm="${n}">Bukti barang masuk ke-${n + 1}</button>`).join('')}`)}
           ${p.status !== 'draf' ? menuAksi('Kirim WA', `<button class="tombol" id="wa-po">Gambar PO</button>
             ${adaGabungan ? '<button class="tombol" id="wa-gabungan-po">Gambar faktur gabungan</button>' : ''}`) : ''}
           ${menuAksi('Tutup', `${berjalan ? '<button class="tombol" id="tutup-po">Tutup PO</button>' : ''}
@@ -201,12 +202,14 @@ HAL['purchase-order'] = {
         e.stopPropagation();
         const n = Number(el.dataset.penerimaan);
         const t = p.penerimaan[n];
-        bukaDialog(`<div class="baris" style="justify-content:space-between"><h2 style="margin:0">Barang datang ke-${n + 1}</h2><button type="button" class="tombol kecil" id="batal-dialog">Tutup</button></div>
+        bukaDialog(`<div class="baris" style="justify-content:space-between"><h2 style="margin:0">Barang datang ke-${n + 1}</h2><div class="baris"><button type="button" class="tombol kecil" id="cetak-bm">Cetak</button><button type="button" class="tombol kecil" id="batal-dialog">Tutup</button></div></div>
+          <p class="galat" id="galat-bm" hidden></p>
           <p class="redup">${esc(t.nomor || '(draf)')} · ${tgl(t.tanggal, false)} · ${t.status === 'selesai' ? 'Sudah diposting' : 'Draf'}</p>
           <div class="bungkus-tabel"><table><tr><th>No</th><th>Kode barang</th><th class="kanan">Jumlah datang</th></tr>
             ${t.items.map((i, k) => `<tr><td>${k + 1}</td><td>${kodeBerfoto(i.kode)}</td><td class="kanan">${i.jumlah}</td></tr>`).join('')}
             <tr><th colspan="2">Total</th><th class="kanan">${t.items.reduce((s, i) => s + i.jumlah, 0)}</th></tr></table></div>`);
         document.getElementById('batal-dialog').onclick = tutupDialog;
+        pasangAksi('cetak-bm', document.getElementById('galat-bm'), async () => cetakBuktiTerima(await api(`/terima/${t.id}`)));
       };
       const isiCetakPo = () => `${rincian}${tabelBarang(true)}${p.catatan ? `<p><b>Catatan:</b> ${esc(p.catatan)}</p>` : ''}
         <div class="ttd"><div>Dipesan oleh</div><div>Disetujui oleh</div><div>Pemasok</div></div>`;
@@ -217,6 +220,10 @@ HAL['purchase-order'] = {
       pasangAksi('gabungan-po', galat, async () => { const x = await gabungan(); cetakDokumenMilik(p.perusahaan_id, x.judul, x.isi); });
       pasangAksi('wa-gabungan-po', galat, async () => { const x = await gabungan(); await kirimGambarDokumen(x.judul, x.isi, p.perusahaan_id, namaGambar('Faktur-gabungan', x.g.po[0].nomor)); });
       for (const t of isi.querySelectorAll('[data-pdf]')) t.onclick = () => cetakPenerimaanPo(p, t.dataset.pdf);
+      for (const b of isi.querySelectorAll('[data-cetak-bm]')) b.onclick = async () => {
+        galat.hidden = true;
+        try { cetakBuktiTerima(await api(`/terima/${p.penerimaan[Number(b.dataset.cetakBm)].id}`)); } catch (err) { galat.textContent = err.message; galat.hidden = false; }
+      };
       const terima = document.getElementById('terima-po');
       if (terima) terima.onclick = () => { location.hash = `#/barang-masuk?po=${p.id}`; };
       const tagih = document.getElementById('tagih-po');
