@@ -1,6 +1,6 @@
 {
   "name": "dans-pantau-order",
-  "version": "3.2.0",
+  "version": "3.4.0",
   "private": true,
   "description": "Pantau orderan Shopee & TikTok untuk Dans Group: upload order, scan resi, pencairan, lacak pesanan, retur.",
   "main": "server.js",
