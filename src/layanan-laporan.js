@@ -26,7 +26,6 @@ const JENIS = {
   'pos-pelanggan': { judul: 'Penjualan per Pelanggan', izin: 'kasir-laporan', kelompok: 'offline' },
   kasir: { judul: 'Penjualan per Kasir & Shift', izin: 'kasir-laporan', kelompok: 'offline' },
   'pos-kategori': { judul: 'Penjualan per Kategori', izin: 'kasir-laporan', kelompok: 'offline' },
-  'pos-detail': { judul: 'Detail Penjualan', izin: 'kasir-laporan', kelompok: 'offline' },
 };
 const ALIAS = { stok: 'mutasi' }; // kunci lama halaman Laporan pertama
 
@@ -177,6 +176,13 @@ function laporanKasirPer(kelompokSql, kunci, judulKunci) {
   };
 }
 
+/** Kelompok pelanggan: terdaftar per id; nama bebas tanpa beda huruf besar/kecil dan spasi; kosong = "Tanpa nama". */
+function kelompokPelanggan(idPelanggan, namaBebas, namaTerdaftar) {
+  const nama = String(namaBebas || '').replace(/\s+/g, ' ').trim();
+  if (idPelanggan) return { kunci: `#${idPelanggan}`, tampil: namaTerdaftar || nama };
+  return { kunci: nama.toLowerCase(), tampil: nama ? `${nama} (belum terdaftar)` : 'Tanpa nama' };
+}
+
 async function laporanPelanggan(db, opsi) {
   // Pelanggan terdaftar per id. Nama lama (diketik bebas di kasir) dikelompokkan tanpa beda huruf besar/kecil dan spasi,
   // ditandai "(belum terdaftar)"; kosong = "Tanpa nama".
@@ -185,10 +191,8 @@ async function laporanPelanggan(db, opsi) {
   const peta = new Map();
   for (const r of await db.prepare(`SELECT j.pelanggan, j.pelanggan_id, (SELECT p.nama FROM pelanggan p WHERE p.id = j.pelanggan_id) AS terdaftar, j.total, j.total_qty, j.waktu
       FROM pos_jual j WHERE j.batal_pada IS NULL AND ${t.sql}${L ? ` AND ${L}` : ''}${saringJual(opsi)} ORDER BY j.waktu`).all(...t.nilai)) {
-    const nama = String(r.pelanggan || '').replace(/\s+/g, ' ').trim();
-    const kunci = r.pelanggan_id ? `#${r.pelanggan_id}` : nama.toLowerCase();
-    const tampil = r.pelanggan_id ? r.terdaftar || nama : nama ? `${nama} (belum terdaftar)` : 'Tanpa nama';
-    const g = peta.get(kunci) || { pelanggan: tampil, transaksi: 0, pcs: 0, omzet: 0, terakhir: '' };
+    const { kunci, tampil } = kelompokPelanggan(r.pelanggan_id, r.pelanggan, r.terdaftar);
+    const g = peta.get(kunci) || { kunci, pelanggan: tampil, transaksi: 0, pcs: 0, omzet: 0, terakhir: '' };
     g.transaksi++; g.pcs += r.total_qty; g.omzet += r.total; g.terakhir = r.waktu.slice(0, 16);
     peta.set(kunci, g);
   }
@@ -213,7 +217,7 @@ async function laporanKasir(db, { dari, sampai, perusahaan, denganHpp, batas, ..
   if (denganHpp) ringkasan.push(rupiah('HPP', r.hpp), rupiah('Laba kotor', r.nilai - r.hpp));
   const kolom = [k('nomor', 'Nomor'), k('waktu', 'Waktu'), k('toko', 'Toko'), k('kasir', 'Kasir'), k('pelanggan', 'Pelanggan'), k('qty', 'Qty', 'angka'), k('total', 'Total', 'rupiah'), k('bayar', 'Cara bayar'), k('status', 'Status')];
   if (denganHpp) kolom.push(k('hpp', 'HPP', 'rupiah'));
-  const baris = await db.prepare(`SELECT j.nomor, substr(j.waktu, 1, 16) AS waktu, (SELECT t.nama FROM toko t WHERE t.id = j.toko_id) AS toko, j.kasir, j.pelanggan,
+  const baris = await db.prepare(`SELECT j.id, j.nomor, substr(j.waktu, 1, 16) AS waktu, (SELECT t.nama FROM toko t WHERE t.id = j.toko_id) AS toko, j.kasir, j.pelanggan,
       j.total_qty AS qty, j.total, j.cara_bayar AS bayar, CASE WHEN j.batal_pada IS NULL THEN 'Sah' ELSE 'Batal' END AS status, j.hpp
     ${dari_} ORDER BY j.waktu DESC LIMIT ?`).all(...t.nilai, batas);
   if (!denganHpp) for (const b of baris) delete b.hpp;
@@ -230,24 +234,32 @@ async function laporanKasir(db, { dari, sampai, perusahaan, denganHpp, batas, ..
   return { ringkasan, rekap, kolom, baris, total_baris: r.semua };
 }
 
-/** Detail Penjualan: satu baris per nota sah, berisi daftar barang, omzet, dan (bila boleh) HPP serta laba kotor. */
-async function laporanDetail(db, { dari, sampai, perusahaan, denganHpp, batas, ...o }) {
+/**
+ * Rincian laporan offline: nota sah (terbaru dulu) beserta barangnya, sesuai periode dan filter. Dipakai layar
+ * (buka-tutup), PDF, gambar, dan lembar Excel "Rincian Barang". Berhenti menambah nota begitu barangnya lewat `batas` baris.
+ */
+async function notaOffline(db, { dari, sampai, perusahaan, denganHpp, batas, ...o }) {
   const t = saringTanggal('substr(j.waktu, 1, 10)', dari, sampai);
   const L = syaratLingkup(perusahaan, 'j.');
-  const dari_ = `FROM pos_jual j WHERE j.batal_pada IS NULL AND ${t.sql}${L ? ` AND ${L}` : ''}${saringJual(o)}`;
-  const r = await db.prepare(`SELECT COUNT(*) AS transaksi, COALESCE(SUM(j.total_qty), 0) AS qty, COALESCE(SUM(j.total), 0) AS omzet, COALESCE(SUM(j.hpp), 0) AS hpp ${dari_}`).get(...t.nilai);
-  const ringkasan = [angka('Transaksi', r.transaksi), angka('Terjual (qty)', r.qty), rupiah('Omzet', r.omzet)];
-  if (denganHpp) ringkasan.push(rupiah('HPP', r.hpp), rupiah('Laba kotor', r.omzet - r.hpp));
-  const kolom = [k('nomor', 'Nomor Nota'), k('waktu', 'Waktu'), k('pelanggan', 'Pelanggan'), k('kasir', 'Kasir'), k('barang', 'Barang'),
-    k('qty', 'Qty', 'angka'), k('bayar', 'Metode Bayar'), k('omzet', 'Omzet', 'rupiah')];
-  if (denganHpp) kolom.push(k('hpp', 'HPP', 'rupiah'), k('laba', 'Laba Kotor', 'rupiah'));
-  const baris = await db.prepare(`SELECT j.id, j.nomor, substr(j.waktu, 1, 16) AS waktu,
-      COALESCE((SELECT p.nama FROM pelanggan p WHERE p.id = j.pelanggan_id), NULLIF(TRIM(j.pelanggan), ''), '-') AS pelanggan, j.kasir,
-      (SELECT string_agg(i.kode || ' ×' || i.jumlah, ', ' ORDER BY i.id) FROM pos_jual_item i WHERE i.jual_id = j.id) AS barang,
-      j.total_qty AS qty, j.cara_bayar AS bayar, j.total AS omzet, j.hpp, j.total - j.hpp AS laba
-    ${dari_} ORDER BY j.waktu DESC, j.id DESC LIMIT ?`).all(...t.nilai, batas);
-  if (!denganHpp) for (const b of baris) { delete b.hpp; delete b.laba; }
-  return { ringkasan, kolom, baris, total_baris: r.transaksi };
+  const kepala = await db.prepare(`SELECT j.id, j.nomor, substr(j.waktu, 1, 16) AS waktu, j.kasir, j.cara_bayar AS bayar, j.total, j.pelanggan, j.pelanggan_id,
+      (SELECT p.nama FROM pelanggan p WHERE p.id = j.pelanggan_id) AS terdaftar
+    FROM pos_jual j WHERE j.batal_pada IS NULL AND ${t.sql}${L ? ` AND ${L}` : ''}${saringJual(o)} ORDER BY j.waktu DESC, j.id DESC LIMIT ?`).all(...t.nilai, batas + 1); // tiap nota minimal 1 barang
+  const item = new Map();
+  for (const i of kepala.length ? await db.prepare(`SELECT i.jual_id, COALESCE(i.nama, i.kode) AS nama, i.jumlah AS qty, i.harga, i.hpp
+      FROM pos_jual_item i WHERE i.jual_id = ANY(?::bigint[]) ORDER BY i.id`).all(kepala.map((n) => n.id)) : []) {
+    const b = { nama: i.nama, qty: i.qty, harga: i.harga, subtotal: i.harga * i.qty };
+    if (denganHpp) Object.assign(b, { hpp: i.hpp, laba: b.subtotal - i.hpp });
+    item.set(i.jual_id, [...(item.get(i.jual_id) || []), b]);
+  }
+  const nota = []; let jumlah = 0;
+  for (const n of kepala) {
+    const barang = item.get(n.id) || [];
+    if (jumlah + barang.length > batas) return { nota, nota_terpotong: true };
+    jumlah += barang.length;
+    const { kunci, tampil } = kelompokPelanggan(n.pelanggan_id, n.pelanggan, n.terdaftar);
+    nota.push({ id: n.id, nomor: n.nomor, waktu: n.waktu, kasir: n.kasir, bayar: n.bayar, total: n.total, kunci, pelanggan: tampil, barang });
+  }
+  return { nota, nota_terpotong: kepala.length > batas };
 }
 
 async function laporanStok(db, { dari, sampai, perusahaan, batas }) {
@@ -369,7 +381,7 @@ async function laporanMarketplace(db, opsi) {
 
 const PEMBUAT = { 'pos-barang': laporanKasirPer('COALESCE(i.kode, b.kode)', 'barang', 'Barang'), 'pos-pelanggan': laporanPelanggan,
   'pos-kategori': laporanKasirPer("COALESCE(NULLIF(TRIM(b.kategori), ''), 'Tanpa kategori')", 'kategori', 'Kategori'), 'mp-barang': laporanMpBarang, 'mp-perusahaan': laporanMpPerusahaan, 'mp-batal': laporanMpBatal, 'mp-retur': laporanMpRetur, 'posisi-stok': laporanPosisiStok, 'stok-menipis': laporanStokMenipis, mutasi: laporanStok, opname: laporanOpname,
-  'beli-barang': laporanBeli('barang', 'Barang'), 'beli-pemasok': laporanBeli('pemasok', 'Pemasok'), 'beli-perusahaan': laporanBeli('perusahaan', 'Perusahaan'), po: laporanPo, kasir: laporanKasir, 'pos-detail': laporanDetail, marketplace: laporanMarketplace };
+  'beli-barang': laporanBeli('barang', 'Barang'), 'beli-pemasok': laporanBeli('pemasok', 'Pemasok'), 'beli-perusahaan': laporanBeli('perusahaan', 'Perusahaan'), po: laporanPo, kasir: laporanKasir, marketplace: laporanMarketplace };
 
 /** Satu laporan dalam bentuk seragam (lihat rancangan §5.1). */
 /** Filter yang berlaku untuk kelompok laporan (yang lain diabaikan) dan teksnya untuk judul / Excel. */
@@ -400,6 +412,7 @@ async function laporan(db, jenisDiminta, { dari, sampai, perusahaan = 0, denganH
   if (!TANGGAL.test(String(dari || '')) || !TANGGAL.test(String(sampai || '')) || dari > sampai) throw new Error('Pilih periode laporan.');
   const { f, saring } = await bacaFilter(db, JENIS[jenis].kelompok, filter, perusahaan);
   const isi = await PEMBUAT[jenis](db, { dari, sampai, perusahaan, denganHpp, batas, ...f });
+  if (JENIS[jenis].kelompok === 'offline') Object.assign(isi, await notaOffline(db, { dari, sampai, perusahaan, denganHpp, batas, ...f }));
   const periode = { dari, sampai };
   return { jenis, judul: JENIS[jenis].judul, nama_berkas: namaBerkasLaporan({ judul: JENIS[jenis].judul, periode }), kelompok: JENIS[jenis].kelompok, snapshot: !!JENIS[jenis].snapshot, periode, saring, dicetak: sekarang(), ...isi, terpotong: isi.total_baris > isi.baris.length };
 }
@@ -414,6 +427,13 @@ function bukuExcel(lap, { perusahaan = 'Semua perusahaan' } = {}) {
   const buku = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(buku, XLSX.utils.aoa_to_sheet(ringkas), 'Ringkasan');
   XLSX.utils.book_append_sheet(buku, XLSX.utils.aoa_to_sheet(rinci), 'Rincian');
+  if (lap.nota) {
+    const hpp = lap.nota.some((n) => n.barang.some((b) => b.hpp !== undefined));
+    const kepala = ['Pelanggan', 'No_Dokumen', 'Waktu', 'Nama_Barang', 'Qty', 'Harga_Satuan', 'Subtotal', ...(hpp ? ['HPP', 'Laba_Kotor'] : [])];
+    const isi = lap.nota.flatMap((n) => n.barang.map((b) => [n.pelanggan, n.nomor, n.waktu, b.nama, b.qty, b.harga, b.subtotal, ...(hpp ? [b.hpp, b.laba] : [])]));
+    if (lap.nota_terpotong) isi.push([], ['Rincian barang terpotong: perkecil periodenya untuk rincian lengkap.']);
+    XLSX.utils.book_append_sheet(buku, XLSX.utils.aoa_to_sheet([kepala, ...isi]), 'Rincian Barang');
+  }
   return XLSX.write(buku, { type: 'buffer', bookType: 'xlsx' });
 }
 

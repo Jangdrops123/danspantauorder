@@ -102,12 +102,11 @@ test('perbaikan review filter', async () => {
   assert.strictEqual((await lap.laporan(db, 'kasir', { ...HARI, pelanggan: budi })).rekap.baris.length, 1);
 });
 
-test('filter pelanggan: detail penjualan', async () => {
+test('filter pelanggan: rincian nota', async () => {
   const { db, idP } = await dbUji();
   const a = await toko(db, 'offline', 'Kios A', idP); const j = await jaga(db, a);
   const budi = await pel.simpan(db, 0, { nama: 'Budi' });
   await jual(db, j, a, 100, 'Budi', budi); await jual(db, j, a, 30, 'Siti');
-  const l = await lap.laporan(db, 'pos-detail', { ...HARI, pelanggan: budi });
-  assert.deepStrictEqual(l.baris.map((b) => [b.pelanggan, b.omzet]), [['Budi', 100]]);
-  assert.strictEqual(angka(l, 'Omzet'), 100);
+  const l = await lap.laporan(db, 'pos-pelanggan', { ...HARI, pelanggan: budi });
+  assert.deepStrictEqual(l.nota.map((n) => [n.kunci, n.total]), [[`#${budi}`, 100]]);
 });
