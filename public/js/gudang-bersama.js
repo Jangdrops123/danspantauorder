@@ -113,7 +113,7 @@ async function buatGambarDokumen(judul, isiHtml, idPerusahaan, LEBAR = 900) {
   const badan = new XMLSerializer().serializeToString(doc.body).replace(/<body/, '<div').replace(/<\/body>$/, '</div>');
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${LEBAR}" height="${tinggi}"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml"><style>${gaya.replace(/body \{/g, 'div.badan-faktur {')}</style>${badan.replace('<div', '<div class="badan-faktur"')}</div></foreignObject></svg>`;
   const skala = skalaGambar(LEBAR, tinggi);
-  if (!skala) throw new Error('Faktur terlalu panjang untuk dijadikan gambar. Pakai Cetak lalu simpan sebagai PDF.');
+  if (!skala) throw new Error('Dokumen terlalu panjang untuk dijadikan gambar. Pakai Cetak lalu simpan sebagai PDF.');
   const gambar = new Image();
   await new Promise((ok, gagal) => { gambar.onload = ok; gambar.onerror = () => gagal(new Error('Gambar faktur gagal dibuat.')); gambar.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`; });
   const kanvas = document.createElement('canvas');
@@ -121,7 +121,7 @@ async function buatGambarDokumen(judul, isiHtml, idPerusahaan, LEBAR = 900) {
   const k = kanvas.getContext('2d');
   k.scale(skala, skala); k.fillStyle = '#fff'; k.fillRect(0, 0, LEBAR, tinggi); k.drawImage(gambar, 0, 0);
   const blob = await new Promise((ok) => kanvas.toBlob(ok, 'image/png'));
-  if (!blob) throw new Error('Faktur terlalu panjang untuk dijadikan gambar. Pakai Cetak lalu simpan sebagai PDF.');
+  if (!blob) throw new Error('Dokumen terlalu panjang untuk dijadikan gambar. Pakai Cetak lalu simpan sebagai PDF.');
   return blob;
 }
 

@@ -70,16 +70,23 @@ test('nota offline: barang per baris, hanya sah, kunci pelanggan sama dengan rek
 test('nota offline: batas baris barang', async () => {
   const u = await siap(); const j = await u.jaga('Sari');
   await u.jual(j, '', [['A', 1, 100, 0], ['B', 1, 50, 0]]); await u.jual(j, '', [['A', 1, 100, 0]]);
-  const l = await lap.laporan(u.db, 'pos-barang', { ...HARI, batas: 2 });
+  const l = await lap.laporan(u.db, 'kasir', { ...HARI, batas: 2 });
   assert.strictEqual(l.nota_terpotong, true);
   assert.ok(l.nota.reduce((s, x) => s + x.barang.length, 0) <= 2);
+});
+
+test('nota offline: tab tanpa buka-tutup tidak memuat nota di layar', async () => {
+  const u = await siap(); const j = await u.jaga('Sari');
+  await u.jual(j, 'Budi', [['A', 2, 100, 60]]);
+  for (const jenis of ['pos-barang', 'pos-kategori']) assert.strictEqual((await lap.laporan(u.db, jenis, HARI)).nota, undefined, jenis);
+  assert.strictEqual((await lap.laporan(u.db, 'pos-barang', { ...HARI, denganNota: true })).nota.length, 1);
 });
 
 test('excel: lembar Rincian Barang berisi angka', async () => {
   const u = await siap(); const j = await u.jaga('Sari');
   await u.jual(j, 'Budi', [['A', 2, 100, 60]]);
   const XLSX = require('xlsx');
-  const ws = XLSX.read(lap.bukuExcel(await lap.laporan(u.db, 'pos-kategori', { ...HARI, denganHpp: true }))).Sheets['Rincian Barang'];
+  const ws = XLSX.read(lap.bukuExcel(await lap.laporan(u.db, 'pos-kategori', { ...HARI, denganHpp: true, denganNota: true }))).Sheets['Rincian Barang'];
   assert.deepStrictEqual(XLSX.utils.sheet_to_json(ws, { header: 1 })[0], ['Pelanggan', 'No_Dokumen', 'Waktu', 'Nama_Barang', 'Qty', 'Harga_Satuan', 'Subtotal']);
   for (const sel of ['E2', 'F2', 'G2']) assert.strictEqual(ws[sel].t, 'n', sel);
   assert.deepStrictEqual([ws.A2.v, ws.E2.v, ws.F2.v, ws.G2.v], ['Budi (belum terdaftar)', 2, 100, 200]);

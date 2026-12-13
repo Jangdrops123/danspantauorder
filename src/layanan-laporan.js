@@ -404,19 +404,20 @@ function namaBerkasLaporan(l, ext) {
   return `${judul}_${l.periode.dari}_sd_${l.periode.sampai}${ext ? `.${ext}` : ''}`;
 }
 
-async function laporan(db, jenisDiminta, { dari, sampai, perusahaan = 0, denganHpp = false, batas = 500, ...filter } = {}) {
+async function laporan(db, jenisDiminta, { dari, sampai, perusahaan = 0, denganHpp = false, denganNota = false, batas = 500, ...filter } = {}) {
   const jenis = Object.hasOwn(ALIAS, jenisDiminta) ? ALIAS[jenisDiminta] : jenisDiminta;
   if (!Object.hasOwn(JENIS, jenis)) throw new Error('Jenis laporan tidak dikenal.');
   if (JENIS[jenis].snapshot) { dari = hariIni(); sampai = dari; } // keadaan saat ini, periode tidak berlaku
   if (!TANGGAL.test(String(dari || '')) || !TANGGAL.test(String(sampai || '')) || dari > sampai) throw new Error('Pilih periode laporan.');
   const { f, saring } = await bacaFilter(db, JENIS[jenis].kelompok, filter, perusahaan);
   const isi = await PEMBUAT[jenis](db, { dari, sampai, perusahaan, denganHpp, batas, ...f });
-  if (JENIS[jenis].kelompok === 'offline') Object.assign(isi, await notaOffline(db, { dari, sampai, perusahaan, batas, ...f }));
+  // Rincian nota: di layar hanya tab yang barisnya bisa dibuka; Excel (denganNota) semua tab offline.
+  if (JENIS[jenis].kelompok === 'offline' && (denganNota || jenis === 'pos-pelanggan' || jenis === 'kasir')) Object.assign(isi, await notaOffline(db, { dari, sampai, perusahaan, batas, ...f }));
   const periode = { dari, sampai };
   return { jenis, judul: JENIS[jenis].judul, nama_berkas: namaBerkasLaporan({ judul: JENIS[jenis].judul, periode }), kelompok: JENIS[jenis].kelompok, snapshot: !!JENIS[jenis].snapshot, periode, saring, dicetak: sekarang(), ...isi, terpotong: isi.total_baris > isi.baris.length };
 }
 
-/** Excel dua lembar: "Ringkasan" (judul, perusahaan, periode, ringkasan, rekap) dan "Rincian" (semua baris laporan). */
+/** Excel: "Ringkasan" (judul, perusahaan, periode, ringkasan, rekap), "Rincian" (semua baris laporan), dan "Rincian Barang" bila ada nota. */
 function bukuExcel(lap, { perusahaan = 'Semua perusahaan' } = {}) {
   const ringkas = [[lap.judul], [perusahaan], [`Periode ${lap.periode.dari} s/d ${lap.periode.sampai}`], ...(lap.saring ? [[lap.saring]] : []), [`Dibuat ${lap.dicetak}`], [], ...lap.ringkasan.map((r) => [r.label, r.nilai])];
   if (lap.catatan) ringkas.push([`Catatan: ${lap.catatan}`]);
