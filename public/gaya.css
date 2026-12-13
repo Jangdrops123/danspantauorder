@@ -370,8 +370,6 @@ dialog::backdrop { background: rgba(3, 6, 14, .7); }
 /* Stok Barang: centang, ikon aksi, klik baris, aksi massal, paginasi, detail barang */
 .tabel-stok { width: 100%; }
 .tabel-stok th { white-space: normal; vertical-align: bottom; }
-.tabel-stok .sel-aksi .tombol { margin: 2px 0; }
-.tabel-stok .sel-aksi { white-space: nowrap; width: 1%; }
 .sel-centang { width: 28px; }
 .sel-centang input { width: 18px; height: 18px; cursor: pointer; }
 .baris-klik { cursor: pointer; }
@@ -417,7 +415,7 @@ dialog::backdrop { background: rgba(3, 6, 14, .7); }
   table:not(.tanpa-kartu) td[data-label]:has(input, select, textarea) { text-align: left; }
   table:not(.tanpa-kartu) td[data-label]:has(input, select, textarea)::before { float: none; display: block; width: auto; margin-bottom: 4px; }
   table:not(.tanpa-kartu) td input, table:not(.tanpa-kartu) td select { width: 100%; }
-  .tabel-stok .sel-aksi, .tabel-stok .sel-foto, .tabel-stok .sel-centang { display: inline-block !important; width: auto !important; padding-right: 8px !important; }
+  .tabel-stok .sel-foto, .tabel-stok .sel-centang { display: inline-block !important; width: auto !important; padding-right: 8px !important; }
 }
 #tabel-terima.tanpa-po .kol-po { display: none; }
 .harga-po:not(:empty) { display: block; margin-top: 2px; }

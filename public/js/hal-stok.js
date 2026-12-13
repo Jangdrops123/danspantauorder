@@ -44,7 +44,7 @@ HAL.stok = {
     const tabel = document.getElementById('tabel-stok');
     let halaman = 1;
     let perHalaman = perHalamanTersimpan('stok');
-    const dipilih = new Set(); // id barang yang dicentang (aksi massal, khusus admin)
+    const dipilih = new Map(); // id -> barang yang dicentang (aksi massal, Edit / Duplikat; khusus admin), juga dari halaman lain
 
     const gambar = () => {
       const r = data.ringkas;
@@ -64,9 +64,9 @@ HAL.stok = {
       pilihKategori.innerHTML = `<option value="">Semua kategori</option>${(r.kategori || []).map((k) => `<option value="${esc(k)}" ${k === kategoriDipilih ? 'selected' : ''}>${esc(k)}</option>`).join('')}`;
       // Saringan (termasuk "Nonaktif") dan pembagian halaman dikerjakan server; yang datang hanya baris halaman ini.
       const tampil = data.baris;
-      const ikon = (aksi, label, simbol, b, kelas = '') => `<button type="button" class="tombol kecil ikon ${kelas}" data-${aksi}="${b.id}" title="${label}" aria-label="${label} ${esc(b.kode)}">${simbol}</button>`;
+      for (const b of tampil) if (dipilih.has(b.id)) dipilih.set(b.id, b); // data terbaru untuk Edit / Duplikat
       tabel.innerHTML = tampil.length ? `<div class="bungkus-tabel"><table class="tabel-stok">
-        <tr>${admin ? `<th class="sel-centang"><input type="checkbox" id="centang-halaman" aria-label="Pilih semua di halaman ini" ${tampil.every((b) => dipilih.has(b.id)) ? 'checked' : ''}></th>` : ''}<th class="sel-foto"></th><th>Nama Barang (SKU)</th><th>Lokasi</th><th class="kanan">Stok</th><th class="kanan">Dibutuhkan orderan masuk</th><th class="kanan">Stok min.</th><th class="kanan">Harga jual</th>${admin ? '<th class="kanan">HPP rata-rata</th>' : ''}<th></th></tr>
+        <tr>${admin ? `<th class="sel-centang"><input type="checkbox" id="centang-halaman" aria-label="Pilih semua di halaman ini" ${tampil.every((b) => dipilih.has(b.id)) ? 'checked' : ''}></th>` : ''}<th class="sel-foto"></th><th>Nama Barang (SKU)</th><th>Lokasi</th><th class="kanan">Stok</th><th class="kanan">Dibutuhkan orderan masuk</th><th class="kanan">Stok min.</th><th class="kanan">Harga jual</th>${admin ? '<th class="kanan">HPP rata-rata</th>' : ''}</tr>
         ${tampil.map((b) => `<tr class="baris-klik" data-detail="${b.id}" ${b.aktif ? '' : 'style="opacity:.5"'}>
           ${admin ? `<td class="sel-centang"><input type="checkbox" data-pilih="${b.id}" aria-label="Pilih ${esc(b.kode)}" ${dipilih.has(b.id) ? 'checked' : ''}></td>` : ''}
           <td class="sel-foto">${fotoKecil(b)}</td>
@@ -78,9 +78,6 @@ HAL.stok = {
           <td class="kanan">${b.stok_min || '-'}</td>
           <td class="kanan">${b.harga_jual ? rp(b.harga_jual) : '-'}</td>
           ${admin ? `<td class="kanan">${b.modal ? rp(b.modal) : '<span class="galat">belum diisi</span>'}${b.harga_beli_terakhir && b.harga_beli_terakhir !== b.modal ? `<br><span class="redup kecil-teks">beli terakhir ${rp(b.harga_beli_terakhir)}</span>` : ''}</td>` : ''}
-          <td class="kanan sel-aksi">
-            ${admin ? `${ikon('ubah', 'Edit', '✎', b)} ${ikon('duplikasi', 'Duplikasi', '⧉', b)}` : ''}
-          </td>
         </tr>`).join('')}
       </table></div>` : '<p class="redup">Tidak ada barang yang cocok. Barang baru ditambahkan lewat "+ Barang baru", "Impor / Ekspor", atau dari daftar SKU Menunggu.</p>';
       pasangPaginasi(document.getElementById('paginasi-stok'), { nama: 'stok', total: data.total, halaman: data.halaman, perHalaman: data.perHalaman,
@@ -98,7 +95,10 @@ HAL.stok = {
     const gambarMassal = () => {
       const bilah = document.getElementById('bilah-massal');
       bilah.hidden = !dipilih.size && !pesanMassal;
-      bilah.innerHTML = `${dipilih.size ? `<b>${dipilih.size} dipilih</b>
+      const satu = dipilih.size === 1 ? [...dipilih.keys()][0] : 0; // Edit / Duplikat hanya untuk satu barang
+      bilah.innerHTML = `${dipilih.size ? `<b>${dipilih.size} barang dipilih</b>
+        ${satu ? `<button class="tombol kecil utama" data-ubah="${satu}">Edit</button>
+        <button class="tombol kecil" data-duplikasi="${satu}">Duplikat</button>` : ''}
         <button class="tombol kecil" data-massal="aktifkan">Aktifkan</button>
         <button class="tombol kecil" data-massal="nonaktifkan">Nonaktifkan</button>
         <button class="tombol kecil bahaya" data-massal="hapus">Hapus</button>
@@ -194,27 +194,27 @@ HAL.stok = {
         if (!aksi) return;
         if (aksi === 'tutup') { pesanMassal = ''; gambarMassal(); return; }
         if (aksi === 'batal') { dipilih.clear(); pesanMassal = ''; gambar(); return; }
-        jalankanMassal([...dipilih], aksi);
+        jalankanMassal([...dipilih.keys()], aksi);
       });
       tabel.addEventListener('change', (e) => {
         const t = e.target;
         if (t.id === 'centang-halaman') {
-          for (const c of tabel.querySelectorAll('[data-pilih]')) { c.checked = t.checked; if (t.checked) dipilih.add(Number(c.dataset.pilih)); else dipilih.delete(Number(c.dataset.pilih)); }
+          for (const c of tabel.querySelectorAll('[data-pilih]')) { c.checked = t.checked; if (t.checked) dipilih.set(Number(c.dataset.pilih), barang(c.dataset.pilih)); else dipilih.delete(Number(c.dataset.pilih)); }
         } else if (t.dataset.pilih) {
-          if (t.checked) dipilih.add(Number(t.dataset.pilih)); else dipilih.delete(Number(t.dataset.pilih));
+          if (t.checked) dipilih.set(Number(t.dataset.pilih), barang(t.dataset.pilih)); else dipilih.delete(Number(t.dataset.pilih));
         } else return;
         pesanMassal = '';
         gambarMassal();
       });
     }
 
-    tabel.addEventListener('click', async (e) => {
+    const klikAksi = async (e) => {
       const t = e.target.closest('button') || e.target;
       // Klik di baris (bukan di tombol, centang, atau foto) membuka detail barang + kartu stoknya.
       if (!t.closest('button, input, a') && t.closest('[data-detail]')) { await bukaDetail(barang(t.closest('[data-detail]').dataset.detail)); return; }
-      if (t.dataset.duplikasi) { formBarangBaru(barang(t.dataset.duplikasi), true); return; }
+      if (t.dataset.duplikasi) { formBarangBaru(dipilih.get(Number(t.dataset.duplikasi)) || barang(t.dataset.duplikasi), true); return; }
       if (t.dataset.ubah) {
-        const b = barang(t.dataset.ubah);
+        const b = dipilih.get(Number(t.dataset.ubah)) || barang(t.dataset.ubah);
         bukaDialog(`<form id="form-ubah-stok">
           <h2>Edit: ${esc(b.kode)}</h2>
           <label>Kode Item<input name="nama" value="${esc(b.nama)}" maxlength="120"></label>
@@ -260,7 +260,9 @@ HAL.stok = {
           } catch (err) { galatDialog(err); }
         };
       }
-    });
+    };
+    tabel.addEventListener('click', klikAksi);
+    if (admin) document.getElementById('bilah-massal').addEventListener('click', klikAksi); // Edit / Duplikat
 
     if (admin) {
       document.getElementById('tambah-barang').onclick = () => formBarangBaru();
