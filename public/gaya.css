@@ -443,6 +443,12 @@ dialog::backdrop { background: rgba(3, 6, 14, .7); }
 .wadah-cetak { background: #2a2f3a; border-radius: 10px; padding: 12px; max-height: 65vh; overflow: auto; }
 .kertas-cetak { width: var(--lebar, 100%); height: var(--tinggi, 300px); overflow: hidden; margin: 0 auto; background: #fff; box-shadow: 0 4px 18px rgba(0, 0, 0, .35); }
 .kertas-cetak iframe { display: block; border: 0; background: #fff; }
+/* Laporan offline: rincian buka-tutup (pelanggan -> nota -> barang). */
+.buka-rinci { background: none; border: 0; color: var(--aksen, inherit); cursor: pointer; padding: 0 4px; font-size: 13px; min-width: 22px; }
+.aksi-rinci { display: inline-flex; gap: 6px; margin-left: 10px; vertical-align: middle; }
+tr.baris-anak > td { background: rgba(0, 0, 0, .18); padding: 6px 10px 10px 28px; }
+.tabel-anak { width: 100%; font-size: 13px; }
+.tabel-anak th, .tabel-anak td { padding: 5px 8px; }
 #dialog-tanya::backdrop { background: rgba(0, 0, 0, .6); backdrop-filter: blur(4px); }
 #form-tanya { padding: 20px 22px; }
 #form-tanya h2 { margin: 0 0 10px; font-size: 17px; display: flex; align-items: center; gap: 8px; }

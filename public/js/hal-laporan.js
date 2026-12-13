@@ -21,13 +21,16 @@ const perusahaanCetak = () => (typeof PERUSAHAAN_AKTIF !== 'undefined' && PERUSA
 /** Nilai satu sel menurut formatnya. */
 const isiSel = (v, format) => (v == null ? '' : format === 'rupiah' ? rp(v) : format === 'angka' ? (Number(v) || 0).toLocaleString('id-ID') : esc(v ?? ''));
 
-/** HTML laporan (ringkasan + rekap + rincian) — dipakai layar, PDF, dan gambar. `cetak` = tanpa kelas layar. */
-function htmlLaporan(l, cetak = false) {
-  // Detail Penjualan di layar: nomor nota bisa diklik untuk membuka struknya (PDF / gambar tetap teks).
-  const sel = (b, x, i) => (!cetak && l.jenis === 'pos-detail' && x.kunci === 'nomor' && b.id
-    ? `<button type="button" class="tombol kecil" data-nota="${b.id}">${esc(b.nomor)}</button>` : isiSel(Array.isArray(b) ? b[i] : b[x.kunci], x.format));
+/**
+ * HTML laporan (ringkasan + rekap + rincian) — dipakai layar, PDF, dan gambar. `cetak` = tanpa kelas layar, semua
+ * rincian buka-tutup terbuka; `terbuka` = kunci rincian yang dibuka di layar (lihat laporan-rincian.js).
+ */
+function htmlLaporan(l, cetak = false, terbuka = new Set()) {
+  const bisaBuka = !cetak && BUKA_RINCI[l.jenis];
+  const sel = (b, x, i) => `${bisaBuka && !Array.isArray(b) && i === 0 && punyaRincian(l, b) ? `${tombolBuka(kunciInduk(l, b), terbuka.has(kunciInduk(l, b)))} ` : ''}${isiSel(Array.isArray(b) ? b[i] : b[x.kunci], x.format)}`;
+  const anak = (b, kolom) => (Array.isArray(b) ? '' : htmlAnakBaris(l, b, { cetak, terbuka, kolom: kolom.length }));
   const tabel = (kolom, baris) => `<div class="bungkus-tabel"><table><tr>${kolom.map((x) => `<th class="${x.format === 'teks' ? '' : 'kanan'}">${esc(x.judul)}</th>`).join('')}</tr>
-    ${baris.map((b) => `<tr>${kolom.map((x, i) => `<td class="${x.format === 'teks' ? '' : 'kanan'}">${sel(b, x, i)}</td>`).join('')}</tr>`).join('')}</table></div>`;
+    ${baris.map((b) => `<tr>${kolom.map((x, i) => `<td class="${x.format === 'teks' ? '' : 'kanan'}">${sel(b, x, i)}</td>`).join('')}</tr>${anak(b, kolom)}`).join('')}</table></div>`;
   const ringkas = cetak
     ? `<table>${l.ringkasan.map((r) => `<tr><th>${esc(r.label)}</th><td class="kanan">${isiSel(r.nilai, r.format)}</td></tr>`).join('')}</table>`
     : `<div class="kisi">${l.ringkasan.map((r) => `<div class="angka"><b>${isiSel(r.nilai, r.format)}</b><span>${esc(r.label)}</span></div>`).join('')}</div>`;
@@ -35,8 +38,9 @@ function htmlLaporan(l, cetak = false) {
     ${ringkas}
     ${l.catatan ? `<p class="redup kecil-teks">${esc(l.catatan)}</p>` : ''}
     ${l.rekap && l.rekap.baris.length ? `<h3>${esc(l.rekap.judul)}</h3>${tabel(l.rekap.kolom, l.rekap.baris)}` : ''}
-    <h3>Rincian (${l.total_baris})</h3>
+    <h3>Rincian (${l.total_baris})${bisaBuka && l.nota && l.nota.length ? ' <span class="aksi-rinci"><button type="button" class="tombol kecil" data-semua="buka">Buka Semua</button><button type="button" class="tombol kecil" data-semua="tutup">Tutup Semua</button></span>' : ''}</h3>
     ${l.baris.length ? tabel(l.kolom, l.baris) : '<p class="redup">Tidak ada data di periode ini.</p>'}
+    ${l.nota_terpotong ? '<p class="redup kecil-teks">Rincian barang terpotong; perkecil periodenya untuk rincian lengkap.</p>' : ''}
     ${l.terpotong ? `<p class="redup kecil-teks">Menampilkan ${l.dimuat ?? l.baris.length} dari ${l.total_baris} baris. Excel memuat ${l.total_baris > 20000 ? 'hingga 20.000' : 'semua'} baris.</p>` : ''}`;
 }
 
@@ -82,11 +86,13 @@ HAL.laporan = {
     const judulCetak = () => `Laporan ${data.judul}`;
     const namaBerkas = (ext) => `${data.nama_berkas}.${ext}`;
 
+    const terbuka = new Set(); // rincian yang dibuka di layar; dikosongkan tiap ganti tab / filter
     const nomorMuat = ++HAL.laporan.urutan; // halaman / tab lain dibuka selagi menunggu → jawaban lama dibuang
     let urutanTab = 0;
     const masihBerlaku = (n) => n === urutanTab && nomorMuat === HAL.laporan.urutan;
     const muat = async () => {
       const n = ++urutanTab;
+      terbuka.clear();
       for (const b of document.querySelectorAll('#tab-laporan button')) b.classList.toggle('aktif', b.dataset.jenis === st.jenis);
       for (const b of document.querySelectorAll('#periode-laporan button')) b.classList.toggle('aktif', b.dataset.cepat === st.cepat);
       dari.value = st.dari; sampai.value = st.sampai;
@@ -107,7 +113,7 @@ HAL.laporan = {
     // Rincian di layar dibagi per halaman; PDF / gambar tetap memuat semua baris yang dimuat.
     const gambarLaporan = () => {
       const pg = potongLayar('laporan', data.baris, gambarLaporan);
-      document.getElementById('isi-laporan').innerHTML = htmlLaporan({ ...data, baris: pg.baris, dimuat: data.baris.length }) + pg.html;
+      document.getElementById('isi-laporan').innerHTML = htmlLaporan({ ...data, baris: pg.baris, dimuat: data.baris.length }, false, terbuka) + pg.html;
       pg.pasang();
     };
     document.getElementById('tab-laporan').onclick = (e) => { const j = e.target.dataset.jenis; if (j) { st.jenis = j; muat(); } };
@@ -121,17 +127,18 @@ HAL.laporan = {
       pasangCariBarang(isiPelanggan, { kosong: 'Pelanggan tidak ditemukan.', barang: () => daftar, pilih: (p) => { isiPelanggan.value = p.kode; st.pelanggan = p.id; muat(); } });
       isiPelanggan.addEventListener('input', () => { if (st.pelanggan) { st.pelanggan = ''; muat(); } }); // diubah / dikosongkan = kembali ke semua pelanggan
     }
-    document.getElementById('pdf-laporan').onclick = () => { if (data) cetakDokumen(judulCetak(), htmlLaporan(data, true), perusahaanCetak(), { namaFile: namaBerkas('png') }); };
-    document.getElementById('isi-laporan').onclick = async (e) => {
-      const b = e.target.closest('[data-nota]');
-      if (!b) return;
-      try { cetakStruk(await api(`/pos/jual/${b.dataset.nota}`)); } catch (err) { galat.textContent = err.message; galat.hidden = false; }
-    };
-    document.getElementById('gambar-laporan').onclick = async (e) => {
-      if (!data) return;
-      e.target.disabled = true;
-      try { await kirimGambarDokumen(judulCetak(), htmlLaporan(data, true), perusahaanCetak(), namaBerkas('png')); } catch (err) { galat.textContent = err.message; galat.hidden = false; }
-      e.target.disabled = false;
+    // PDF dan Gambar sama-sama membuka pratinjau cetak (semua rincian terbuka); PNG disimpan dari pratinjau.
+    const pratinjau = () => { if (data) cetakDokumen(judulCetak(), htmlLaporan(data, true), perusahaanCetak(), { namaFile: namaBerkas('png') }); };
+    document.getElementById('pdf-laporan').onclick = pratinjau;
+    document.getElementById('gambar-laporan').onclick = pratinjau;
+    document.getElementById('isi-laporan').onclick = (e) => {
+      const t = e.target.closest('[data-buka], [data-semua]');
+      if (!t || !data) return;
+      if (t.dataset.semua === 'buka') for (const k of semuaKunciRincian(data)) terbuka.add(k);
+      else if (t.dataset.semua === 'tutup') terbuka.clear();
+      else if (terbuka.has(t.dataset.buka)) terbuka.delete(t.dataset.buka);
+      else terbuka.add(t.dataset.buka);
+      gambarLaporan();
     };
     await muat();
   },
