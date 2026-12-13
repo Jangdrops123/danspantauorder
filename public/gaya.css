@@ -434,6 +434,15 @@ dialog::backdrop { background: rgba(3, 6, 14, .7); }
 .harga-po:not(:empty) { display: block; margin-top: 2px; }
 /* Pop-up tanya / beritahu / minta (tanya.js): kartu kecil di tengah layar, di atas jendela lain. */
 #dialog-tanya { width: min(420px, 92vw); }
+/* Pratinjau cetak dokumen: kertas putih diperkecil agar muat, gulir ke bawah untuk dokumen panjang. */
+#dialog-cetak { width: min(980px, 96vw); padding: 16px; }
+#dialog-cetak[open] { display: flex; flex-direction: column; gap: 12px; }
+#dialog-cetak::backdrop { background: rgba(0, 0, 0, .7); backdrop-filter: blur(4px); }
+.kepala-cetak { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.kepala-cetak h2 { margin: 0; font-size: 16px; }
+.wadah-cetak { background: #2a2f3a; border-radius: 10px; padding: 12px; max-height: 65vh; overflow: auto; }
+.kertas-cetak { width: var(--lebar, 100%); height: var(--tinggi, 300px); overflow: hidden; margin: 0 auto; background: #fff; box-shadow: 0 4px 18px rgba(0, 0, 0, .35); }
+.kertas-cetak iframe { display: block; border: 0; background: #fff; }
 #dialog-tanya::backdrop { background: rgba(0, 0, 0, .6); backdrop-filter: blur(4px); }
 #form-tanya { padding: 20px 22px; }
 #form-tanya h2 { margin: 0 0 10px; font-size: 17px; display: flex; align-items: center; gap: 8px; }

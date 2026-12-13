@@ -59,16 +59,6 @@ function htmlDokumen(judul, isiHtml, idPerusahaan, { logo } = {}) {
   </body></html>`;
 }
 
-/** Buka jendela cetak berisi satu dokumen. `isiHtml` harus sudah di-esc() oleh pemanggil. */
-function cetakDokumen(judul, isiHtml, idPerusahaan) {
-  const j = window.open('', '_blank');
-  if (!j) { beritahu('Jendela cetak diblokir browser. Izinkan pop-up untuk alamat ini, lalu coba lagi.'); return; }
-  j.document.write(htmlDokumen(judul, isiHtml, idPerusahaan));
-  j.document.close();
-  j.focus();
-  setTimeout(() => j.print(), 250);
-}
-
 /** Gambar dari alamat (logo) sebagai data URL, supaya ikut tergambar di PNG. Gagal -> ''. */
 async function jadiDataUrl(alamat) {
   if (!alamat) return '';
@@ -84,30 +74,7 @@ async function jadiDataUrl(alamat) {
  * @returns {Promise<'siap'|'diunduh'>} 'siap' = dialog Bagikan sudah tampil
  */
 async function kirimGambarDokumen(judul, isiHtml, idPerusahaan, namaFile) {
-  const LEBAR = 900;
-  const logo = await jadiDataUrl(kepalaCetak(idPerusahaan).logo);
-  const doc = new DOMParser().parseFromString(htmlDokumen(judul, isiHtml, idPerusahaan, { logo }), 'text/html');
-  // Ukur tinggi isi di bingkai tersembunyi selebar gambar.
-  const bingkai = document.createElement('iframe');
-  bingkai.style.cssText = `position:fixed;left:-10000px;top:0;width:${LEBAR}px;height:10px;border:0`;
-  document.body.append(bingkai);
-  bingkai.contentDocument.open(); bingkai.contentDocument.write(doc.documentElement.outerHTML); bingkai.contentDocument.close();
-  await new Promise((ok) => setTimeout(ok, 150));
-  const tinggi = Math.ceil(bingkai.contentDocument.documentElement.scrollHeight);
-  bingkai.remove();
-  const gaya = [...doc.querySelectorAll('style')].map((g) => g.textContent).join(' ');
-  const badan = new XMLSerializer().serializeToString(doc.body).replace(/<body/, '<div').replace(/<\/body>$/, '</div>');
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${LEBAR}" height="${tinggi}"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml"><style>${gaya.replace(/body \{/g, 'div.badan-faktur {')}</style>${badan.replace('<div', '<div class="badan-faktur"')}</div></foreignObject></svg>`;
-  const skala = skalaGambar(LEBAR, tinggi);
-  if (!skala) throw new Error('Faktur terlalu panjang untuk dijadikan gambar. Pakai Cetak lalu simpan sebagai PDF.');
-  const gambar = new Image();
-  await new Promise((ok, gagal) => { gambar.onload = ok; gambar.onerror = () => gagal(new Error('Gambar faktur gagal dibuat.')); gambar.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`; });
-  const kanvas = document.createElement('canvas');
-  kanvas.width = Math.floor(LEBAR * skala); kanvas.height = Math.floor(tinggi * skala);
-  const k = kanvas.getContext('2d');
-  k.scale(skala, skala); k.fillStyle = '#fff'; k.fillRect(0, 0, LEBAR, tinggi); k.drawImage(gambar, 0, 0);
-  const blob = await new Promise((ok) => kanvas.toBlob(ok, 'image/png'));
-  if (!blob) throw new Error('Faktur terlalu panjang untuk dijadikan gambar. Pakai Cetak lalu simpan sebagai PDF.');
+  const blob = await buatGambarDokumen(judul, isiHtml, idPerusahaan);
   const berkas = new File([blob], namaFile, { type: 'image/png' });
   const unduh = () => {
     const a = document.createElement('a');
@@ -128,6 +95,34 @@ async function kirimGambarDokumen(judul, isiHtml, idPerusahaan, namaFile) {
   unduh();
   beritahu('Gambar terunduh. Lampirkan di WhatsApp Web.');
   return 'diunduh';
+}
+
+/** Dokumen cetak -> PNG (skala 2) selebar `LEBAR` px. Tanpa pustaka: HTML -> SVG foreignObject -> canvas. */
+async function buatGambarDokumen(judul, isiHtml, idPerusahaan, LEBAR = 900) {
+  const logo = await jadiDataUrl(kepalaCetak(idPerusahaan).logo);
+  const doc = new DOMParser().parseFromString(htmlDokumen(judul, isiHtml, idPerusahaan, { logo }), 'text/html');
+  // Ukur tinggi isi di bingkai tersembunyi selebar gambar.
+  const bingkai = document.createElement('iframe');
+  bingkai.style.cssText = `position:fixed;left:-10000px;top:0;width:${LEBAR}px;height:10px;border:0`;
+  document.body.append(bingkai);
+  bingkai.contentDocument.open(); bingkai.contentDocument.write('<!doctype html>' + doc.documentElement.outerHTML); bingkai.contentDocument.close();
+  await new Promise((ok) => setTimeout(ok, 150));
+  const tinggi = Math.ceil(bingkai.contentDocument.documentElement.scrollHeight);
+  bingkai.remove();
+  const gaya = [...doc.querySelectorAll('style')].map((g) => g.textContent).join(' ');
+  const badan = new XMLSerializer().serializeToString(doc.body).replace(/<body/, '<div').replace(/<\/body>$/, '</div>');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${LEBAR}" height="${tinggi}"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml"><style>${gaya.replace(/body \{/g, 'div.badan-faktur {')}</style>${badan.replace('<div', '<div class="badan-faktur"')}</div></foreignObject></svg>`;
+  const skala = skalaGambar(LEBAR, tinggi);
+  if (!skala) throw new Error('Faktur terlalu panjang untuk dijadikan gambar. Pakai Cetak lalu simpan sebagai PDF.');
+  const gambar = new Image();
+  await new Promise((ok, gagal) => { gambar.onload = ok; gambar.onerror = () => gagal(new Error('Gambar faktur gagal dibuat.')); gambar.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`; });
+  const kanvas = document.createElement('canvas');
+  kanvas.width = Math.floor(LEBAR * skala); kanvas.height = Math.floor(tinggi * skala);
+  const k = kanvas.getContext('2d');
+  k.scale(skala, skala); k.fillStyle = '#fff'; k.fillRect(0, 0, LEBAR, tinggi); k.drawImage(gambar, 0, 0);
+  const blob = await new Promise((ok) => kanvas.toBlob(ok, 'image/png'));
+  if (!blob) throw new Error('Faktur terlalu panjang untuk dijadikan gambar. Pakai Cetak lalu simpan sebagai PDF.');
+  return blob;
 }
 
 /**
