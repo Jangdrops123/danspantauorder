@@ -27,7 +27,7 @@ HAL.beranda = {
       peringatan.push(`<div class="peringatan kuning"><div><b>Retur di marketplace:</b> ${esc(teks)}</div><a class="tombol kecil" href="#/retur">Buka Retur</a></div>`);
     }
     if (r.perluDiajukan) {
-      peringatan.push(`<div class="peringatan kuning"><div><b>${r.perluDiajukan} pesanan</b> sudah lama dikirim tapi belum cair / barang retur tidak kunjung datang. Disarankan <b>ajukan ke marketplace</b>.</div><a class="tombol kecil" href="#/pesanan?khusus=perlu_diajukan">Lihat daftarnya</a></div>`);
+      peringatan.push(`<div class="peringatan kuning"><div><b>${r.perluDiajukan} pesanan</b> sudah lama dikirim tapi belum cair / barang retur tidak kunjung datang. Disarankan <b>ajukan ke marketplace</b>.</div><a class="tombol kecil" href="#/retur?tab=perlu_diajukan">Lihat daftarnya</a></div>`);
     }
     if (!r.total) {
       peringatan.push('<div class="peringatan biru"><div>Belum ada data. Mulai dengan meng-upload file orderan dari Shopee / TikTok.</div><a class="tombol kecil utama" href="#/unggah">Upload Order</a></div>');
@@ -127,7 +127,7 @@ HAL.beranda = {
         <a href="#/pesanan?status=dikirim">Nilai belum cair<b>${rp(r.nilaiBelumCair)}</b></a>
         <a href="#/pesanan?status=batal">Cancel<b>${s.batal}</b></a>
         <a href="#/pesanan?status=belum_bayar">Belum bayar<b>${s.belum_bayar}</b></a>
-        <a href="#/pesanan?khusus=perlu_diajukan">Perlu diajukan<b>${r.perluDiajukan}</b></a>
+        <a href="#/retur?tab=perlu_diajukan">Perlu diajukan<b>${r.perluDiajukan}</b></a>
         <a href="#/pesanan?khusus=klaim">Sedang diajukan<b>${r.sedangDiajukan}</b></a>
       </div>
 

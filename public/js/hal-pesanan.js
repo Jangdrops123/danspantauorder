@@ -22,8 +22,6 @@ HAL.pesanan = {
       ['retur', '', 'Retur', r.status.retur],
       ['batal', '', 'Cancel', r.status.batal],
       ['belum_bayar', '', 'Belum bayar', r.status.belum_bayar],
-      ['', 'perlu_diajukan', 'Perlu diajukan', r.perluDiajukan],
-      ['', 'klaim', 'Sudah diajukan', null],
       ['', 'tarik_paket', 'Batal, paket perlu ditarik', r.perluTarikPaket],
     ];
 
@@ -95,7 +93,8 @@ HAL.pesanan = {
 };
 
 /** Jendela rincian satu pesanan, termasuk tombol pengajuan ke marketplace. */
-async function bukaRincianPesanan(id, sesudahUbah) {
+// Panel "Pengajuan ke marketplace" hanya dari halaman Retur (`pengajuan` = true).
+async function bukaRincianPesanan(id, sesudahUbah, pengajuan = false) {
   const [o, daftarVideo] = await Promise.all([api(`/order/${id}`), api(`/order/${id}/video`)]);
   const namaJenis = { packing: 'QC & packing', retur: 'Retur' };
   const videoHtml = daftarVideo.length ? `<div class="kartu daftar-video" style="margin:0 0 12px">
@@ -108,7 +107,7 @@ async function bukaRincianPesanan(id, sesudahUbah) {
       </div>`).join('')}
     </div>` : '';
   const baris = (label, nilai) => (nilai ? `<dt>${label}</dt><dd>${nilai}</dd>` : '');
-  const saran = o.perlu_diajukan ? `<div class="peringatan kuning"><div><b>Disarankan ajukan ke ${namaMp(o.marketplace)}.</b>
+  const saran = pengajuan && o.perlu_diajukan ? `<div class="peringatan kuning"><div><b>Disarankan ajukan ke ${namaMp(o.marketplace)}.</b>
       ${o.status === 'retur' ? 'Pesanan ini retur tetapi barangnya belum juga datang.' : 'Pesanan ini sudah lama dikirim tetapi uangnya belum cair (kemungkinan paket hilang).'}
       Setelah diajukan, tekan tombol "Tandai sudah diajukan" di bawah.</div></div>` : '';
 
@@ -136,7 +135,7 @@ async function bukaRincianPesanan(id, sesudahUbah) {
       ${o.klaim_status ? baris('Pengajuan', `${esc(NAMA_KLAIM[o.klaim_status])}${o.klaim_catatan ? ` — ${esc(o.klaim_catatan)}` : ''}`) : ''}
     </dl>
     ${videoHtml}
-    <div class="kartu" style="margin:0">
+    ${pengajuan ? `<div class="kartu" style="margin:0">
       <h2>Pengajuan ke marketplace</h2>
       <input id="catatan-klaim" placeholder="Catatan (misalnya nomor tiket / hasil pengajuan)" value="${esc(o.klaim_catatan || '')}" maxlength="300">
       <div class="baris" style="margin-top:10px">
@@ -145,7 +144,7 @@ async function bukaRincianPesanan(id, sesudahUbah) {
         <button class="tombol kecil" data-klaim="ditolak">Ditolak</button>
         ${o.klaim_status ? '<button class="tombol kecil" data-klaim="">Hapus tanda</button>' : ''}
       </div>
-    </div>`);
+    </div>` : ''}`);
 
   const kotak = document.getElementById('isi-dialog');
   kotak.querySelector('#tutup-rinci').onclick = tutupDialog;
@@ -153,7 +152,7 @@ async function bukaRincianPesanan(id, sesudahUbah) {
     b.onclick = async () => {
       await api(`/order/${id}/klaim`, { data: { status: b.dataset.klaim, catatan: kotak.querySelector('#catatan-klaim').value } });
       if (sesudahUbah) await sesudahUbah();
-      bukaRincianPesanan(id, sesudahUbah);
+      bukaRincianPesanan(id, sesudahUbah, true);
     };
   }
 }

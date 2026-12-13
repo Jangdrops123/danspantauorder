@@ -268,7 +268,7 @@ async function buatRute(db, { folderVideo, folderLogo, folderFoto, folderLampira
     res.json(tanpaUang(req, o));
   });
 
-  r.post('/order/:id/klaim', butuh('pesanan'), milikSaya, async (req, res) => {
+  r.post('/order/:id/klaim', butuh('pesanan', 'retur'), milikSaya, async (req, res) => {
     if (!await order.catatKlaim(db, id(req), teks(req.body.status), teks(req.body.catatan))) return res.status(404).json({ pesan: 'Pesanan tidak ditemukan.' });
     res.json(await order.detailOrder(db, id(req)));
   });

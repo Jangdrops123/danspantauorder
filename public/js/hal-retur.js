@@ -1,6 +1,6 @@
 // Retur: peringatan jumlah retur, scan barang retur yang datang, pilih BAIK atau RIJEK.
 HAL.retur = {
-  async muat(isi) {
+  async muat(isi, param) {
     isi.innerHTML = `
       ${kepala('Retur', 'Saat barang retur datang, scan resinya di sini lalu pilih kondisinya.')}
       <div id="peringatan-retur"></div>
@@ -17,6 +17,8 @@ HAL.retur = {
           <button data-khusus="retur_menunggu" class="aktif">Menunggu barang datang</button>
           <button data-khusus="retur_diterima">Sudah diterima</button>
           <button data-khusus="retur_uang">Uang kembali saja</button>
+          <button data-khusus="perlu_diajukan">Perlu diajukan</button>
+          <button data-khusus="klaim">Sudah diajukan</button>
         </div>
         <div id="daftar-retur"></div>
       </div>
@@ -26,7 +28,9 @@ HAL.retur = {
 
     const input = document.getElementById('kode-retur');
     const hasil = document.getElementById('hasil-retur');
-    let tab = 'retur_menunggu';
+    const TAB = ['retur_menunggu', 'retur_diterima', 'retur_uang', 'perlu_diajukan', 'klaim'];
+    let tab = TAB.includes(param && param.get('tab')) ? param.get('tab') : 'retur_menunggu';
+    for (const x of document.querySelectorAll('#tab-retur button')) x.classList.toggle('aktif', x.dataset.khusus === tab);
     // Keterangan retur dari Desty per pesanan: jenis, alasan, resi retur, batas waktu.
     let dariDesty = new Map();
     const muatDesty = async () => {
@@ -64,18 +68,22 @@ HAL.retur = {
         document.getElementById('peringatan-retur').innerHTML += (r.peringatanRetur || []).map((t) => `<div class="peringatan kuning"><div><b>Retur di marketplace:</b> ${esc(t)}</div></div>`).join('');
         const tUang = document.querySelector('#tab-retur [data-khusus="retur_uang"]');
         if (tUang) tUang.textContent = `Uang kembali saja${r.returUang ? ` (${r.returUang})` : ''}`;
+        const tAju = document.querySelector('#tab-retur [data-khusus="perlu_diajukan"]');
+        if (tAju) tAju.textContent = `Perlu diajukan${r.perluDiajukan ? ` (${r.perluDiajukan})` : ''}`;
       }
+      const pengajuan = tab === 'perlu_diajukan' || tab === 'klaim'; // paket hilang / retur tak kunjung datang: diajukan ke marketplace
       const d = await api(`/order?khusus=${tab}`);
       document.getElementById('daftar-retur').innerHTML = d.baris.length ? `<div class="bungkus-tabel"><table>
-        <tr><th>Toko</th><th>Pesanan / Resi</th><th>Barang</th><th>Keterangan retur</th><th>${tab === 'retur_diterima' ? 'Diterima' : 'Retur sejak'}</th><th>Status</th><th></th></tr>
+        <tr><th>Toko</th><th>Pesanan / Resi</th><th>Barang</th><th>Keterangan retur</th><th>${pengajuan ? 'Dikirim / retur sejak' : (tab === 'retur_diterima' ? 'Diterima' : 'Retur sejak')}</th><th>Status</th><th></th></tr>
         ${d.baris.map((o) => `<tr>
           <td>${lencanaMp(o.marketplace, o.toko)}</td>
           <td class="mono">${esc(o.no_pesanan)}<br><span class="redup">${esc(o.resi || '-')}</span></td>
           <td>${esc(o.barang || '-')}</td>
           <td>${ketDesty(o.id)}</td>
-          <td>${tgl(tab === 'retur_diterima' ? o.retur_diterima_pada : o.retur_sejak, false)}</td>
+          <td>${tgl(pengajuan ? (o.retur_sejak || o.dikirim_pada || o.waktu_pesanan) : (tab === 'retur_diterima' ? o.retur_diterima_pada : o.retur_sejak), false)}</td>
           <td>${lencanaStatus(o)}</td>
-          <td><button class="tombol kecil" data-buka="${esc(o.no_pesanan)}">${tab === 'retur_diterima' ? 'Ubah' : (tab === 'retur_uang' ? 'Ternyata barang datang' : 'Barang datang')}</button></td>
+          <td class="kanan">${pengajuan ? '' : `<button class="tombol kecil" data-buka="${esc(o.no_pesanan)}">${tab === 'retur_diterima' ? 'Ubah' : (tab === 'retur_uang' ? 'Ternyata barang datang' : 'Barang datang')}</button>`}
+            <button class="tombol kecil" data-rinci="${o.id}">${pengajuan ? 'Ajukan' : 'Rincian'}</button></td>
         </tr>`).join('')}
       </table></div>${d.total > d.baris.length ? `<p class="redup kecil-teks">Menampilkan ${d.baris.length} dari ${d.total}.</p>` : ''}`
         : '<p class="redup">Kosong.</p>';
@@ -157,6 +165,7 @@ HAL.retur = {
       muatDaftar();
     });
     document.getElementById('daftar-retur').addEventListener('click', (e) => {
+      if (e.target.dataset.rinci) return bukaRincianPesanan(e.target.dataset.rinci, muatDaftar, true);
       const no = e.target.dataset.buka;
       if (!no) return;
       cari(no);
