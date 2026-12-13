@@ -32,7 +32,7 @@ function pasangRuteLaporan(r, db) {
   r.get('/laporan/:jenis/excel', jaga, async (req, res) => {
     const l = await ambil(req, 20000);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="Laporan-${l.jenis}-${l.periode.dari}_${l.periode.sampai}.xlsx"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${l.nama_berkas}.xlsx"`);
     const p = req.lingkup > 0 ? await db.prepare('SELECT nama FROM perusahaan WHERE id = ?').get(req.lingkup) : null;
     res.send(lap.bukuExcel(l, { perusahaan: p ? p.nama : 'Semua perusahaan' }));
   });

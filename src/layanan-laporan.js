@@ -26,6 +26,7 @@ const JENIS = {
   'pos-pelanggan': { judul: 'Penjualan per Pelanggan', izin: 'kasir-laporan', kelompok: 'offline' },
   kasir: { judul: 'Penjualan per Kasir & Shift', izin: 'kasir-laporan', kelompok: 'offline' },
   'pos-kategori': { judul: 'Penjualan per Kategori', izin: 'kasir-laporan', kelompok: 'offline' },
+  'pos-detail': { judul: 'Detail Penjualan', izin: 'kasir-laporan', kelompok: 'offline' },
 };
 const ALIAS = { stok: 'mutasi' }; // kunci lama halaman Laporan pertama
 
@@ -229,6 +230,26 @@ async function laporanKasir(db, { dari, sampai, perusahaan, denganHpp, batas, ..
   return { ringkasan, rekap, kolom, baris, total_baris: r.semua };
 }
 
+/** Detail Penjualan: satu baris per nota sah, berisi daftar barang, omzet, dan (bila boleh) HPP serta laba kotor. */
+async function laporanDetail(db, { dari, sampai, perusahaan, denganHpp, batas, ...o }) {
+  const t = saringTanggal('substr(j.waktu, 1, 10)', dari, sampai);
+  const L = syaratLingkup(perusahaan, 'j.');
+  const dari_ = `FROM pos_jual j WHERE j.batal_pada IS NULL AND ${t.sql}${L ? ` AND ${L}` : ''}${saringJual(o)}`;
+  const r = await db.prepare(`SELECT COUNT(*) AS transaksi, COALESCE(SUM(j.total_qty), 0) AS qty, COALESCE(SUM(j.total), 0) AS omzet, COALESCE(SUM(j.hpp), 0) AS hpp ${dari_}`).get(...t.nilai);
+  const ringkasan = [angka('Transaksi', r.transaksi), angka('Terjual (qty)', r.qty), rupiah('Omzet', r.omzet)];
+  if (denganHpp) ringkasan.push(rupiah('HPP', r.hpp), rupiah('Laba kotor', r.omzet - r.hpp));
+  const kolom = [k('nomor', 'Nomor Nota'), k('waktu', 'Waktu'), k('pelanggan', 'Pelanggan'), k('kasir', 'Kasir'), k('barang', 'Barang'),
+    k('qty', 'Qty', 'angka'), k('bayar', 'Metode Bayar'), k('omzet', 'Omzet', 'rupiah')];
+  if (denganHpp) kolom.push(k('hpp', 'HPP', 'rupiah'), k('laba', 'Laba Kotor', 'rupiah'));
+  const baris = await db.prepare(`SELECT j.id, j.nomor, substr(j.waktu, 1, 16) AS waktu,
+      COALESCE((SELECT p.nama FROM pelanggan p WHERE p.id = j.pelanggan_id), NULLIF(TRIM(j.pelanggan), ''), '-') AS pelanggan, j.kasir,
+      (SELECT string_agg(i.kode || ' ×' || i.jumlah, ', ' ORDER BY i.id) FROM pos_jual_item i WHERE i.jual_id = j.id) AS barang,
+      j.total_qty AS qty, j.cara_bayar AS bayar, j.total AS omzet, j.hpp, j.total - j.hpp AS laba
+    ${dari_} ORDER BY j.waktu DESC, j.id DESC LIMIT ?`).all(...t.nilai, batas);
+  if (!denganHpp) for (const b of baris) { delete b.hpp; delete b.laba; }
+  return { ringkasan, kolom, baris, total_baris: r.transaksi };
+}
+
 async function laporanStok(db, { dari, sampai, perusahaan, batas }) {
   const t = saringTanggal('substr(m.pada, 1, 10)', dari, sampai);
   const p0 = parseInt(perusahaan, 10) || 0;
@@ -348,7 +369,7 @@ async function laporanMarketplace(db, opsi) {
 
 const PEMBUAT = { 'pos-barang': laporanKasirPer('COALESCE(i.kode, b.kode)', 'barang', 'Barang'), 'pos-pelanggan': laporanPelanggan,
   'pos-kategori': laporanKasirPer("COALESCE(NULLIF(TRIM(b.kategori), ''), 'Tanpa kategori')", 'kategori', 'Kategori'), 'mp-barang': laporanMpBarang, 'mp-perusahaan': laporanMpPerusahaan, 'mp-batal': laporanMpBatal, 'mp-retur': laporanMpRetur, 'posisi-stok': laporanPosisiStok, 'stok-menipis': laporanStokMenipis, mutasi: laporanStok, opname: laporanOpname,
-  'beli-barang': laporanBeli('barang', 'Barang'), 'beli-pemasok': laporanBeli('pemasok', 'Pemasok'), 'beli-perusahaan': laporanBeli('perusahaan', 'Perusahaan'), po: laporanPo, kasir: laporanKasir, marketplace: laporanMarketplace };
+  'beli-barang': laporanBeli('barang', 'Barang'), 'beli-pemasok': laporanBeli('pemasok', 'Pemasok'), 'beli-perusahaan': laporanBeli('perusahaan', 'Perusahaan'), po: laporanPo, kasir: laporanKasir, 'pos-detail': laporanDetail, marketplace: laporanMarketplace };
 
 /** Satu laporan dalam bentuk seragam (lihat rancangan §5.1). */
 /** Filter yang berlaku untuk kelompok laporan (yang lain diabaikan) dan teksnya untuk judul / Excel. */
@@ -366,6 +387,12 @@ async function bacaFilter(db, kelompok, isian, perusahaan) {
   return { f, saring: teks.join(' · ') };
 }
 
+/** Nama berkas ekspor: "[Judul_Tab]_[Dari]_sd_[Sampai]" + ".ext" bila diberi (hanya huruf, angka, garis bawah). */
+function namaBerkasLaporan(l, ext) {
+  const judul = String(l.judul).replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  return `${judul}_${l.periode.dari}_sd_${l.periode.sampai}${ext ? `.${ext}` : ''}`;
+}
+
 async function laporan(db, jenisDiminta, { dari, sampai, perusahaan = 0, denganHpp = false, batas = 500, ...filter } = {}) {
   const jenis = Object.hasOwn(ALIAS, jenisDiminta) ? ALIAS[jenisDiminta] : jenisDiminta;
   if (!Object.hasOwn(JENIS, jenis)) throw new Error('Jenis laporan tidak dikenal.');
@@ -373,7 +400,8 @@ async function laporan(db, jenisDiminta, { dari, sampai, perusahaan = 0, denganH
   if (!TANGGAL.test(String(dari || '')) || !TANGGAL.test(String(sampai || '')) || dari > sampai) throw new Error('Pilih periode laporan.');
   const { f, saring } = await bacaFilter(db, JENIS[jenis].kelompok, filter, perusahaan);
   const isi = await PEMBUAT[jenis](db, { dari, sampai, perusahaan, denganHpp, batas, ...f });
-  return { jenis, judul: JENIS[jenis].judul, kelompok: JENIS[jenis].kelompok, snapshot: !!JENIS[jenis].snapshot, periode: { dari, sampai }, saring, dicetak: sekarang(), ...isi, terpotong: isi.total_baris > isi.baris.length };
+  const periode = { dari, sampai };
+  return { jenis, judul: JENIS[jenis].judul, nama_berkas: namaBerkasLaporan({ judul: JENIS[jenis].judul, periode }), kelompok: JENIS[jenis].kelompok, snapshot: !!JENIS[jenis].snapshot, periode, saring, dicetak: sekarang(), ...isi, terpotong: isi.total_baris > isi.baris.length };
 }
 
 /** Excel dua lembar: "Ringkasan" (judul, perusahaan, periode, ringkasan, rekap) dan "Rincian" (semua baris laporan). */
@@ -389,4 +417,4 @@ function bukuExcel(lap, { perusahaan = 'Semua perusahaan' } = {}) {
   return XLSX.write(buku, { type: 'buffer', bookType: 'xlsx' });
 }
 
-module.exports = { KELOMPOK, JENIS, ALIAS, NAMA_MUTASI, laporan, bukuExcel };
+module.exports = { KELOMPOK, JENIS, ALIAS, NAMA_MUTASI, laporan, bukuExcel, namaBerkasLaporan };

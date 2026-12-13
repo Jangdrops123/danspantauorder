@@ -51,3 +51,20 @@ test('kasir rekap per shift', async () => {
   assert.strictEqual(l.rekap.baris.length, 2);
   assert.ok(l.rekap.baris.some((b) => b.includes('Sari') && b.includes(-5000)));
 });
+
+test('detail penjualan: per nota, tanpa batal, HPP hanya dengan izin', async () => {
+  const u = await siap(); const j = await u.jaga('Sari');
+  await u.jual(j, 'Budi', [['A', 2, 100, 60], ['B', 1, 50, 20]]); await u.jual(j, 'Ani', [['A', 5, 100, 60]], true);
+  const l = await lap.laporan(u.db, 'pos-detail', HARI);
+  assert.deepStrictEqual(l.baris.map((b) => [b.pelanggan, b.barang, b.qty, b.omzet]), [['Budi', 'A ×2, B ×1', 3, 250]]);
+  assert.strictEqual(l.baris[0].hpp, undefined); assert.strictEqual(angka(l, 'HPP'), undefined);
+  assert.strictEqual(angka(l, 'Transaksi'), 1); assert.strictEqual(angka(l, 'Omzet'), 250);
+  const h = await lap.laporan(u.db, 'pos-detail', { ...HARI, denganHpp: true });
+  assert.deepStrictEqual([h.baris[0].hpp, h.baris[0].laba, angka(h, 'Laba kotor')], [140, 110, 110]);
+  assert.strictEqual(h.nama_berkas, 'Detail_Penjualan_2026-12-04_sd_2026-12-04');
+  assert.ok(typeof h.baris[0].id === 'number');
+});
+
+test('nama berkas: per Kasir & Shift', () => {
+  assert.strictEqual(lap.namaBerkasLaporan({ judul: 'Penjualan per Kasir & Shift', periode: { dari: '2026-12-01', sampai: '2026-12-13' } }, 'xlsx'), 'Penjualan_per_Kasir_Shift_2026-12-01_sd_2026-12-13.xlsx');
+});

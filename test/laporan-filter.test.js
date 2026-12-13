@@ -101,3 +101,13 @@ test('perbaikan review filter', async () => {
   await jual(db, await jaga(db, a), a, 100, 'Budi 2', budi); await jaga(db, a); // shift kedua tanpa transaksi Budi
   assert.strictEqual((await lap.laporan(db, 'kasir', { ...HARI, pelanggan: budi })).rekap.baris.length, 1);
 });
+
+test('filter pelanggan: detail penjualan', async () => {
+  const { db, idP } = await dbUji();
+  const a = await toko(db, 'offline', 'Kios A', idP); const j = await jaga(db, a);
+  const budi = await pel.simpan(db, 0, { nama: 'Budi' });
+  await jual(db, j, a, 100, 'Budi', budi); await jual(db, j, a, 30, 'Siti');
+  const l = await lap.laporan(db, 'pos-detail', { ...HARI, pelanggan: budi });
+  assert.deepStrictEqual(l.baris.map((b) => [b.pelanggan, b.omzet]), [['Budi', 100]]);
+  assert.strictEqual(angka(l, 'Omzet'), 100);
+});

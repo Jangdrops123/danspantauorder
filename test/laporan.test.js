@@ -167,7 +167,7 @@ test('tab per kelompok mengikuti izin', async () => {
   const tab = (izin, kelompok) => { let hasil; rute['/laporan'][0]({ izin, query: { kelompok } }, { json: (d) => { hasil = d; } }); return hasil.map((t) => t.kunci); };
   assert.deepStrictEqual(tab(['laporan', 'retur'], 'marketplace'), ['mp-retur']);
   assert.deepStrictEqual(tab(['laporan', 'stok'], 'inventaris'), ['posisi-stok', 'stok-menipis']);
-  assert.deepStrictEqual(tab(null, 'offline'), ['pos-barang', 'pos-pelanggan', 'kasir', 'pos-kategori']);
+  assert.deepStrictEqual(tab(null, 'offline'), ['pos-barang', 'pos-pelanggan', 'kasir', 'pos-kategori', 'pos-detail']);
 });
 
 test('catatan batasan di laporan dan excel', async () => {
