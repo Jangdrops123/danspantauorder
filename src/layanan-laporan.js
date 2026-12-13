@@ -238,17 +238,16 @@ async function laporanKasir(db, { dari, sampai, perusahaan, denganHpp, batas, ..
  * Rincian laporan offline: nota sah (terbaru dulu) beserta barangnya, sesuai periode dan filter. Dipakai layar
  * (buka-tutup), PDF, gambar, dan lembar Excel "Rincian Barang". Berhenti menambah nota begitu barangnya lewat `batas` baris.
  */
-async function notaOffline(db, { dari, sampai, perusahaan, denganHpp, batas, ...o }) {
+async function notaOffline(db, { dari, sampai, perusahaan, batas, ...o }) {
   const t = saringTanggal('substr(j.waktu, 1, 10)', dari, sampai);
   const L = syaratLingkup(perusahaan, 'j.');
   const kepala = await db.prepare(`SELECT j.id, j.nomor, substr(j.waktu, 1, 16) AS waktu, j.kasir, j.cara_bayar AS bayar, j.total, j.pelanggan, j.pelanggan_id,
       (SELECT p.nama FROM pelanggan p WHERE p.id = j.pelanggan_id) AS terdaftar
     FROM pos_jual j WHERE j.batal_pada IS NULL AND ${t.sql}${L ? ` AND ${L}` : ''}${saringJual(o)} ORDER BY j.waktu DESC, j.id DESC LIMIT ?`).all(...t.nilai, batas + 1); // tiap nota minimal 1 barang
   const item = new Map();
-  for (const i of kepala.length ? await db.prepare(`SELECT i.jual_id, COALESCE(i.nama, i.kode) AS nama, i.jumlah AS qty, i.harga, i.hpp
+  for (const i of kepala.length ? await db.prepare(`SELECT i.jual_id, COALESCE(i.nama, i.kode) AS nama, i.jumlah AS qty, i.harga
       FROM pos_jual_item i WHERE i.jual_id = ANY(?::bigint[]) ORDER BY i.id`).all(kepala.map((n) => n.id)) : []) {
-    const b = { nama: i.nama, qty: i.qty, harga: i.harga, subtotal: i.harga * i.qty };
-    if (denganHpp) Object.assign(b, { hpp: i.hpp, laba: b.subtotal - i.hpp });
+    const b = { nama: i.nama, qty: i.qty, harga: i.harga, subtotal: i.harga * i.qty }; // tanpa HPP/laba: permintaan pemilik
     item.set(i.jual_id, [...(item.get(i.jual_id) || []), b]);
   }
   const nota = []; let jumlah = 0;
@@ -412,7 +411,7 @@ async function laporan(db, jenisDiminta, { dari, sampai, perusahaan = 0, denganH
   if (!TANGGAL.test(String(dari || '')) || !TANGGAL.test(String(sampai || '')) || dari > sampai) throw new Error('Pilih periode laporan.');
   const { f, saring } = await bacaFilter(db, JENIS[jenis].kelompok, filter, perusahaan);
   const isi = await PEMBUAT[jenis](db, { dari, sampai, perusahaan, denganHpp, batas, ...f });
-  if (JENIS[jenis].kelompok === 'offline') Object.assign(isi, await notaOffline(db, { dari, sampai, perusahaan, denganHpp, batas, ...f }));
+  if (JENIS[jenis].kelompok === 'offline') Object.assign(isi, await notaOffline(db, { dari, sampai, perusahaan, batas, ...f }));
   const periode = { dari, sampai };
   return { jenis, judul: JENIS[jenis].judul, nama_berkas: namaBerkasLaporan({ judul: JENIS[jenis].judul, periode }), kelompok: JENIS[jenis].kelompok, snapshot: !!JENIS[jenis].snapshot, periode, saring, dicetak: sekarang(), ...isi, terpotong: isi.total_baris > isi.baris.length };
 }
@@ -428,9 +427,8 @@ function bukuExcel(lap, { perusahaan = 'Semua perusahaan' } = {}) {
   XLSX.utils.book_append_sheet(buku, XLSX.utils.aoa_to_sheet(ringkas), 'Ringkasan');
   XLSX.utils.book_append_sheet(buku, XLSX.utils.aoa_to_sheet(rinci), 'Rincian');
   if (lap.nota) {
-    const hpp = lap.nota.some((n) => n.barang.some((b) => b.hpp !== undefined));
-    const kepala = ['Pelanggan', 'No_Dokumen', 'Waktu', 'Nama_Barang', 'Qty', 'Harga_Satuan', 'Subtotal', ...(hpp ? ['HPP', 'Laba_Kotor'] : [])];
-    const isi = lap.nota.flatMap((n) => n.barang.map((b) => [n.pelanggan, n.nomor, n.waktu, b.nama, b.qty, b.harga, b.subtotal, ...(hpp ? [b.hpp, b.laba] : [])]));
+    const kepala = ['Pelanggan', 'No_Dokumen', 'Waktu', 'Nama_Barang', 'Qty', 'Harga_Satuan', 'Subtotal'];
+    const isi = lap.nota.flatMap((n) => n.barang.map((b) => [n.pelanggan, n.nomor, n.waktu, b.nama, b.qty, b.harga, b.subtotal]));
     if (lap.nota_terpotong) isi.push([], ['Rincian barang terpotong: perkecil periodenya untuk rincian lengkap.']);
     XLSX.utils.book_append_sheet(buku, XLSX.utils.aoa_to_sheet([kepala, ...isi]), 'Rincian Barang');
   }

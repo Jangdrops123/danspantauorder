@@ -20,11 +20,10 @@ function semuaKunciRincian(l) {
   return l.jenis === 'kasir' ? nota : [...new Set(l.nota.map((n) => `p${n.kunci}`)), ...nota];
 }
 
-/** Barang satu nota, satu baris per barang; HPP dan laba hanya bila server mengirimnya. */
+/** Barang satu nota, satu baris per barang. */
 function tabelBarangNota(barang) {
-  const hpp = barang.some((b) => b.hpp !== undefined);
-  return `<table class="tabel-anak"><tr><th>Nama Barang</th><th class="kanan">Qty</th><th class="kanan">Harga Satuan</th><th class="kanan">Subtotal</th>${hpp ? '<th class="kanan">HPP</th><th class="kanan">Laba Kotor</th>' : ''}</tr>
-    ${barang.map((b) => `<tr class="baris-barang"><td>${esc(b.nama)}</td><td class="kanan">${Number(b.qty).toLocaleString('id-ID')}</td><td class="kanan">${rp(b.harga)}</td><td class="kanan">${rp(b.subtotal)}</td>${hpp ? `<td class="kanan">${rp(b.hpp)}</td><td class="kanan">${rp(b.laba)}</td>` : ''}</tr>`).join('')}</table>`;
+  return `<table class="tabel-anak"><tr><th>Nama Barang</th><th class="kanan">Qty</th><th class="kanan">Harga Satuan</th><th class="kanan">Subtotal</th></tr>
+    ${barang.map((b) => `<tr class="baris-barang"><td>${esc(b.nama)}</td><td class="kanan">${Number(b.qty).toLocaleString('id-ID')}</td><td class="kanan">${rp(b.harga)}</td><td class="kanan">${rp(b.subtotal)}</td></tr>`).join('')}</table>`;
 }
 
 /**

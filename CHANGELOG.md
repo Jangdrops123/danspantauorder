@@ -12,10 +12,10 @@ CHANGELOG asli dipegang Muezzacorp; isinya digabung ke sini setelah diterima.
   **A4 Mendatar** (diingat), lalu **Cetak / Save PDF** atau **Simpan Gambar (PNG)**. Jendela asal (mis. rincian
   Barang Datang) tetap terbuka setelah pratinjau ditutup.
 - **Rincian buka-tutup** di Laporan Penjualan Offline: di tab Pelanggan, klik ▸ pada nama pelanggan untuk melihat
-  notanya, lalu ▸ pada nota untuk melihat barangnya (Nama Barang, Qty, Harga Satuan, Subtotal, HPP, Laba Kotor). Tab
+  notanya, lalu ▸ pada nota untuk melihat barangnya (Nama Barang, Qty, Harga Satuan, Subtotal). Tab
   Kasir & Shift: nota bisa dibuka ke barangnya. Ada tombol Buka Semua / Tutup Semua. PDF dan Gambar membuka pratinjau
   dengan semua rincian terbuka. Excel keempat tab mendapat lembar **Rincian Barang** (satu baris per barang, nominal
-  berupa angka). HPP dan laba hanya untuk akun yang boleh melihat modal; hanya nota sah.
+  berupa angka). Rincian barang tidak memuat HPP dan laba; hanya nota sah.
 - **Pop-up konfirmasi di tengah layar** menggantikan semua dialog bawaan browser ("localhost:3400 says"):
   konfirmasi (tombol merah untuk hapus / batal / kosongkan), pemberitahuan, dan isian (alasan batal, sandi baru,
   nama toko). Enter = lanjutkan, Esc = batal; muncul di atas jendela formulir tanpa menutupnya.

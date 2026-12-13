@@ -61,10 +61,9 @@ test('nota offline: barang per baris, hanya sah, kunci pelanggan sama dengan rek
   assert.strictEqual(l.baris[0].kunci, 'budi');
   const n = l.nota.find((x) => x.barang.length === 2);
   assert.deepStrictEqual(n.barang.map((b) => [b.qty, b.harga, b.subtotal]), [[2, 100, 200], [1, 50, 50]]);
-  assert.strictEqual(n.barang[0].hpp, undefined);
   const h = await lap.laporan(u.db, 'kasir', { ...HARI, denganHpp: true });
   assert.ok(h.baris.every((b) => typeof b.id === 'number'));
-  assert.deepStrictEqual(h.nota.find((x) => x.barang.length === 2).barang.map((b) => [b.hpp, b.laba]), [[120, 80], [20, 30]]);
+  assert.ok(h.nota.every((x) => x.barang.every((b) => !('hpp' in b) && !('laba' in b))), 'rincian barang tanpa HPP/laba, juga untuk akun boleh lihat modal');
   assert.strictEqual(h.nota_terpotong, false);
 });
 
@@ -81,9 +80,9 @@ test('excel: lembar Rincian Barang berisi angka', async () => {
   await u.jual(j, 'Budi', [['A', 2, 100, 60]]);
   const XLSX = require('xlsx');
   const ws = XLSX.read(lap.bukuExcel(await lap.laporan(u.db, 'pos-kategori', { ...HARI, denganHpp: true }))).Sheets['Rincian Barang'];
-  assert.deepStrictEqual(XLSX.utils.sheet_to_json(ws, { header: 1 })[0], ['Pelanggan', 'No_Dokumen', 'Waktu', 'Nama_Barang', 'Qty', 'Harga_Satuan', 'Subtotal', 'HPP', 'Laba_Kotor']);
-  for (const sel of ['E2', 'F2', 'G2', 'H2', 'I2']) assert.strictEqual(ws[sel].t, 'n', sel);
-  assert.deepStrictEqual([ws.A2.v, ws.E2.v, ws.F2.v, ws.G2.v, ws.H2.v, ws.I2.v], ['Budi (belum terdaftar)', 2, 100, 200, 120, 80]);
+  assert.deepStrictEqual(XLSX.utils.sheet_to_json(ws, { header: 1 })[0], ['Pelanggan', 'No_Dokumen', 'Waktu', 'Nama_Barang', 'Qty', 'Harga_Satuan', 'Subtotal']);
+  for (const sel of ['E2', 'F2', 'G2']) assert.strictEqual(ws[sel].t, 'n', sel);
+  assert.deepStrictEqual([ws.A2.v, ws.E2.v, ws.F2.v, ws.G2.v], ['Budi (belum terdaftar)', 2, 100, 200]);
 });
 
 test('nama berkas: per Kasir & Shift', () => {
