@@ -3,6 +3,45 @@
 Semua perubahan penting dicatat di sini, yang terbaru di atas.
 CHANGELOG asli dipegang Muezzacorp; isinya digabung ke sini setelah diterima.
 
+## [3.3.0] — 11–12 Des 2026 · sudah terpasang di server
+
+### Ditambah
+- **Cetak Bukti Rincian Barang Masuk** (A4) per kedatangan: dari halaman PO (jendela "Barang datang ke-N" dan menu
+  Cetak › "Bukti barang masuk ke-N") dan dari halaman Barang Masuk. Isi: kop dan logo perusahaan, nomor BM, nomor PO,
+  kedatangan ke-N, tanggal, pemasok, surat jalan, catatan, status, tabel barang bertanda **Sesuai PO / Di Luar PO**,
+  bagian khusus **Barang di Luar PO**, total jenis dan pcs (dipisah), tanda tangan Penerima / Gudang dan Pemeriksa.
+- **Barang di luar PO boleh masuk** lewat Barang Masuk (scan, cari, atau ketik) dengan tanda **Di Luar PO**; jumlah
+  melebihi sisa diberi tanda **lebih N dari sisa PO**. Status PO tetap: selesai otomatis hanya bila pas, selain itu
+  ditutup manual dengan alasan.
+- **Pengaman pindah halaman**: form atau dialog yang sedang diisi tidak hilang karena tak sengaja membuka menu lain.
+- **Hapus barang permanen**: barang tanpa riwayat dihapus dari database; barang yang punya riwayat diarsip dan SKU-nya
+  bebas dipakai lagi.
+
+### Diubah
+- **Formulir Barang masuk baru jadi satu tabel**: Kode · Dipesan · Sudah datang · Sisa · Datang sekarang · Harga ·
+  Subtotal · Tanda (Sesuai PO / kurang N / lebih N / Di Luar PO). Scan, cari barang, + Baris, dan Isi dari file
+  mengisi tabel yang sama; tabel "Isi PO", tabel scan, dan kotak "Barang di luar PO" dihapus. Harga yang berbeda dari
+  PO ditandai "PO: Rp…". Baris PO yang belum datang (jumlah kosong) tidak ikut disimpan.
+- **Scan ganda** kode yang sama dalam 0,4 detik dihitung satu kali.
+- **Laporan Kasir digabung ke Riwayat Penjualan** (menu Kasir › Riwayat Penjualan): ringkasan, giliran jaga dengan
+  uang laci, laba (khusus yang boleh lihat HPP), Edit / Batalkan. Halaman Laporan Kasir dihapus.
+- **Kartu angka di semua halaman**: label di atas, nilai tidak terpotong, kisi menyesuaikan lebar layar.
+- **Semua dokumen cetak** (PO, retur, slip gaji, laporan, dll.) memakai ukuran A4; judul kolom tabel diulang tiap
+  halaman, baris tabel dan tanda tangan tidak terbelah.
+
+### Diperbaiki
+- Tutup buku diperiksa per perusahaan pemilik dokumen; batal penjualan kasir milik perusahaan lain ditolak.
+- Barang PO yang sudah lengkap lalu datang lagi ditandai "lebih", bukan "Di Luar PO".
+- Isi bundle yang bundlenya sudah dihapus bisa dihapus; file video tanpa catatan dibersihkan saat aplikasi mulai.
+
+### Data & hak akses yang diperbarui
+- **Tidak ada perubahan struktur database.** Tanda "Di Luar PO" dan urutan kedatangan dihitung dari data yang ada.
+- Barang yang dulu "dihapus" cara lama dibersihkan / diarsip **sekali** saat aplikasi mulai (SKU menjadi
+  `KODE~dihapus-<id>` bila masih punya riwayat).
+- Rincian Barang Masuk kini boleh **dibaca** pemegang izin **Purchase Order** atau **Tagihan Pemasok** (untuk cetak).
+- Izin **kasir-riwayat** dihapus; Riwayat Penjualan memakai izin **Laporan Kasir** (`kasir-laporan`). Edit / Batalkan
+  tetap butuh izin **kasir-riwayat-ubah**. Periksa peran yang dulu hanya punya izin Riwayat Penjualan.
+
 ## [3.2.0] — Belum dipasang di server
 
 ### Diperbaiki — 5 Des 2026 (audit kode)
