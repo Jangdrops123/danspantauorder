@@ -4,11 +4,12 @@ HAL.retur = {
     isi.innerHTML = `
       ${kepala('Retur', 'Saat barang retur datang, scan resinya di sini lalu pilih kondisinya.')}
       <div id="peringatan-retur"></div>
+      <div class="scan-dua">
+        <div>
       <form class="kotak-scan" id="form-retur">
         <input id="kode-retur" placeholder="Scan resi barang retur…" autocomplete="off" autocapitalize="off" spellcheck="false">
       </form>
       <div id="suara-retur"></div>
-      <div id="kamera-retur"></div>
       <p class="redup kecil-teks" style="margin-top:6px">Resi pengembalian dari retur yang terbaca lewat Desty bisa langsung di-scan. Kalau tidak dikenali, ketik nomor pesanannya.</p>
       <div id="hasil-retur"></div>
       <div class="kartu">
@@ -18,6 +19,9 @@ HAL.retur = {
           <button data-khusus="retur_uang">Uang kembali saja</button>
         </div>
         <div id="daftar-retur"></div>
+      </div>
+        </div>
+        <div class="kolom-kamera" id="kamera-retur"></div>
       </div>`;
 
     const input = document.getElementById('kode-retur');

@@ -34,23 +34,31 @@ const Kamera = (() => {
     jenis = opsi.jenis || 'packing';
     const bisa = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && formatRekam());
     wadah.innerHTML = `<div class="kartu kamera">
-      <div class="baris">
-        <b>Kamera perekam</b>
-        <select data-k="alat" style="flex:1 1 180px;max-width:280px" ${bisa ? '' : 'disabled'}><option value="">Kamera bawaan</option></select>
-        <select data-k="mutu" style="flex:0 0 250px" ${bisa ? '' : 'disabled'}>
+      <div class="kepala-kartu"><h2>Kamera perekam</h2></div>
+      <div class="layar-kamera">
+        <video data-k="pratinjau" muted playsinline hidden></video>
+        <span class="tanda-kamera" data-k="tanda"></span>
+      </div>
+      <div class="baris" style="margin-top:10px">
+        <select data-k="alat" style="flex:1 1 160px" aria-label="Pilih kamera" ${bisa ? '' : 'disabled'}><option value="">Kamera bawaan</option></select>
+        <select data-k="mutu" style="flex:1 1 160px" aria-label="Kualitas video" ${bisa ? '' : 'disabled'}>
           ${Object.entries(MUTU).map(([k, m]) => `<option value="${k}">${m.nama}</option>`).join('')}
         </select>
+      </div>
+      <div class="baris" style="margin-top:8px">
+        <button type="button" class="tombol kecil" data-k="putar" title="Putar tampilan 180° (kamera dari atas). Video yang tersimpan tidak berubah.">Putar video</button>
         <button type="button" class="tombol kecil" data-k="saklar" ${bisa ? '' : 'disabled'}>Nyalakan kamera</button>
       </div>
       <p class="kecil-teks" data-k="status" style="margin:8px 0 0">${bisa ? '' : 'Browser ini tidak bisa merekam video. Pakai Google Chrome.'}</p>
-      <div class="baris" style="align-items:flex-start;margin-top:8px">
-        <video data-k="pratinjau" muted playsinline hidden></video>
-        <div style="flex:1;min-width:200px">
-          <div data-k="rekam"></div>
-          <div data-k="riwayat" class="kecil-teks"></div>
-        </div>
-      </div>
+      <div data-k="rekam" style="margin-top:8px"></div>
+      <div data-k="riwayat" class="kecil-teks" style="margin-top:6px"></div>
     </div>`;
+    // Putar hanya tampilan di layar (kamera dipasang terbalik di atas meja); rekaman tetap apa adanya.
+    el('[data-k=pratinjau]').classList.toggle('diputar', baca('dpo_putar') === '1');
+    el('[data-k=putar]').addEventListener('click', () => {
+      simpan('dpo_putar', baca('dpo_putar') === '1' ? '0' : '1');
+      el('[data-k=pratinjau]').classList.toggle('diputar', baca('dpo_putar') === '1');
+    });
     el('[data-k=mutu]').value = MUTU[baca('dpo_mutu')] ? baca('dpo_mutu') : 'jelas';
     el('[data-k=mutu]').addEventListener('change', async (e) => {
       simpan('dpo_mutu', e.target.value);
@@ -216,6 +224,11 @@ const Kamera = (() => {
   function gambarRekam() {
     const r = el('[data-k=rekam]');
     if (!r) return;
+    const tanda = el('[data-k=tanda]');
+    if (tanda) {
+      tanda.className = `tanda-kamera ${rekam ? 'merekam' : aliran ? 'siap' : 'mati'}`;
+      tanda.textContent = rekam ? `● MEREKAM ${jam(Math.round((Date.now() - rekam.mulai) / 1000))}` : aliran ? 'SIAP' : 'KAMERA MATI';
+    }
     if (rekam) {
       const detik = Math.round((Date.now() - rekam.mulai) / 1000);
       r.innerHTML = `<div class="sedang-rekam"><span class="titik-rekam"></span> MEREKAM <span class="mono">${esc(rekam.resi)}</span> · ${jam(detik)}

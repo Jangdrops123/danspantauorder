@@ -59,15 +59,19 @@ HAL.scan = {
       <div class="saring tab-besar" id="tab-tahap">
         ${Object.entries(TAHAP_SCAN).map(([k, t]) => `<button data-tahap="${k}">${t.tab}</button>`).join('')}
       </div>
-      <p id="ket-tahap" class="redup"></p>
-      <form class="kotak-scan" id="form-scan">
-        <input id="kode-scan" autocomplete="off" autocapitalize="off" spellcheck="false">
-      </form>
-      <div id="suara-scan"></div>
-      <div id="kamera-scan" hidden></div>
-      <div id="hasil-scan"></div>
-      <div id="kurir-ambil"></div>
-      <div class="kartu"><h2 id="judul-hari-ini"></h2><div id="daftar-hari-ini"></div></div>`;
+      <div class="scan-dua" id="scan-dua">
+        <div>
+          <p id="ket-tahap" class="redup"></p>
+          <form class="kotak-scan" id="form-scan">
+            <input id="kode-scan" autocomplete="off" autocapitalize="off" spellcheck="false">
+          </form>
+          <div id="suara-scan"></div>
+          <div id="hasil-scan"></div>
+          <div id="kurir-ambil"></div>
+          <div class="kartu"><h2 id="judul-hari-ini"></h2><div id="daftar-hari-ini"></div></div>
+        </div>
+        <div class="kolom-kamera" id="kamera-scan" hidden></div>
+      </div>`;
 
     const input = document.getElementById('kode-scan');
     const hasil = document.getElementById('hasil-scan');
@@ -108,6 +112,7 @@ HAL.scan = {
       hasil.innerHTML = '';
       Kamera.selesai();
       kotakKamera.hidden = tahap !== 'packing';
+      document.getElementById('scan-dua').classList.toggle('satu', kotakKamera.hidden); // tanpa kamera: satu kolom penuh
       await muatDaftar();
       fokus();
     };

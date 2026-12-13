@@ -332,7 +332,20 @@ tr.bisa-klik:hover td { background: rgba(255, 255, 255, .04); }
 
 /* Kamera perekam */
 .kamera { margin-top: 10px; }
-.kamera video { width: 260px; max-width: 100%; border-radius: 10px; background: #000; }
+.layar-kamera { position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 280px; border-radius: 10px; background: #000; overflow: hidden; }
+.layar-kamera video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transition: transform .2s; }
+.layar-kamera video.diputar { transform: rotate(180deg); }
+.tanda-kamera { position: absolute; top: 10px; left: 10px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: .03em; background: rgba(0, 0, 0, .6); color: #fff; }
+.tanda-kamera.siap { background: rgba(22, 163, 74, .85); }
+.tanda-kamera.merekam { background: var(--merah); }
+.tanda-kamera.mati { background: rgba(80, 80, 80, .85); }
+/* Scan Gudang / Retur: kiri 60% (scan, hasil, daftar), kanan 40% kamera menempel; di bawah 1024 px satu kolom. */
+@media (min-width: 1024px) {
+  .scan-dua { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+  .scan-dua.satu { grid-template-columns: minmax(0, 1fr); }
+  .scan-dua > .kolom-kamera { position: sticky; top: 12px; }
+  .scan-dua > .kolom-kamera > .kamera { margin-top: 0; }
+}
 .sedang-rekam { font-weight: 700; font-size: 16px; color: var(--merah-terang); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .titik-rekam { width: 12px; height: 12px; border-radius: 50%; background: var(--merah); animation: kedip 1s infinite; }
 @keyframes kedip { 50% { opacity: .2; } }
