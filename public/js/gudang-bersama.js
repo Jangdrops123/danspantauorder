@@ -62,7 +62,7 @@ function htmlDokumen(judul, isiHtml, idPerusahaan, { logo } = {}) {
 /** Buka jendela cetak berisi satu dokumen. `isiHtml` harus sudah di-esc() oleh pemanggil. */
 function cetakDokumen(judul, isiHtml, idPerusahaan) {
   const j = window.open('', '_blank');
-  if (!j) { alert('Jendela cetak diblokir browser. Izinkan pop-up untuk alamat ini, lalu coba lagi.'); return; }
+  if (!j) { beritahu('Jendela cetak diblokir browser. Izinkan pop-up untuk alamat ini, lalu coba lagi.'); return; }
   j.document.write(htmlDokumen(judul, isiHtml, idPerusahaan));
   j.document.close();
   j.focus();
@@ -126,7 +126,7 @@ async function kirimGambarDokumen(judul, isiHtml, idPerusahaan, namaFile) {
     return 'siap';
   }
   unduh();
-  alert('Gambar terunduh. Lampirkan di WhatsApp Web.');
+  beritahu('Gambar terunduh. Lampirkan di WhatsApp Web.');
   return 'diunduh';
 }
 
@@ -145,7 +145,7 @@ const cetakDokumenMilik = (idPerusahaan, judul, isiHtml) => cetakDokumen(judul, 
 /** Tampilkan pesan kesalahan di dalam dialog yang sedang terbuka. */
 function galatDiDialog(e) {
   const g = document.getElementById('galat-dialog');
-  if (g) { g.textContent = e.message; g.hidden = false; } else alert(e.message);
+  if (g) { g.textContent = e.message; g.hidden = false; } else beritahu(e.message);
 }
 
 /** Tombol saringan berbentuk pil. `pilihan` = [[nilai, label, angka?]]. */

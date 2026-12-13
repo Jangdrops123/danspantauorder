@@ -171,7 +171,7 @@ HAL.desty = {
         gambar();
       };
 
-      isi.querySelectorAll('[data-aksi]').forEach((b) => b.addEventListener('click', () => {
+      isi.querySelectorAll('[data-aksi]').forEach((b) => b.addEventListener('click', async () => {
         const aksi = b.dataset.aksi;
         if (aksi === 'salin') {
           const el = document.getElementById('alamat-kait');
@@ -184,7 +184,7 @@ HAL.desty = {
             (j) => (j.sibuk ? 'Tarikan lain sedang berjalan; kemajuannya tampil di atas.' : 'Tarikan dimulai di belakang layar. Kemajuannya tampil di atas dan diperbarui sendiri.'));
         }
         if (aksi === 'produk') {
-          if (!confirm('Tarik daftar produk dari Desty?\n\nBarang yang belum ada di Stok Barang akan dibuat, dan yang sudah ada dilengkapi bagian kosongnya saja. HPP dan stok tidak berubah. Prosesnya beberapa menit.')) return null;
+          if (!await tanya('Tarik daftar produk dari Desty?\n\nBarang yang belum ada di Stok Barang akan dibuat, dan yang sudah ada dilengkapi bagian kosongnya saja. HPP dan stok tidak berubah. Prosesnya beberapa menit.', { ya: 'Tarik produk' })) return null;
           b.disabled = true; b.textContent = 'Memulai…';
           return jalankan('produk', async () => { const j = await api('/sambungan/desty/produk', { data: {} }); d = j.sambungan; return j; },
             (j) => (j.sibuk ? 'Tarikan produk lain sedang berjalan.' : 'Tarikan produk dimulai di belakang layar. Kemajuannya tampil di sini dan diperbarui sendiri.'));
@@ -204,7 +204,7 @@ HAL.desty = {
           return jalankan('akses', async () => { d = await api('/sambungan/desty/kunci', { data: {} }); }, 'Kunci akses berhasil diambil.');
         }
         if (aksi === 'putuskan') {
-          if (!confirm('Putuskan sambungan Desty? Pesanan tidak lagi masuk sendiri. Pesanan yang sudah masuk tidak dihapus.')) return null;
+          if (!await tanya('Putuskan sambungan Desty? Pesanan tidak lagi masuk sendiri. Pesanan yang sudah masuk tidak dihapus.', { ya: 'Putuskan', bahaya: true })) return null;
           return jalankan('akses', async () => { d = await api('/sambungan/desty/putuskan', { data: {} }); }, 'Sambungan diputuskan. Izin di sisi Desty tidak ikut dicabut dari sini.');
         }
         return null;

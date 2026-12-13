@@ -80,7 +80,7 @@ function pasangPilihanSuara(wadah) {
     try { localStorage.setItem(KUNCI_SUARA, pilih.value); } catch (e) { /* tidak tersimpan pun tidak apa-apa */ }
   });
   wadah.querySelector('#tes-suara').addEventListener('click', () => {
-    if (modeSuara() === 'mati') return alert('Suara sedang dimatikan. Ubah pilihannya dulu.');
+    if (modeSuara() === 'mati') return beritahu('Suara sedang dimatikan. Ubah pilihannya dulu.');
     ucapkan('Aulet Cream dan Bellina Hitam, 39, 38');
   });
 }

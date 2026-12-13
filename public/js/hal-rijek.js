@@ -126,15 +126,15 @@ HAL.rijek = {
         } else if (t.dataset.foto) {
           await bukaFotoRijek(d.baris.find((b) => String(b.id) === t.dataset.foto), muat);
         } else if (t.dataset.batal) {
-          if (!confirm('Batalkan tindak lanjut ini? Catatan kembali "menunggu keputusan". Kalau tadinya diperbaiki, stoknya dikurangi lagi.')) return;
+          if (!await tanya('Batalkan tindak lanjut ini? Catatan kembali "menunggu keputusan". Kalau tadinya diperbaiki, stoknya dikurangi lagi.', { ya: 'Batalkan', bahaya: true })) return;
           await api(`/rijek/${t.dataset.batal}/batal-tindak`, { data: {} });
           await muat();
         } else if (t.dataset.hapus) {
-          if (!confirm('Hapus catatan rijek ini? Stok bagus dikembalikan sejumlah itu.')) return;
+          if (!await tanya('Hapus catatan rijek ini? Stok bagus dikembalikan sejumlah itu.', { ya: 'Hapus', bahaya: true })) return;
           await api(`/rijek/${t.dataset.hapus}/hapus`, { data: {} });
           await muat();
         }
-      } catch (err) { alert(err.message); }
+      } catch (err) { beritahu(err.message); }
     });
 
     await muat();
@@ -188,7 +188,7 @@ async function bukaFotoRijek(x, sesudah) {
     }
     for (const t of document.querySelectorAll('[data-hapus-foto]')) {
       t.onclick = async () => {
-        if (!confirm('Hapus foto ini?')) return;
+        if (!await tanya('Hapus foto ini?', { ya: 'Hapus', bahaya: true })) return;
         try { await api(`/rijek/foto/${t.dataset.hapusFoto}/hapus`, { data: {} }); await gambar(); } catch (err) { await gambar(err.message); }
       };
     }

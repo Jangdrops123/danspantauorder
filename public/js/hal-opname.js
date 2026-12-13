@@ -161,18 +161,18 @@ HAL.opname = {
       tombol('ajukan-opname', async () => {
         await simpan();
         const belum = [...badan.querySelectorAll('input[data-barang]')].filter((x) => x.value === '').length;
-        if (!confirm(`${belum ? `${belum} barang belum dihitung dan tidak akan dikoreksi.\n` : ''}Ajukan hasil hitung ke admin? Setelah diajukan, angka tidak bisa diubah kecuali admin meminta hitung ulang.`)) return;
+        if (!await tanya(`${belum ? `${belum} barang belum dihitung dan tidak akan dikoreksi.\n` : ''}Ajukan hasil hitung ke admin? Setelah diajukan, angka tidak bisa diubah kecuali admin meminta hitung ulang.`, { ya: 'Ajukan' })) return;
         await api(`/opname/${o.id}/ajukan`, { data: {} });
         await tampilSesi(o.id);
       });
       tombol('setujui-opname', async () => {
-        if (!confirm(`Setujui opname ini? Stok ${r.berselisih} barang akan dikoreksi sesuai hasil hitung. Tindakan ini tidak bisa dibatalkan.`)) return;
+        if (!await tanya(`Setujui opname ini? Stok ${r.berselisih} barang akan dikoreksi sesuai hasil hitung. Tindakan ini tidak bisa dibatalkan.`, { ya: 'Setujui' })) return;
         await api(`/opname/${o.id}/setujui`, { data: {} });
         await tampilSesi(o.id);
       });
       tombol('ulang-opname', async () => { await api(`/opname/${o.id}/kembalikan`, { data: {} }); await tampilSesi(o.id); });
       tombol('batal-opname', async () => {
-        if (!confirm('Batalkan sesi opname ini? Stok tidak berubah.')) return;
+        if (!await tanya('Batalkan sesi opname ini? Stok tidak berubah.', { ya: 'Batalkan', bahaya: true })) return;
         await api(`/opname/${o.id}/batal`, { data: {} });
         await tampilDaftar();
       });

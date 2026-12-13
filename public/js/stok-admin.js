@@ -94,7 +94,7 @@ async function bukaDaftarTunggu(selesai, daftarkanManual) {
     for (const b of document.querySelectorAll('[data-manual]')) b.onclick = () => daftarkanManual(b.dataset.manual);
     document.getElementById('ambil-desty').onclick = async (e) => {
       const skus = centang();
-      if (!confirm(`Daftarkan ${skus.length} SKU memakai data Desty? Bundle ikut mendaftarkan barang isinya yang belum ada.`)) return;
+      if (!await tanya(`Daftarkan ${skus.length} SKU memakai data Desty? Bundle ikut mendaftarkan barang isinya yang belum ada.`, { ya: 'Daftarkan' })) return;
       e.target.disabled = true;
       try {
         const h = await api('/stok/tunggu/desty', { data: { skus } });

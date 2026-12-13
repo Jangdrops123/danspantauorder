@@ -159,7 +159,7 @@ function pasangCariKeTabel(input, badan, { barang, tambahBaris, kodeBaris }) {
     }
   });
   // F4 / F2 / F8 berlaku di seluruh halaman selama form ini tampil (bukan saat dialog lain terbuka).
-  const tombolFungsi = (e) => {
+  const tombolFungsi = async (e) => {
     if (!document.body.contains(input)) { document.removeEventListener('keydown', tombolFungsi); return; }
     const dialog = document.querySelector('dialog[open]');
     if (dialog && !dialog.contains(input)) return;
@@ -174,7 +174,7 @@ function pasangCariKeTabel(input, badan, { barang, tambahBaris, kodeBaris }) {
       const t = simpan();
       if (!t || t.disabled) return;
       e.preventDefault();
-      if (confirm(`${t.textContent.trim()}?`)) t.click();
+      if (await tanya(`${t.textContent.trim()}?`)) t.click();
     }
   };
   document.addEventListener('keydown', tombolFungsi);

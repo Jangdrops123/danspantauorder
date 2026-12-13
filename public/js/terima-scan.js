@@ -67,13 +67,13 @@ function pasangScanPo({ form, badan, barisHtml, poTerbuka, daftarBarang, hitung 
     tombol.classList.toggle('utama', aktif);
   };
 
-  tombol.onclick = () => {
+  tombol.onclick = async () => {
     const p = po();
     if (!p) return;
     if (!aktif) {
       // Hitungan dimulai dari nol. Kalau jumlahnya sudah diubah tangan (bukan isian awal = sisa PO), tanya dulu.
       const diubah = p.items.some((i) => { const n = jumlahDi(barisUntuk(i.kode)); return n !== 0 && n !== i.jumlah; });
-      if (diubah && !confirm('Jumlah barang PO yang sudah diisi akan dikosongkan dan dihitung ulang dari hasil scan. Lanjut?')) return;
+      if (diubah && !await tanya('Jumlah barang PO yang sudah diisi akan dikosongkan dan dihitung ulang dari hasil scan. Lanjut?', { ya: 'Lanjut' })) return;
       for (const i of p.items) { const tr = barisUntuk(i.kode); if (tr) tr.querySelector('[name=jumlah]').value = ''; }
       pesan.innerHTML = '';
     }

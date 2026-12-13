@@ -64,7 +64,7 @@ HAL.lokasi = {
       try {
         await api(`/lokasi/barang/${s.dataset.barang}`, { data: { lokasi_id: s.value } });
         await muatSemua();
-      } catch (err) { alert(err.message); await muatBarang(); }
+      } catch (err) { beritahu(err.message); await muatBarang(); }
     });
     // Rak lain: centang beberapa lokasi sekaligus.
     tabelBarang.addEventListener('click', (e) => {
@@ -107,7 +107,7 @@ HAL.lokasi = {
       document.getElementById('batal-dialog').onclick = tutupDialog;
       const hapus = document.getElementById('hapus-lokasi');
       if (hapus) hapus.onclick = async () => {
-        if (!confirm(`Hapus lokasi ${l.kode}?`)) return;
+        if (!await tanya(`Hapus lokasi ${l.kode}?`, { ya: 'Hapus', bahaya: true })) return;
         try { await api(`/lokasi/${l.id}/hapus`, { data: {} }); tutupDialog(); await muatSemua(); } catch (err) { galatDiDialog(err); }
       };
       document.getElementById('form-lokasi').onsubmit = async (ev) => {

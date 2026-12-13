@@ -122,7 +122,7 @@ HAL.retur = {
       }
       const hapus = hasil.querySelector('#hapus-retur');
       if (hapus) hapus.onclick = async () => {
-        if (!confirm('Hapus catatan retur pesanan ini?')) return;
+        if (!await tanya('Hapus catatan retur pesanan ini?', { ya: 'Hapus', bahaya: true })) return;
         await api(`/retur/${o.id}/batal`, { data: {} });
         hasil.innerHTML = '';
         await muatDaftar();

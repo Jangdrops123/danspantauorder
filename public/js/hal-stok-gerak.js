@@ -38,7 +38,7 @@ async function halStokGerak(isi, jenis) {
     if (sedang) return;
     galat.hidden = true;
     const items = isian.kumpulkan();
-    if (!masuk && !confirm(`Keluarkan ${items.length} jenis barang dari stok?`)) return;
+    if (!masuk && !await tanya(`Keluarkan ${items.length} jenis barang dari stok?`, { ya: 'Keluarkan', bahaya: true })) return;
     sedang = true;
     try {
       const h = masuk

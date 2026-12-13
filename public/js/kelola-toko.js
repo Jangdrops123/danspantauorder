@@ -40,23 +40,23 @@ function pasangKelolaToko(wadah) {
     try { gambar(await kerja()); } catch (e) { galat.textContent = e.message; galat.hidden = false; }
   };
 
-  tabel.addEventListener('click', (e) => {
+  tabel.addEventListener('click', async (e) => {
     const t = e.target;
     if (t.dataset.akun) {
       aturAkunPencairan(daftar.find((x) => String(x.id) === t.dataset.akun), gambar);
     } else if (t.dataset.nama) {
-      const nama = prompt('Nama toko yang baru:', t.dataset.lama);
+      const nama = await minta('Nama toko yang baru:', { judul: 'Ganti nama toko', nilai: t.dataset.lama, wajib: true });
       if (nama) coba(() => api(`/toko/${t.dataset.nama}`, { data: { nama } }));
     } else if (t.dataset.aktif) {
       coba(() => api(`/toko/${t.dataset.aktif}`, { data: { aktif: t.dataset.nilai === '1' } }));
     }
   });
   // Memindahkan toko ke perusahaan lain: seluruh pesanannya ikut pindah.
-  tabel.addEventListener('change', (e) => {
+  tabel.addEventListener('change', async (e) => {
     const idToko = e.target.dataset.milik;
     if (!idToko) return;
     const t = daftar.find((x) => String(x.id) === idToko);
-    if (t.jumlah_pesanan && !confirm(`Pindahkan toko "${t.nama}" beserta ${t.jumlah_pesanan} pesanannya ke perusahaan lain?`)) { e.target.value = String(t.perusahaan_id); return; }
+    if (t.jumlah_pesanan && !await tanya(`Pindahkan toko "${t.nama}" beserta ${t.jumlah_pesanan} pesanannya ke perusahaan lain?`, { ya: 'Pindahkan', bahaya: false })) { e.target.value = String(t.perusahaan_id); return; }
     coba(() => api(`/toko/${idToko}`, { data: { perusahaan_id: e.target.value } }));
   });
   const form = wadah.querySelector('#form-toko');
@@ -101,7 +101,7 @@ async function aturAkunPencairan(t, sesudah) {
       const h = await api(`/toko/${t.id}/akun-kas`, { data: { akun_id: f.akun_id.value, mulai: f.mulai.value } });
       tutupDialog();
       sesudah(h.toko);
-      if (h.kas.total) alert(`Pencairan yang sudah ada sejak tanggal itu ikut dicatat: ${rp(h.kas.total)} dari ${h.kas.pesanan} pesanan.`);
+      if (h.kas.total) beritahu(`Pencairan yang sudah ada sejak tanggal itu ikut dicatat: ${rp(h.kas.total)} dari ${h.kas.pesanan} pesanan.`);
     } catch (err) { galatDiDialog(err); tombol.disabled = false; }
   };
 }

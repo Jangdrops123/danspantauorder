@@ -177,11 +177,11 @@ HAL.scan = {
     document.getElementById('daftar-hari-ini').addEventListener('click', async (e) => {
       const id = e.target.dataset.batal;
       if (!id) return;
-      if (!confirm('Batalkan scan paket ini di tahap ini? Statusnya mundur satu tahap.')) return fokus();
+      if (!await tanya('Batalkan scan paket ini di tahap ini? Statusnya mundur satu tahap.', { ya: 'Batalkan', bahaya: true })) return fokus();
       try {
         await api(`/scan/tahap/${tahap}/${id}/batal`, { data: {} });
         hasil.innerHTML = '';
-      } catch (err) { alert(err.message); }
+      } catch (err) { beritahu(err.message); }
       await muatDaftar();
       fokus();
     });
@@ -189,7 +189,7 @@ HAL.scan = {
     kotakKurir.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-kurir]');
       if (!b) return;
-      if (!confirm(`Kurir ${b.dataset.kurir} sudah mengambil paket, dan semua paket sisa sudah di-scan?\n\n${b.dataset.jumlah} paket akan pindah ke "Dikirim".`)) return fokus();
+      if (!await tanya(`Kurir ${b.dataset.kurir} sudah mengambil paket, dan semua paket sisa sudah di-scan?\n\n${b.dataset.jumlah} paket akan pindah ke "Dikirim".`, { ya: 'Ya, sudah diambil' })) return fokus();
       const d = await api('/scan/kurir-ambil', { data: { kurir: b.dataset.kurir } });
       hasil.innerHTML = `<div class="hasil-scan ok"><div class="judul-hasil">${d.jumlah} PAKET ${esc(d.kurir)} → DIKIRIM</div></div>`;
       await muatDaftar();

@@ -269,7 +269,7 @@ HAL.kasir = {
         const p = e.target.closest('[data-produk]');
         if (p) tambah(produk.find((x) => String(x.id) === p.dataset.produk));
       });
-      document.getElementById('kosongkan-kasir').onclick = () => { if (keranjang.length && confirm('Kosongkan daftar belanja?')) { keranjang = []; pilih = -1; gambar(); } cari.focus(); };
+      document.getElementById('kosongkan-kasir').onclick = async () => { if (keranjang.length && await tanya('Kosongkan daftar belanja?', { judul: 'Kosongkan daftar belanja', ya: 'Kosongkan', bahaya: true })) { keranjang = []; pilih = -1; gambar(); } cari.focus(); };
       document.getElementById('bayar-kasir').onclick = () => tampilBayar();
 
       // Tombol fungsi berlaku di seluruh layar kasir, kecuali saat sebuah dialog sedang terbuka.
@@ -412,7 +412,7 @@ HAL.kasir = {
         document.getElementById('form-selesai-jaga').onsubmit = async (ev) => {
           ev.preventDefault();
           const f = ev.target;
-          if (keranjang.length && !confirm('Daftar belanja masih berisi barang yang belum dibayar. Tetap selesai jaga?')) return;
+          if (keranjang.length && !await tanya('Daftar belanja masih berisi barang yang belum dibayar. Tetap selesai jaga?', { ya: 'Tetap selesai jaga' })) return;
           try {
             const h = await api('/pos/jaga/selesai', { data: { uang_hitung: f.uang_hitung.value, catatan: f.catatan.value } });
             tutupDialog();
@@ -439,7 +439,7 @@ function cetakStruk(f) {
   const kop = kepalaCetak(f.perusahaan_id);
   const usaha = kop.nama || (document.querySelector('[data-nama-usaha]') || {}).textContent || '';
   const j = window.open('', '_blank', 'width=360,height=640');
-  if (!j) { alert('Jendela cetak diblokir browser. Izinkan pop-up untuk alamat ini, lalu coba lagi.'); return; }
+  if (!j) { beritahu('Jendela cetak diblokir browser. Izinkan pop-up untuk alamat ini, lalu coba lagi.'); return; }
   j.document.write(`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Struk ${esc(f.nomor)}</title><style>
     @page { size: portrait; margin: 2mm; }
     body { font: 11px/1.35 "Courier New", monospace; color: #000; margin: 0 auto; max-width: 72mm; }

@@ -46,6 +46,6 @@ async function beritahu(pesan, { judul = 'Perhatian' } = {}) {
 }
 
 /** Isian satu baris: teks yang diisi, atau null kalau Batal / Esc. */
-function minta(pesan, { judul = 'Isi data', nilai = '', jenis = 'text', wajib = false, ya = 'Simpan' } = {}) {
-  return bukaTanya({ judul, pesan, ya, isian: { nilai, jenis, wajib } });
+function minta(pesan, { judul = 'Isi data', nilai = '', jenis = 'text', wajib = false, ya = 'Simpan', bahaya = false } = {}) {
+  return bukaTanya({ judul, pesan, ya, bahaya, isian: { nilai, jenis, wajib } });
 }

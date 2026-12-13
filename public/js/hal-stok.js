@@ -110,7 +110,7 @@ HAL.stok = {
       const pesan = aksi === 'hapus'
         ? `Hapus ${ids.length} barang? Barang hilang dari daftar dan SKU-nya bisa dipakai lagi; barang yang sudah punya riwayat transaksi tetap tersimpan di laporan. Hanya barang dengan stok 0 yang bukan isi bundle / dus dan tidak dibutuhkan pesanan yang bisa dihapus.`
         : `${NAMA_AKSI[aksi]} ${ids.length} barang?`;
-      if (!confirm(pesan)) return;
+      if (!await tanya(pesan, { ya: NAMA_AKSI[aksi], bahaya: aksi === 'hapus' })) return;
       try {
         const h = await api('/stok/barang/massal', { data: { ids, aksi } });
         pesanMassal = `<div class="peringatan hijau" style="flex:1;margin:0"><div><b>${h.jumlah} barang</b>: ${NAMA_AKSI[aksi].toLowerCase()} berhasil${aksi === 'hapus' ? ` (${h.dibuang} dihapus permanen, ${h.diarsip} disimpan untuk riwayat)` : ''}.</div></div>`;
@@ -244,7 +244,7 @@ HAL.stok = {
         };
         const hapusFoto = document.getElementById('hapus-foto-barang');
         if (hapusFoto) hapusFoto.onclick = async () => {
-          if (!confirm('Hapus foto produk ini?')) return;
+          if (!await tanya('Hapus foto produk ini?', { ya: 'Hapus', bahaya: true })) return;
           try { await api(`/stok/barang/${b.id}/foto/hapus`, { data: {} }); await muatPetaFoto(); tutupDialog(); await muat(); } catch (err) { galatDialog(err); }
         };
         document.getElementById('form-ubah-stok').onsubmit = async (ev) => {
