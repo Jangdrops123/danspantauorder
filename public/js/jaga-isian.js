@@ -45,8 +45,8 @@ const adaIsianBelumDisimpan = () => pemeriksaIsian.some((f) => f())
   || formHalaman().some((f) => [...f.elements].some(kolomBerubah))
   || (typeof document !== 'undefined' && !!document.querySelector('#dialog[open][data-diisi]'));
 
-function bolehTinggalkan() {
-  return !adaIsianBelumDisimpan() || confirm('Ada isian yang belum disimpan. Tinggalkan halaman ini?');
+async function bolehTinggalkan() {
+  return !adaIsianBelumDisimpan() || tanya('Ada isian yang belum disimpan. Tinggalkan halaman ini?', { judul: 'Isian belum disimpan', ya: 'Tinggalkan', bahaya: true });
 }
 
 function lepasJagaan() { pemeriksaIsian = []; }

@@ -77,8 +77,14 @@
   let halAktif = null;
   let hashSekarang = location.hash;
   async function pindah() {
-    // Isian belum disimpan dan pengguna memilih tetap: kembalikan alamat tanpa memuat ulang halaman.
-    if (!bolehTinggalkan()) { history.replaceState(null, '', hashSekarang); return; }
+    // Isian belum disimpan: kembalikan alamat dulu, tanya, lalu buka tujuan kalau pengguna memilih tinggalkan.
+    if (adaIsianBelumDisimpan()) {
+      const tujuan = location.hash;
+      history.replaceState(null, '', hashSekarang);
+      if (!await bolehTinggalkan()) return;
+      tutupDialog();
+      history.replaceState(null, '', tujuan);
+    }
     hashSekarang = location.hash;
     lepasJagaan();
     const [, nama = '', ...sisa] = location.hash.split('?')[0].split('/');
@@ -110,8 +116,8 @@
   // data-diisi juga dibaca pengaman pindah halaman (jaga-isian.js).
   dlg.addEventListener('input', (e) => { if (e.target.closest('form')) dlg.dataset.diisi = '1'; });
   dlg.addEventListener('close', () => { delete dlg.dataset.diisi; });
-  const bolehTutupDialog = () => !dlg.dataset.diisi || confirm('Ada isian yang belum disimpan. Tutup jendela ini?');
-  dlg.addEventListener('click', (e) => { if (e.target.id === 'dialog' && bolehTutupDialog()) tutupDialog(); });
-  dlg.addEventListener('cancel', (e) => { if (!bolehTutupDialog()) e.preventDefault(); });
+  const tanyaTutup = async () => { if (await tanya('Ada isian yang belum disimpan. Tutup jendela ini?', { judul: 'Isian belum disimpan', ya: 'Tutup', bahaya: true })) tutupDialog(); };
+  dlg.addEventListener('click', (e) => { if (e.target.id === 'dialog') { if (dlg.dataset.diisi) tanyaTutup(); else tutupDialog(); } });
+  dlg.addEventListener('cancel', (e) => { if (dlg.dataset.diisi) { e.preventDefault(); tanyaTutup(); } });
   mulai();
 })();
