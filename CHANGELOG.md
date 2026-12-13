@@ -21,6 +21,8 @@ CHANGELOG asli dipegang Muezzacorp; isinya digabung ke sini setelah diterima.
 - **Retur: tab "Perlu diajukan" dan "Sudah diajukan"** beserta tombol Ajukan / Rincian.
 
 ### Diubah
+- **Sesi masuk lebih aman.** Database dan cadangan harian kini hanya menyimpan sidik token masuk, bukan tokennya,
+  jadi file cadangan tidak bisa dipakai untuk masuk ke akun. Setelah pembaruan ini semua pengguna perlu masuk ulang sekali.
 - **Nama berkas ekspor laporan** kini `[Judul_Tab]_[Dari]_sd_[Sampai]`, mis. `Detail_Penjualan_2026-12-01_sd_2026-12-13.xlsx`
   (Excel, PDF, dan gambar sama).
 - **Struk Kasir pas seukuran kertas thermal.** Tombol Struk membuka pratinjau (kertas putih selebar aslinya) dengan

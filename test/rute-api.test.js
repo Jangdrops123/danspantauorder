@@ -87,10 +87,9 @@ test('rute khusus admin menolak akun biasa, bukan galat server', async () => {
   try {
     const idKaryawan = await auth.buatPengguna(u.db, { username: 'ujikaryawan', nama: 'Uji Karyawan', sandi: 'rahasia123', peran: 'karyawan' });
     assert.ok(idKaryawan);
-    await u.db.prepare("INSERT INTO sesi (token, pengguna_id, kedaluwarsa) VALUES ('tokkaryawanuji', ?, ?)")
-      .run(idKaryawan, Date.now() + 60000);
+    const { token } = await auth.masuk(u.db, 'ujikaryawan', 'rahasia123');
 
-    const r = await ambil(u, '/api/pengguna', { kuki: 'dpo_sesi=tokkaryawanuji' });
+    const r = await ambil(u, '/api/pengguna', { kuki: `dpo_sesi=${token}` });
     assert.strictEqual(r.status, 403);
     assert.match(r.badan, /Hanya admin/);
   } finally {

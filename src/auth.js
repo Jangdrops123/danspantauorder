@@ -5,6 +5,8 @@ const { denganKunci } = require('./db');
 const UMUR_SESI = 30 * 24 * 60 * 60 * 1000; // 30 hari
 const NAMA_KUKI = 'dpo_sesi';
 const PERAN = ['admin', 'karyawan'];
+// Tabel sesi hanya menyimpan sidik token: isi database / cadangan harian tidak bisa dipakai sebagai kuki masuk.
+const sidikToken = (token) => crypto.createHash('sha256').update(String(token)).digest('hex');
 
 function acakSandi(sandi) {
   const garam = crypto.randomBytes(16).toString('hex');
@@ -85,7 +87,7 @@ async function gantiSandiSendiri(db, idPengguna, lama, baru, tokenSekarang) {
   if (String(baru || '').length < 8) throw new Error('Kata sandi baru minimal 8 karakter.');
   if (String(baru) === String(lama)) throw new Error('Kata sandi baru harus berbeda dari yang lama.');
   await db.prepare('UPDATE pengguna SET sandi = ? WHERE id = ?').run(acakSandi(baru), idPengguna);
-  await db.prepare('DELETE FROM sesi WHERE pengguna_id = ? AND token <> ?').run(idPengguna, String(tokenSekarang || ''));
+  await db.prepare('DELETE FROM sesi WHERE pengguna_id = ? AND token <> ?').run(idPengguna, sidikToken(tokenSekarang || ''));
 }
 
 async function masuk(db, username, sandi) {
@@ -95,7 +97,7 @@ async function masuk(db, username, sandi) {
   if (!p.aktif || !await cocokSandi(sandi, p.sandi)) return null;
   const token = crypto.randomBytes(32).toString('hex');
   await db.prepare('DELETE FROM sesi WHERE kedaluwarsa < ?').run(Date.now());
-  await db.prepare('INSERT INTO sesi (token, pengguna_id, kedaluwarsa) VALUES (?, ?, ?)').run(token, p.id, Date.now() + UMUR_SESI);
+  await db.prepare('INSERT INTO sesi (token, pengguna_id, kedaluwarsa) VALUES (?, ?, ?)').run(sidikToken(token), p.id, Date.now() + UMUR_SESI);
   return { token, pengguna: { id: p.id, username: p.username, nama: p.nama, peran: p.peran } };
 }
 
@@ -113,11 +115,11 @@ async function cekPengelola(db, username, sandi) {
 async function penggunaDariToken(db, token) {
   if (!token) return null;
   return await db.prepare(`SELECT p.id, p.username, p.nama, p.peran FROM sesi s JOIN pengguna p ON p.id = s.pengguna_id
-    WHERE s.token = ? AND s.kedaluwarsa > ? AND p.aktif = 1`).get(token, Date.now()) || null;
+    WHERE s.token = ? AND s.kedaluwarsa > ? AND p.aktif = 1`).get(sidikToken(token), Date.now()) || null;
 }
 
 async function keluar(db, token) {
-  if (token) await db.prepare('DELETE FROM sesi WHERE token = ?').run(token);
+  if (token) await db.prepare('DELETE FROM sesi WHERE token = ?').run(sidikToken(token));
 }
 
 function bacaKuki(req) {
