@@ -3,6 +3,32 @@
 Semua perubahan penting dicatat di sini, yang terbaru di atas.
 CHANGELOG asli dipegang Muezzacorp; isinya digabung ke sini setelah diterima.
 
+## [3.4.0] — 13 Des 2026 · sudah terpasang di server
+
+### Ditambah
+- **Pop-up konfirmasi di tengah layar** menggantikan semua dialog bawaan browser ("localhost:3400 says"):
+  konfirmasi (tombol merah untuk hapus / batal / kosongkan), pemberitahuan, dan isian (alasan batal, sandi baru,
+  nama toko). Enter = lanjutkan, Esc = batal; muncul di atas jendela formulir tanpa menutupnya.
+- **Ikon tab browser** memakai logo perusahaan yang sedang dibuka (cadangan: logo usaha, lalu logo bawaan);
+  judul tab "Nama Perusahaan — ERP".
+- **Retur: tab "Perlu diajukan" dan "Sudah diajukan"** beserta tombol Ajukan / Rincian.
+
+### Diubah
+- **Panel "Pengajuan ke marketplace" hanya di halaman Retur.** Rincian pesanan di Lacak Pesanan, Beranda, dan Video
+  Bukti tidak lagi memuatnya; saringan "Perlu diajukan" / "Sudah diajukan" pindah dari Lacak Pesanan ke Retur, dan
+  tautan Beranda mengarah ke sana.
+- **Stok Gudang**: kolom ikon Edit / Duplikasi dihapus. Centang barang → bilah "N barang dipilih"; Edit dan Duplikat
+  muncul bila tepat 1 barang dipilih, aksi massal tetap untuk banyak barang.
+- **Scan Gudang dan Retur dua kolom** di layar ≥ 1024 px: kiri scan dan daftar, kanan kamera besar yang menempel.
+  Tanda **SIAP / ● MEREKAM mm:ss / KAMERA MATI** di pojok video; tombol **Putar video** (hanya tampilan, rekaman
+  tidak berubah). Di HP tetap satu kolom.
+
+### Data & hak akses yang diperbarui
+- Tidak ada perubahan struktur database.
+- Izin **Retur** kini boleh menandai pengajuan ke marketplace (sebelumnya hanya izin Pesanan). Akun yang dulu
+  mengajukan lewat Lacak Pesanan perlu punya menu Retur.
+- Peringatan Chrome "Tinggalkan situs?" saat tab ditutup / dimuat ulang tetap bawaan browser (tidak bisa diganti).
+
 ## [3.3.0] — 11–12 Des 2026 · sudah terpasang di server
 
 ### Ditambah
