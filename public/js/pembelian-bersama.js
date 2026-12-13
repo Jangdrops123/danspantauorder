@@ -69,7 +69,7 @@ function pasangIsianBarang(wadah, { items = [], harga = false, catatan = false, 
     try {
       const dariFile = await api('/impor/daftar-barang/baca', { file: pilihFile.files[0] });
       tambah(dariFile.map((b) => ({ kode: b.kode, jumlah: b.jumlah, harga: b.harga, catatan: b.catatan })));
-    } catch (err) { alert(err.message); }
+    } catch (err) { beritahu(err.message); }
   };
   pasangCariKeTabel(wadah.querySelector('[data-cari-barang]'), badan, {
     barang: () => kode,

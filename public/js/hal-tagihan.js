@@ -146,7 +146,7 @@ HAL['tagihan-pemasok'] = {
       };
       for (const h of document.querySelectorAll('[data-hapus-bayar]')) {
         h.onclick = async () => {
-          if (!confirm('Hapus catatan pembayaran ini? Sisa tagihan akan bertambah lagi.')) return;
+          if (!await tanya('Hapus catatan pembayaran ini? Sisa tagihan akan bertambah lagi.', { ya: 'Hapus', bahaya: true })) return;
           try { await api(`/tagihan/bayar/${h.dataset.hapusBayar}/hapus`, { data: {} }); await bukaSatu(t.id); } catch (err) { await bukaSatu(t.id, err.message); }
         };
       }
@@ -169,13 +169,13 @@ HAL['tagihan-pemasok'] = {
       }
       for (const h of document.querySelectorAll('[data-hapus-lampiran]')) {
         h.onclick = async () => {
-          if (!confirm('Hapus lampiran ini?')) return;
+          if (!await tanya('Hapus lampiran ini?', { ya: 'Hapus', bahaya: true })) return;
           try { await api(`/lampiran/${h.dataset.hapusLampiran}/hapus`, { data: {} }); await bukaSatu(t.id); } catch (err) { await bukaSatu(t.id, err.message); }
         };
       }
       const batal = document.getElementById('batal-tagihan');
       if (batal) batal.onclick = async () => {
-        if (!confirm('Batalkan tagihan ini? Tagihan tidak lagi dihitung sebagai hutang.')) return;
+        if (!await tanya('Batalkan tagihan ini? Tagihan tidak lagi dihitung sebagai hutang.', { ya: 'Batalkan', bahaya: true })) return;
         try { await api(`/tagihan/${t.id}/batal`, { data: {} }); tutupDialog(); await muat(); } catch (err) { await bukaSatu(t.id, err.message); }
       };
     };
@@ -191,6 +191,6 @@ HAL['tagihan-pemasok'] = {
     if (idPo) { history.replaceState(null, '', '#/tagihan-pemasok'); await formBaru(idPo); }
     // Dibuka dari menu Hutang & Piutang: langsung tampilkan tagihannya.
     const idBuka = parseInt(param.get('buka'), 10);
-    if (idBuka) { history.replaceState(null, '', '#/tagihan-pemasok'); try { await bukaSatu(idBuka); } catch (err) { alert(err.message); } }
+    if (idBuka) { history.replaceState(null, '', '#/tagihan-pemasok'); try { await bukaSatu(idBuka); } catch (err) { beritahu(err.message); } }
   },
 };

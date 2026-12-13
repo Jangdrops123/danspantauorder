@@ -108,7 +108,7 @@ HAL['purchase-order'] = {
       document.getElementById('kembali-po').onclick = tampilDaftar;
       const buang = document.getElementById('buang-po');
       if (buang) buang.onclick = async () => {
-        if (!confirm('Buang draf PO ini?')) return;
+        if (!await tanya('Buang draf PO ini?', { ya: 'Buang', bahaya: true })) return;
         try { await api(`/po/${dok.id}/batal`, { data: {} }); tampilDaftar(); } catch (err) { galat.textContent = err.message; galat.hidden = false; }
       };
       let sedang = false;
@@ -117,7 +117,7 @@ HAL['purchase-order'] = {
         if (sedang) return;
         const aksi = ev.submitter ? ev.submitter.dataset.aksi : 'draf';
         galat.hidden = true;
-        if (aksi === 'pesan' && !confirm('Terbitkan PO ini? Setelah diterbitkan, isinya tidak bisa diubah lagi.')) return;
+        if (aksi === 'pesan' && !await tanya('Terbitkan PO ini? Setelah diterbitkan, isinya tidak bisa diubah lagi.', { ya: 'Terbitkan' })) return;
         sedang = true;
         try {
           const d = await api(dok ? `/po/${dok.id}` : '/po', { data: { pemasok_id: f.pemasok_id.value, tanggal: f.tanggal.value, tanggal_kirim: f.tanggal_kirim.value,
@@ -251,7 +251,7 @@ HAL['purchase-order'] = {
         };
       };
       pasangAksi('batal-po', galat, async () => {
-        const alasan = prompt('Batalkan PO ini? Tulis alasannya:');
+        const alasan = await minta('Batalkan PO ini? Tulis alasannya:', { judul: 'Batalkan PO', ya: 'Batalkan', bahaya: true, wajib: true });
         if (!alasan) return;
         await api(`/po/${p.id}/batal`, { data: { alasan } });
         await tampilSatu(p.id);

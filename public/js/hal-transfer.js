@@ -51,7 +51,7 @@ HAL['transfer-stok'] = {
 
     // ---------- Meminta barang ----------
     document.getElementById('transfer-baru').onclick = () => {
-      if (d.perusahaan.length < 2) { alert('Perusahaannya baru satu. Tambahkan perusahaan kedua di menu Admin > Perusahaan.'); return; }
+      if (d.perusahaan.length < 2) { beritahu('Perusahaannya baru satu. Tambahkan perusahaan kedua di menu Admin > Perusahaan.'); return; }
       const pilihan = (kecuali) => d.perusahaan.filter((p) => p.id !== kecuali).map((p) => `<option value="${p.id}">${esc(p.nama)}</option>`).join('');
       const barisBarang = () => `<div class="baris baris-transfer"><input name="kode" placeholder="Kode barang" maxlength="80" style="flex:2">
         <input name="jumlah" type="number" min="1" placeholder="Jumlah" style="flex:1"><button type="button" class="tombol kecil" data-buang>Hapus</button></div>`;
@@ -159,7 +159,7 @@ HAL['transfer-stok'] = {
           const nilai = (n) => { const el = b.querySelector(`[name=${n}]`); return el ? Number(el.value) : undefined; };
           return aksi === 'kirim' ? { id: Number(b.dataset.baris), dikirim: nilai('dikirim'), harga: nilai('harga') } : { id: Number(b.dataset.baris), diterima: nilai('diterima') };
         });
-        if (aksi === 'kirim' && !confirm(`Kirim barang ini ke ${t.ke}? Stok ${t.dari} langsung berkurang.`)) return;
+        if (aksi === 'kirim' && !await tanya(`Kirim barang ini ke ${t.ke}? Stok ${t.dari} langsung berkurang.`, { ya: 'Kirim' })) return;
         tombol.disabled = true;
         try {
           await api(`/transfer-stok/${t.id}/${aksi}`, { data: { items } });
@@ -169,7 +169,7 @@ HAL['transfer-stok'] = {
       };
       const tombolBatal = document.getElementById('batal-transfer');
       if (tombolBatal) tombolBatal.onclick = async () => {
-        const alasan = prompt(t.status === 'dikirim' ? `Alasan membatalkan pengiriman (stok ${t.dari} dikembalikan):` : 'Alasan pembatalan:');
+        const alasan = await minta(t.status === 'dikirim' ? `Alasan membatalkan pengiriman (stok ${t.dari} dikembalikan):` : 'Alasan pembatalan:', { judul: 'Batalkan transfer', ya: 'Batalkan', bahaya: true, wajib: true });
         if (!alasan) return;
         try { await api(`/transfer-stok/${t.id}/batal`, { data: { alasan } }); tutupDialog(); await muat(); } catch (err) { galatDiDialog(err); }
       };
@@ -177,7 +177,7 @@ HAL['transfer-stok'] = {
     tabel.addEventListener('click', async (e) => {
       const id = e.target.dataset.buka;
       if (!id) return;
-      try { await buka(id); } catch (err) { alert(err.message); }
+      try { await buka(id); } catch (err) { beritahu(err.message); }
     });
 
     await muat();

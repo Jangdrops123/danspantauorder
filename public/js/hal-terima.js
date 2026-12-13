@@ -190,7 +190,7 @@ HAL['barang-masuk'] = {
       });
       const buang = document.getElementById('buang-draf');
       if (buang) buang.onclick = async () => {
-        if (!confirm('Buang draf ini? Stok tidak berubah.')) return;
+        if (!await tanya('Buang draf ini? Stok tidak berubah.', { ya: 'Buang', bahaya: true })) return;
         try { await api(`/terima/${dok.id}/batal`, { data: {} }); tampilDaftar(); } catch (err) { galat.textContent = err.message; galat.hidden = false; }
       };
       let sedangSimpan = false;
@@ -202,7 +202,7 @@ HAL['barang-masuk'] = {
         const f = ev.target;
         const items = kumpulkan();
         galat.hidden = true;
-        if (aksi === 'posting' && !confirm(`Posting ${items.length} jenis barang? Stok langsung bertambah dan dokumen tidak bisa diubah lagi.`)) return;
+        if (aksi === 'posting' && !await tanya(`Posting ${items.length} jenis barang? Stok langsung bertambah dan dokumen tidak bisa diubah lagi.`, { ya: 'Posting' })) return;
         sedangSimpan = true;
         for (const b of f.querySelectorAll('button')) b.disabled = true;
         try {
@@ -269,7 +269,7 @@ HAL['barang-masuk'] = {
       document.getElementById('cetak-terima').onclick = () => cetakBuktiTerima(d);
       const batal = document.getElementById('batal-terima');
       if (batal) batal.onclick = async () => {
-        const alasan = prompt('Batalkan dokumen ini? Stok yang tadi bertambah akan dikurangi lagi, dan HPP barang dikembalikan ke angka sebelum dokumen ini.\n\nTulis alasannya:');
+        const alasan = await minta('Batalkan dokumen ini? Stok yang tadi bertambah akan dikurangi lagi, dan HPP barang dikembalikan ke angka sebelum dokumen ini.\n\nTulis alasannya:', { judul: 'Batalkan barang masuk', ya: 'Batalkan', bahaya: true, wajib: true });
         if (!alasan) return;
         try {
           const h = await api(`/terima/${d.id}/batal`, { data: { alasan } });
@@ -277,7 +277,7 @@ HAL['barang-masuk'] = {
           const pesan = [];
           if (h.modalKembali.length) pesan.push(`HPP dikembalikan ke angka sebelumnya: ${h.modalKembali.join(', ')}.`);
           if (h.modalTetap.length) pesan.push(`HPP TIDAK diubah karena sudah berubah lagi setelah dokumen ini: ${h.modalTetap.join(', ')}. Periksa di Stok Barang.`);
-          if (pesan.length) alert(pesan.join('\n\n'));
+          if (pesan.length) beritahu(pesan.join('\n\n'));
         } catch (err) {
           const g = document.getElementById('galat-terima'); g.textContent = err.message; g.hidden = false;
         }

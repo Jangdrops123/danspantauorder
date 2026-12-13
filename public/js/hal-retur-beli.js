@@ -82,7 +82,7 @@ HAL['retur-pemasok'] = {
       };
       const buang = document.getElementById('buang-rb');
       if (buang) buang.onclick = async () => {
-        if (!confirm('Buang draf retur ini?')) return;
+        if (!await tanya('Buang draf retur ini?', { ya: 'Buang', bahaya: true })) return;
         try { await api(`/retur-beli/${dok.id}/batal`, { data: {} }); tampilDaftar(); } catch (err) { galat.textContent = err.message; galat.hidden = false; }
       };
       let sedang = false;
@@ -91,7 +91,7 @@ HAL['retur-pemasok'] = {
         if (sedang) return;
         const aksi = ev.submitter ? ev.submitter.dataset.aksi : 'draf';
         galat.hidden = true;
-        if (aksi === 'kirim' && !confirm('Barang sudah benar-benar dikirim balik ke pemasok? Stok langsung berkurang dan dokumen tidak bisa diubah lagi.')) return;
+        if (aksi === 'kirim' && !await tanya('Barang sudah benar-benar dikirim balik ke pemasok? Stok langsung berkurang dan dokumen tidak bisa diubah lagi.', { ya: 'Ya, sudah dikirim' })) return;
         sedang = true;
         try {
           const d = await api(dok ? `/retur-beli/${dok.id}` : '/retur-beli', { data: { pemasok_id: f.pemasok_id.value, tanggal: f.tanggal.value, alasan: f.alasan.value, items: isian.kumpulkan() } });
@@ -133,7 +133,7 @@ HAL['retur-pemasok'] = {
       document.getElementById('kembali-rb').onclick = tampilDaftar;
       document.getElementById('cetak-rb').onclick = () => cetakDokumenMilik(r.perusahaan_id, `Surat Retur ke Pemasok ${r.nomor || ''}`, `${rincian}${tabelBarang()}<div class="ttd"><div>Dikirim oleh</div><div>Kurir / pengantar</div><div>Diterima pemasok</div></div>`);
       pasangAksi('batal-rb', galat, async () => {
-        if (!confirm('Batalkan retur ini? Stok dikembalikan, dan potongan tagihannya (kalau ada) ikut dihapus.')) return;
+        if (!await tanya('Batalkan retur ini? Stok dikembalikan, dan potongan tagihannya (kalau ada) ikut dihapus.', { ya: 'Batalkan', bahaya: true })) return;
         await api(`/retur-beli/${r.id}/batal`, { data: {} });
         await tampilSatu(r.id);
       });
