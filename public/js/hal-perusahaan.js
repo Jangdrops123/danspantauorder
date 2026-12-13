@@ -19,6 +19,9 @@ function pasangPilihPerusahaan(pengguna) {
   pilih.hidden = akses.daftar.length < 2;
   pilih.innerHTML = `${akses.semua ? '<option value="">Semua perusahaan</option>' : ''}${akses.daftar.map((p) => `<option value="${p.id}">${esc(p.nama)}</option>`).join('')}`;
   pilih.value = PERUSAHAAN_AKTIF;
+  // Tab browser mengikuti perusahaan yang dibuka; perusahaan tanpa logo memakai logo usaha.
+  const p = PERUSAHAAN_AKTIF && profilPerusahaan(PERUSAHAAN_AKTIF);
+  if (p) pasangIkonTab(p.nama, p.logo ? `/api/perusahaan/${p.id}/logo?v=${encodeURIComponent(p.logo)}` : (document.querySelector('link[rel=icon]') || {}).href);
   pilih.onchange = () => {
     try { localStorage.setItem('dpo_perusahaan', pilih.value); } catch (e) { /* abaikan */ }
     location.reload(); // semua angka di layar dimuat ulang untuk perusahaan yang dipilih

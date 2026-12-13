@@ -14,7 +14,14 @@ function terapkanProfil(profil) {
       el.innerHTML = el.dataset.ikon;
     }
   }
-  document.title = `${nama} ERP`;
+  pasangIkonTab(nama, profil && profil.logo ? `/api/logo?v=${encodeURIComponent(profil.logo)}` : '');
+}
+
+/** Judul dan ikon tab browser; tanpa logo memakai logo bawaan. */
+function pasangIkonTab(nama, logo) {
+  document.title = `${nama} — ERP`;
+  const ikon = document.querySelector('link[rel=icon]');
+  if (ikon) { ikon.removeAttribute('type'); ikon.href = logo || '/logo.svg'; }
 }
 
 HAL.profil = {
