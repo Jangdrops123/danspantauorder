@@ -23,8 +23,11 @@ const isiSel = (v, format) => (v == null ? '' : format === 'rupiah' ? rp(v) : fo
 
 /** HTML laporan (ringkasan + rekap + rincian) — dipakai layar, PDF, dan gambar. `cetak` = tanpa kelas layar. */
 function htmlLaporan(l, cetak = false) {
+  // Detail Penjualan di layar: nomor nota bisa diklik untuk membuka struknya (PDF / gambar tetap teks).
+  const sel = (b, x, i) => (!cetak && l.jenis === 'pos-detail' && x.kunci === 'nomor' && b.id
+    ? `<button type="button" class="tombol kecil" data-nota="${b.id}">${esc(b.nomor)}</button>` : isiSel(Array.isArray(b) ? b[i] : b[x.kunci], x.format));
   const tabel = (kolom, baris) => `<div class="bungkus-tabel"><table><tr>${kolom.map((x) => `<th class="${x.format === 'teks' ? '' : 'kanan'}">${esc(x.judul)}</th>`).join('')}</tr>
-    ${baris.map((b) => `<tr>${kolom.map((x, i) => `<td class="${x.format === 'teks' ? '' : 'kanan'}">${isiSel(Array.isArray(b) ? b[i] : b[x.kunci], x.format)}</td>`).join('')}</tr>`).join('')}</table></div>`;
+    ${baris.map((b) => `<tr>${kolom.map((x, i) => `<td class="${x.format === 'teks' ? '' : 'kanan'}">${sel(b, x, i)}</td>`).join('')}</tr>`).join('')}</table></div>`;
   const ringkas = cetak
     ? `<table>${l.ringkasan.map((r) => `<tr><th>${esc(r.label)}</th><td class="kanan">${isiSel(r.nilai, r.format)}</td></tr>`).join('')}</table>`
     : `<div class="kisi">${l.ringkasan.map((r) => `<div class="angka"><b>${isiSel(r.nilai, r.format)}</b><span>${esc(r.label)}</span></div>`).join('')}</div>`;
@@ -77,7 +80,7 @@ HAL.laporan = {
     const kueri = () => new URLSearchParams({ dari: st.dari, sampai: st.sampai, ...(perusahaanCetak() ? { perusahaan: perusahaanCetak() } : {}),
       ...Object.fromEntries(['toko', 'pemasok', 'pelanggan'].filter((k) => st[k]).map((k) => [k, st[k]])) });
     const judulCetak = () => `Laporan ${data.judul}`;
-    const namaBerkas = (ext) => `Laporan-${data.jenis}-${data.periode.dari}_${data.periode.sampai}.${ext}`;
+    const namaBerkas = (ext) => `${data.nama_berkas}.${ext}`;
 
     const nomorMuat = ++HAL.laporan.urutan; // halaman / tab lain dibuka selagi menunggu → jawaban lama dibuang
     let urutanTab = 0;
@@ -118,7 +121,12 @@ HAL.laporan = {
       pasangCariBarang(isiPelanggan, { kosong: 'Pelanggan tidak ditemukan.', barang: () => daftar, pilih: (p) => { isiPelanggan.value = p.kode; st.pelanggan = p.id; muat(); } });
       isiPelanggan.addEventListener('input', () => { if (st.pelanggan) { st.pelanggan = ''; muat(); } }); // diubah / dikosongkan = kembali ke semua pelanggan
     }
-    document.getElementById('pdf-laporan').onclick = () => { if (data) cetakDokumen(judulCetak(), htmlLaporan(data, true), perusahaanCetak()); };
+    document.getElementById('pdf-laporan').onclick = () => { if (data) cetakDokumen(judulCetak(), htmlLaporan(data, true), perusahaanCetak(), { namaFile: namaBerkas('png') }); };
+    document.getElementById('isi-laporan').onclick = async (e) => {
+      const b = e.target.closest('[data-nota]');
+      if (!b) return;
+      try { cetakStruk(await api(`/pos/jual/${b.dataset.nota}`)); } catch (err) { galat.textContent = err.message; galat.hidden = false; }
+    };
     document.getElementById('gambar-laporan').onclick = async (e) => {
       if (!data) return;
       e.target.disabled = true;

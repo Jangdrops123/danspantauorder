@@ -6,6 +6,13 @@ CHANGELOG asli dipegang Muezzacorp; isinya digabung ke sini setelah diterima.
 ## [3.4.0] — 13 Des 2026 · sudah terpasang di server
 
 ### Ditambah
+- **Pratinjau sebelum mencetak dokumen.** Tombol Cetak di PO, Barang Masuk, Retur ke Pemasok, Slip/Rekap Gaji,
+  Stok Opname, Laporan, dan Laporan Keuangan kini membuka pratinjau kertas putih dengan pilihan **A4 Tegak** /
+  **A4 Mendatar** (diingat), lalu **Cetak / Save PDF** atau **Simpan Gambar (PNG)**. Jendela asal (mis. rincian
+  Barang Datang) tetap terbuka setelah pratinjau ditutup.
+- **Tab Detail Penjualan** di Laporan Penjualan Offline: satu baris per nota (nomor, waktu, pelanggan, kasir, barang,
+  qty, metode bayar, omzet, HPP, laba kotor), mengikuti periode, toko, dan pelanggan. Klik nomor nota untuk melihat
+  struknya. HPP dan laba hanya untuk akun yang boleh melihat modal.
 - **Pop-up konfirmasi di tengah layar** menggantikan semua dialog bawaan browser ("localhost:3400 says"):
   konfirmasi (tombol merah untuk hapus / batal / kosongkan), pemberitahuan, dan isian (alasan batal, sandi baru,
   nama toko). Enter = lanjutkan, Esc = batal; muncul di atas jendela formulir tanpa menutupnya.
@@ -14,6 +21,8 @@ CHANGELOG asli dipegang Muezzacorp; isinya digabung ke sini setelah diterima.
 - **Retur: tab "Perlu diajukan" dan "Sudah diajukan"** beserta tombol Ajukan / Rincian.
 
 ### Diubah
+- **Nama berkas ekspor laporan** kini `[Judul_Tab]_[Dari]_sd_[Sampai]`, mis. `Detail_Penjualan_2026-12-01_sd_2026-12-13.xlsx`
+  (Excel, PDF, dan gambar sama).
 - **Struk Kasir pas seukuran kertas thermal.** Tombol Struk membuka pratinjau (kertas putih selebar aslinya) dengan
   pilihan **80 mm** / **58 mm** (diingat) dan satu tombol **Cetak Struk ▾**: Cetak / Save PDF, atau Simpan Gambar
   (PNG, `Struk_<nomor>.png`). Kertas cetak dan PDF sepanjang struk, tidak lagi kecil di tengah halaman A4.
