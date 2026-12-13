@@ -441,3 +441,16 @@ dialog::backdrop { background: rgba(3, 6, 14, .7); }
 #pesan-tanya { margin: 0 0 14px; white-space: pre-line; line-height: 1.5; }
 #isian-tanya { width: 100%; margin-bottom: 14px; }
 .tombol-tanya { justify-content: flex-end; }
+/* Pratinjau struk kasir (struk.js): kertas putih selebar aslinya, tombol gabungan Cetak Struk ▾. */
+.wadah-struk { background: #2a2f3a; padding: 14px; border-radius: 10px; max-height: 60vh; overflow: auto; display: flex; justify-content: safe center; align-items: flex-start; }
+.wadah-struk { padding: calc(14px + 2mm); }
+@media (max-width: 480px) { .wadah-struk { padding: calc(4px + 2mm); margin: 0 -8px; } }
+.wadah-struk .struk { box-shadow: 0 0 0 2mm #fff, 0 4px 18px 2mm rgba(0, 0, 0, .35); flex-shrink: 0; } /* tepi kertas 2 mm di luar isi, sama seperti margin cetak */
+.pilih-lebar { display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; cursor: pointer; white-space: nowrap; }
+.pilih-lebar input { width: auto; margin: 0; }
+.tombol-gabung { display: inline-flex; position: relative; }
+.tombol-gabung > .tombol:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.tombol-gabung > #menu-struk { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 1px solid rgba(0, 0, 0, .25); padding-left: 10px; padding-right: 10px; }
+.menu-gabung { position: absolute; right: 0; bottom: calc(100% + 6px); min-width: 200px; background: var(--panel); border: 1px solid var(--garis); border-radius: 10px; padding: 4px; box-shadow: 0 12px 30px rgba(0, 0, 0, .45); z-index: 5; }
+.menu-gabung button { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--teks); padding: 8px 10px; border-radius: 7px; cursor: pointer; font: inherit; }
+.menu-gabung button:hover, .menu-gabung button:focus-visible { background: var(--biru-muda); }

@@ -14,6 +14,9 @@ CHANGELOG asli dipegang Muezzacorp; isinya digabung ke sini setelah diterima.
 - **Retur: tab "Perlu diajukan" dan "Sudah diajukan"** beserta tombol Ajukan / Rincian.
 
 ### Diubah
+- **Struk Kasir pas seukuran kertas thermal.** Tombol Struk membuka pratinjau (kertas putih selebar aslinya) dengan
+  pilihan **80 mm** / **58 mm** (diingat) dan satu tombol **Cetak Struk ▾**: Cetak / Save PDF, atau Simpan Gambar
+  (PNG, `Struk_<nomor>.png`). Kertas cetak dan PDF sepanjang struk, tidak lagi kecil di tengah halaman A4.
 - **Panel "Pengajuan ke marketplace" hanya di halaman Retur.** Rincian pesanan di Lacak Pesanan, Beranda, dan Video
   Bukti tidak lagi memuatnya; saringan "Perlu diajukan" / "Sudah diajukan" pindah dari Lacak Pesanan ke Retur, dan
   tautan Beranda mengarah ke sana.

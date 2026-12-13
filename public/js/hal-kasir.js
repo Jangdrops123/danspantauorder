@@ -433,29 +433,3 @@ HAL.kasir = {
     if (keadaan.jaga) await tampilKasir(); else tampilMulai();
   },
 };
-
-/** Struk untuk printer kertas gulung 58 mm (juga terbaca di printer biasa). Memuat total jumlah barang. */
-function cetakStruk(f) {
-  const kop = kepalaCetak(f.perusahaan_id);
-  const usaha = kop.nama || (document.querySelector('[data-nama-usaha]') || {}).textContent || '';
-  const j = window.open('', '_blank', 'width=360,height=640');
-  if (!j) { beritahu('Jendela cetak diblokir browser. Izinkan pop-up untuk alamat ini, lalu coba lagi.'); return; }
-  j.document.write(`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Struk ${esc(f.nomor)}</title><style>
-    @page { size: portrait; margin: 2mm; }
-    body { font: 11px/1.35 "Courier New", monospace; color: #000; margin: 0 auto; max-width: 72mm; }
-    h1 { font-size: 13px; text-align: center; margin: 0; } .t { text-align: center; } .k { text-align: right; }
-    hr { border: 0; border-top: 1px dashed #000; margin: 4px 0; } table { width: 100%; border-collapse: collapse; } td { vertical-align: top; padding: 0; }
-    .b { font-weight: 700; font-size: 12px; } .batal { text-align: center; font-weight: 700; border: 1px solid #000; margin: 4px 0; }
-  </style></head><body>
-    <h1>${esc(usaha)}</h1><div class="t">${esc(f.toko || '')}</div><hr>
-    <div>${esc(f.nomor)}</div><div>${esc(tgl(f.waktu))} · ${esc(f.kasir || '')}</div>${f.pelanggan ? `<div>Pelanggan: ${esc(f.pelanggan)}</div>` : ''}
-    ${f.batal_pada ? '<div class="batal">DIBATALKAN</div>' : ''}<hr>
-    <table>${f.items.map((i) => `<tr><td colspan="2">${esc(i.nama)}</td></tr><tr><td>${i.jumlah} x ${rp(i.harga)}</td><td class="k">${rp(i.jumlah * i.harga)}</td></tr>`).join('')}</table><hr>
-    <table><tr><td>Jumlah barang</td><td class="k">${f.total_qty}</td></tr><tr class="b"><td>TOTAL</td><td class="k">${rp(f.total)}</td></tr>
-      <tr><td>${esc(f.nama_cara || '')}</td><td class="k">${rp(f.dibayar)}</td></tr>${f.cara_bayar === 'tunai' ? `<tr><td>Kembali</td><td class="k">${rp(f.kembali)}</td></tr>` : ''}</table>
-    ${f.catatan ? `<hr><div>Catatan: ${esc(f.catatan)}</div>` : ''}<hr><div class="t">Terima kasih</div>
-  </body></html>`);
-  j.document.close();
-  j.focus();
-  j.print();
-}
