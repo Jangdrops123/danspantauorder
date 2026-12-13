@@ -432,3 +432,12 @@ dialog::backdrop { background: rgba(3, 6, 14, .7); }
 }
 #tabel-terima.tanpa-po .kol-po { display: none; }
 .harga-po:not(:empty) { display: block; margin-top: 2px; }
+/* Pop-up tanya / beritahu / minta (tanya.js): kartu kecil di tengah layar, di atas jendela lain. */
+#dialog-tanya { width: min(420px, 92vw); }
+#dialog-tanya::backdrop { background: rgba(0, 0, 0, .6); backdrop-filter: blur(4px); }
+#form-tanya { padding: 20px 22px; }
+#form-tanya h2 { margin: 0 0 10px; font-size: 17px; display: flex; align-items: center; gap: 8px; }
+.ikon-tanya { color: var(--kuning, #f5b942); font-size: 20px; }
+#pesan-tanya { margin: 0 0 14px; white-space: pre-line; line-height: 1.5; }
+#isian-tanya { width: 100%; margin-bottom: 14px; }
+.tombol-tanya { justify-content: flex-end; }

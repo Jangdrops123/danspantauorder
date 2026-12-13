@@ -123,8 +123,16 @@
   </div>
 
   <dialog id="dialog"><div id="isi-dialog"></div></dialog>
+  <!-- Pop-up tanya / beritahu / minta (tanya.js), pengganti dialog bawaan browser. -->
+  <dialog id="dialog-tanya"><form id="form-tanya" method="dialog">
+    <h2><span class="ikon-tanya" aria-hidden="true">⚠</span> <span id="judul-tanya"></span></h2>
+    <p id="pesan-tanya"></p><input id="isian-tanya" autocomplete="off" hidden>
+    <div class="baris tombol-tanya"><button type="button" class="tombol" id="batal-tanya">Batal</button>
+      <button class="tombol utama" id="ya-tanya"></button></div>
+  </form></dialog>
 
   <script src="js/inti.js"></script>
+  <script src="js/tanya.js"></script>
   <script src="js/paginasi.js"></script>
   <script src="js/jaga-isian.js"></script>
   <script src="js/tabel-kartu.js"></script>
