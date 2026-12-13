@@ -64,7 +64,7 @@ HAL.profil = {
     isiForm();
     segarkan();
     document.getElementById('pajak-aktif').onchange = async (e) => {
-      try { await api('/pajak', { data: { aktif: e.target.checked } }); PAJAK_AKTIF = e.target.checked; } catch (err) { e.target.checked = !e.target.checked; alert(err.message); }
+      try { await api('/pajak', { data: { aktif: e.target.checked } }); PAJAK_AKTIF = e.target.checked; } catch (err) { e.target.checked = !e.target.checked; beritahu(err.message); }
     };
 
     form.addEventListener('submit', async (e) => {
@@ -89,7 +89,7 @@ HAL.profil = {
       file.value = '';
     };
     document.getElementById('hapus-logo').onclick = async () => {
-      if (!confirm('Hapus logo? Aplikasi kembali memakai ikon bawaan.')) return;
+      if (!await tanya('Hapus logo? Aplikasi kembali memakai ikon bawaan.', { ya: 'Hapus', bahaya: true })) return;
       p = await api('/profil/logo/hapus', { data: {} });
       segarkan();
     };

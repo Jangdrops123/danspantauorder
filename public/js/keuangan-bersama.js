@@ -44,7 +44,7 @@ function pasangPembayaran({ urlBayar, urlHapus, tanyaHapus, segarkan }) {
   };
   for (const h of document.querySelectorAll('[data-hapus-bayar]')) {
     h.onclick = async () => {
-      if (!confirm(tanyaHapus)) return;
+      if (!await tanya(tanyaHapus, { ya: 'Hapus', bahaya: true })) return;
       try { await api(urlHapus(h.dataset.hapusBayar), { data: {} }); await segarkan(); } catch (err) { await segarkan(err.message); }
     };
   }
@@ -82,7 +82,7 @@ function pasangLampiran(urlUnggah, segarkan) {
   }
   for (const h of document.querySelectorAll('[data-hapus-lampiran]')) {
     h.onclick = async () => {
-      if (!confirm('Hapus lampiran ini?')) return;
+      if (!await tanya('Hapus lampiran ini?', { ya: 'Hapus', bahaya: true })) return;
       try { await api(`/lampiran/${h.dataset.hapusLampiran}/hapus`, { data: {} }); await segarkan(); } catch (err) { await segarkan(err.message); }
     };
   }

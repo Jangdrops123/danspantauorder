@@ -69,7 +69,7 @@ HAL['pajak-atur'] = {
         <div style="margin-top:12px"><button class="tombol utama">Simpan</button> <span class="redup" id="info-pajak"></span></div>
       </form>`;
     const ikut = document.getElementById('ikut-bawaan');
-    if (ikut) ikut.onclick = async () => { if (!confirm('Hapus pengaturan pajak sendiri perusahaan ini dan kembali memakai pengaturan bawaan?')) return; await api('/pajak', { data: { ikut_bawaan: true } }); location.reload(); };
+    if (ikut) ikut.onclick = async () => { if (!await tanya('Hapus pengaturan pajak sendiri perusahaan ini dan kembali memakai pengaturan bawaan?', { ya: 'Hapus', bahaya: true })) return; await api('/pajak', { data: { ikut_bawaan: true } }); location.reload(); };
     const form = document.getElementById('form-pajak');
     const tampilRinci = () => { document.getElementById('rinci-pajak').hidden = !form.aktif.checked; };
     form.aktif.onchange = tampilRinci;
@@ -170,7 +170,7 @@ HAL.sambungan = {
         if (!aksi || e.target.disabled) return;
         try {
           if (aksi === 'hapus') {
-            if (!confirm('Lepas bot Telegram dari aplikasi ini?')) return;
+            if (!await tanya('Lepas bot Telegram dari aplikasi ini?', { ya: 'Lepas', bahaya: true })) return;
             d.telegram = (await api('/sambungan/telegram', { data: { hapusToken: true, harian: false } })).telegram;
             return gambar({ teks: 'Bot dilepas.' });
           }

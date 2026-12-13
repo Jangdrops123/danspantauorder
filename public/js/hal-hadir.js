@@ -99,7 +99,7 @@ function halamanAjuan({ kunci, judul, ket, kepalaTabel, barisTabel, atasDaftar =
       };
       const muat = async () => { d = await api(`/${kunci}?status=${st.status}`); gambar(); };
       document.getElementById('ajuan-baru').onclick = async () => {
-        if (!d.saya && !d.pengelola) { alert('Akun ini belum ditautkan ke data karyawan.'); return; }
+        if (!d.saya && !d.pengelola) { beritahu('Akun ini belum ditautkan ke data karyawan.'); return; }
         bukaDialog(`<form id="form-ajuan"><h2>${esc(form.judul)}</h2>${await pilihanKaryawan(d)}${form.isian(d)}
           <p class="galat" id="galat-dialog" hidden></p>
           <div class="baris"><button class="tombol utama">Ajukan</button><button type="button" class="tombol" id="batal-dialog">Batal</button></div></form>`);
@@ -116,7 +116,7 @@ function halamanAjuan({ kunci, judul, ket, kepalaTabel, barisTabel, atasDaftar =
         const t = e.target.dataset;
         const cari = (id) => d.baris.find((b) => String(b.id) === id);
         if (t.putus) { const b = cari(t.putus); dialogPutuskan({ judul: `${judul}: ${b.nama}`, rincian: rincianPutus(b), url: `/${kunci}/${b.id}/putuskan`, sesudah: muat }); }
-        else if (t.batal && confirm(tanyaBatal)) { try { await api(`/${kunci}/${t.batal}/batal`, { data: {} }); await muat(); } catch (err) { alert(err.message); } }
+        else if (t.batal && await tanya(tanyaBatal, { ya: 'Batalkan', bahaya: true })) { try { await api(`/${kunci}/${t.batal}/batal`, { data: {} }); await muat(); } catch (err) { beritahu(err.message); } }
       });
       await muat();
     },

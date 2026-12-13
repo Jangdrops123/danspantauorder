@@ -139,7 +139,7 @@ HAL.pengeluaran = {
       if (ubah) ubah.onclick = () => formUbah(p);
       const batal = document.getElementById('batal-biaya');
       if (batal) batal.onclick = async () => {
-        if (!confirm(`Batalkan pengeluaran ini? Biayanya tidak lagi dihitung${p.dibayar ? `, dan ${rp(p.dibayar)} yang sudah dibayar kembali ke saldo akun` : ''}.`)) return;
+        if (!await tanya(`Batalkan pengeluaran ini? Biayanya tidak lagi dihitung${p.dibayar ? `, dan ${rp(p.dibayar)} yang sudah dibayar kembali ke saldo akun` : ''}.`, { ya: 'Batalkan', bahaya: true })) return;
         try { await api(`/pengeluaran/${p.id}/batal`, { data: {} }); tutupDialog(); await muat(); } catch (err) { await segarkan(err.message); }
       };
     };
@@ -181,9 +181,9 @@ HAL.pengeluaran = {
       const kirim = async (url, data) => { try { await api(url, { data }); await muat(); aturKategori(); } catch (err) { galatDiDialog(err); } };
       document.getElementById('form-kategori').onsubmit = (ev) => { ev.preventDefault(); kirim('/pengeluaran/kategori', { nama: ev.target.nama.value }); };
       for (const b of document.querySelectorAll('[data-nama-kat]')) {
-        b.onclick = () => {
+        b.onclick = async () => {
           const k = d.kategori.find((x) => String(x.id) === b.dataset.namaKat);
-          const nama = prompt('Nama kategori:', k.nama);
+          const nama = await minta('Nama kategori:', { judul: 'Ganti nama kategori', nilai: k.nama, wajib: true });
           if (nama && nama.trim() !== k.nama) kirim(`/pengeluaran/kategori/${k.id}`, { nama, aktif: !!k.aktif });
         };
       }
@@ -249,6 +249,6 @@ HAL.pengeluaran = {
     await muatBagi();
     await muat();
     const buka = parseInt(param.get('buka'), 10);
-    if (buka) { history.replaceState(null, '', '#/pengeluaran'); try { await bukaSatu(buka); } catch (err) { alert(err.message); } }
+    if (buka) { history.replaceState(null, '', '#/pengeluaran'); try { await bukaSatu(buka); } catch (err) { beritahu(err.message); } }
   },
 };

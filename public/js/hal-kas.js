@@ -59,7 +59,7 @@ HAL['kas-bank'] = {
     // Formulir uang masuk / keluar.
     const formCatat = (arah) => {
       const akun = d.akun.filter((a) => a.aktif);
-      if (!akun.length) { alert('Belum ada akun kas / bank yang aktif.'); return; }
+      if (!akun.length) { beritahu('Belum ada akun kas / bank yang aktif.'); return; }
       bukaDialog(`<form id="form-kas">
         <h2>${arah === 'masuk' ? 'Uang masuk' : 'Uang keluar'}</h2>
         <label>Akun<select name="akun_id">${akun.map((a) => `<option value="${a.id}" ${String(a.id) === st.akun ? 'selected' : ''}>${esc(a.nama)} (saldo ${rp(a.saldo)})</option>`).join('')}</select></label>
@@ -89,7 +89,7 @@ HAL['kas-bank'] = {
 
     const formTransfer = () => {
       const akun = d.akun.filter((a) => a.aktif);
-      if (akun.length < 2) { alert('Transfer butuh minimal dua akun yang aktif.'); return; }
+      if (akun.length < 2) { beritahu('Transfer butuh minimal dua akun yang aktif.'); return; }
       const pilihan = akun.map((a) => `<option value="${a.id}">${esc(a.nama)} (saldo ${rp(a.saldo)})</option>`).join('');
       bukaDialog(`<form id="form-transfer">
         <h2>Transfer antar akun</h2>
@@ -172,8 +172,8 @@ HAL['kas-bank'] = {
     tabel.addEventListener('click', async (e) => {
       const t = e.target;
       if (!t.dataset.hapus) return;
-      if (!confirm(t.dataset.transfer ? 'Hapus transfer ini? Kedua sisinya (keluar dan masuk) ikut terhapus.' : 'Hapus mutasi ini? Saldo akun akan berubah.')) return;
-      try { await api(`/kas/${t.dataset.hapus}/hapus`, { data: {} }); await muat(); } catch (err) { alert(err.message); }
+      if (!await tanya(t.dataset.transfer ? 'Hapus transfer ini? Kedua sisinya (keluar dan masuk) ikut terhapus.' : 'Hapus mutasi ini? Saldo akun akan berubah.', { ya: 'Hapus', bahaya: true })) return;
+      try { await api(`/kas/${t.dataset.hapus}/hapus`, { data: {} }); await muat(); } catch (err) { beritahu(err.message); }
     });
 
     await muatBagi();

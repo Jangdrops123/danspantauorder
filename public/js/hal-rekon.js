@@ -121,7 +121,7 @@ HAL.rekonsiliasi = {
         await muat(`${h.dibaca} baris dibaca: ${h.baru} baru, ${h.sudahAda} sudah pernah di-upload. ${h.cocok} baris langsung cocok.`);
       } catch (err) { tampilGalat(err.message); }
     };
-    document.getElementById('isi-rekon').addEventListener('click', (e) => {
+    document.getElementById('isi-rekon').addEventListener('click', async (e) => {
       const t = e.target.dataset;
       const cari = (id) => d.rekon.bank.find((b) => String(b.id) === id);
       if (t.catat) formCatat(cari(t.catat));
@@ -129,7 +129,7 @@ HAL.rekonsiliasi = {
       else if (t.abaikan) aksi(`/rekonsiliasi/${t.abaikan}/abaikan`, { ya: true });
       else if (t.kembali) aksi(`/rekonsiliasi/${t.kembali}/abaikan`, { ya: false });
       else if (t.lepas) aksi(`/rekonsiliasi/${t.lepas}/lepas`, {});
-      else if (e.target.id === 'kosongkan-rekon' && confirm('Hapus semua baris bank bulan ini untuk akun ini? Catatan Kas & Bank tidak ikut terhapus.')) aksi('/rekonsiliasi/kosongkan', { akun: st.akun, bulan: st.bulan });
+      else if (e.target.id === 'kosongkan-rekon' && await tanya('Hapus semua baris bank bulan ini untuk akun ini? Catatan Kas & Bank tidak ikut terhapus.', { ya: 'Hapus', bahaya: true })) aksi('/rekonsiliasi/kosongkan', { akun: st.akun, bulan: st.bulan });
     });
     await muatBagi();
     await muat();

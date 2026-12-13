@@ -138,7 +138,7 @@ HAL['hutang-piutang'] = {
       pasangPembayaran({ urlBayar: `/hutang-piutang/${h.id}/bayar`, urlHapus: (b) => `/hutang-piutang/bayar/${b}/hapus`, tanyaHapus: 'Hapus catatan ini? Saldo akun dan sisanya kembali seperti sebelumnya. Bunga yang dicatat bersamanya ikut dibatalkan.', segarkan });
       const batal = document.getElementById('batal-hp');
       if (batal) batal.onclick = async () => {
-        if (!confirm('Batalkan catatan ini? Semua pembayaran dan mutasi Kas & Bank yang terkait ikut dihapus.')) return;
+        if (!await tanya('Batalkan catatan ini? Semua pembayaran dan mutasi Kas & Bank yang terkait ikut dihapus.', { ya: 'Batalkan', bahaya: true })) return;
         try { await api(`/hutang-piutang/${h.id}/batal`, { data: {} }); tutupDialog(); await muat(); } catch (err) { await segarkan(err.message); }
       };
     };
@@ -158,6 +158,6 @@ HAL['hutang-piutang'] = {
     await muatBagi();
     await muat();
     const buka = parseInt(param.get('buka'), 10);
-    if (buka) { history.replaceState(null, '', '#/hutang-piutang'); try { await bukaSatu(buka); } catch (err) { alert(err.message); } }
+    if (buka) { history.replaceState(null, '', '#/hutang-piutang'); try { await bukaSatu(buka); } catch (err) { beritahu(err.message); } }
   },
 };

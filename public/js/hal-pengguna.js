@@ -46,21 +46,21 @@ HAL.pengguna = {
       try {
         if (t.dataset.perusahaan) { aturPerusahaanAkun(akun.find((x) => String(x.id) === t.dataset.perusahaan), semuaPerusahaan, gambar); return; }
         if (t.dataset.sandi) {
-          const sandi = prompt('Kata sandi baru (minimal 8 karakter):');
+          const sandi = await minta('Kata sandi baru (minimal 8 karakter):', { judul: 'Ganti kata sandi', jenis: 'password', wajib: true });
           if (!sandi) return;
           gambar(await api(`/pengguna/${t.dataset.sandi}`, { data: { sandi } }));
-          alert('Kata sandi diganti. Akun itu perlu masuk ulang.');
+          beritahu('Kata sandi diganti. Akun itu perlu masuk ulang.');
         } else if (t.dataset.aktif) {
           gambar(await api(`/pengguna/${t.dataset.aktif}`, { data: { aktif: t.dataset.nilai === '1' } }));
         }
-      } catch (err) { alert(err.message); }
+      } catch (err) { beritahu(err.message); }
     });
 
     // Ganti peran langsung dari tabel.
     tabel.addEventListener('change', async (e) => {
       const idAkun = e.target.dataset.peran;
       if (!idAkun) return;
-      try { gambar(await api(`/pengguna/${idAkun}`, { data: { peran: e.target.value } })); } catch (err) { alert(err.message); }
+      try { gambar(await api(`/pengguna/${idAkun}`, { data: { peran: e.target.value } })); } catch (err) { beritahu(err.message); }
     });
 
     const form = document.getElementById('form-pengguna');

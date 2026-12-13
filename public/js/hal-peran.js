@@ -82,7 +82,7 @@ HAL.peran = {
     wadah.addEventListener('click', async (e) => {
       const idHapus = e.target.dataset.hapus;
       if (!idHapus || e.target.disabled) return;
-      if (!confirm('Hapus peran ini?')) return;
+      if (!await tanya('Hapus peran ini?', { ya: 'Hapus', bahaya: true })) return;
       try { gambar(await api(`/peran/${idHapus}/hapus`, { data: {} })); } catch (err) { tampilGalat(err); }
     });
 

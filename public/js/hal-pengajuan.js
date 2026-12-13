@@ -96,12 +96,12 @@ HAL.pengajuan = {
       document.getElementById('kembali-aju').onclick = tampilDaftar;
       pasangAksi('setuju-aju', galat, async () => { await api(`/pengajuan/${p.id}/putuskan`, { data: { setuju: true } }); await tampilSatu(p.id); });
       pasangAksi('tolak-aju', galat, async () => {
-        const alasan = prompt('Alasan penolakan:');
+        const alasan = await minta('Alasan penolakan:', { judul: 'Tolak pengajuan', ya: 'Tolak', bahaya: true, wajib: true });
         if (!alasan) return;
         await api(`/pengajuan/${p.id}/putuskan`, { data: { setuju: false, catatan: alasan } });
         await tampilSatu(p.id);
       });
-      pasangAksi('batal-aju', galat, async () => { if (!confirm('Tarik pengajuan ini?')) return; await api(`/pengajuan/${p.id}/batal`, { data: {} }); await tampilDaftar(); });
+      pasangAksi('batal-aju', galat, async () => { if (!await tanya('Tarik pengajuan ini?', { ya: 'Tarik', bahaya: true })) return; await api(`/pengajuan/${p.id}/batal`, { data: {} }); await tampilDaftar(); });
       const po = document.getElementById('po-aju');
       if (po) po.onclick = () => { location.hash = `#/purchase-order?pengajuan=${p.id}`; };
     };

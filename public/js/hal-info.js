@@ -99,8 +99,8 @@ HAL.info = {
       const t = e.target;
       if (t.dataset.ubah) formInfo(d.baris.find((x) => String(x.id) === t.dataset.ubah));
       else if (t.dataset.hapus) {
-        if (!confirm('Hapus info ini? Lampirannya ikut terhapus.')) return;
-        try { await api(`/info/${t.dataset.hapus}/hapus`, { data: {} }); await muat(); } catch (err) { alert(err.message); }
+        if (!await tanya('Hapus info ini? Lampirannya ikut terhapus.', { ya: 'Hapus', bahaya: true })) return;
+        try { await api(`/info/${t.dataset.hapus}/hapus`, { data: {} }); await muat(); } catch (err) { beritahu(err.message); }
       }
     });
 

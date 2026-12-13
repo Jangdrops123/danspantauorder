@@ -55,8 +55,8 @@ HAL['buku-besar'] = {
       document.getElementById('jurnal-baru').onclick = formJurnal;
       for (const b of wadah.querySelectorAll('[data-batal-jurnal]')) {
         b.onclick = async () => {
-          if (!confirm('Batalkan jurnal manual ini? Angkanya tidak lagi dihitung di buku.')) return;
-          try { await api(`/buku-besar/jurnal/${b.dataset.batalJurnal}/batal`, { data: {} }); await muat(); } catch (err) { alert(err.message); }
+          if (!await tanya('Batalkan jurnal manual ini? Angkanya tidak lagi dihitung di buku.', { ya: 'Batalkan', bahaya: true })) return;
+          try { await api(`/buku-besar/jurnal/${b.dataset.batalJurnal}/batal`, { data: {} }); await muat(); } catch (err) { beritahu(err.message); }
         };
       }
     };
@@ -210,7 +210,7 @@ HAL['buku-besar'] = {
       const kirim = async (tanggal) => { try { await api('/buku-besar/tutup', { data: { tanggal, perusahaan_id: f.perusahaan_id ? f.perusahaan_id.value : '' } }); tutupDialog(); await muat(); } catch (err) { galatDiDialog(err); } };
       f.onsubmit = (ev) => { ev.preventDefault(); if (f.tanggal.value) kirim(f.tanggal.value); };
       const buka = document.getElementById('buka-buku');
-      if (buka) buka.onclick = () => { if (confirm('Buka kembali semua periode? Dokumen lama bisa diubah lagi.')) kirim(''); };
+      if (buka) buka.onclick = async () => { if (await tanya('Buka kembali semua periode? Dokumen lama bisa diubah lagi.', { ya: 'Buka kembali' })) kirim(''); };
     };
 
     document.getElementById('tab-buku').addEventListener('click', (e) => { const b = e.target.closest('[data-saring]'); if (b) { st.tab = b.dataset.saring; gambar(); } });

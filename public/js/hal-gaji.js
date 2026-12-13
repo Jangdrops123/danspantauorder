@@ -26,7 +26,7 @@ HAL.kasbon = {
     const muat = async () => { d = await api('/kasbon'); gambar(); };
 
     document.getElementById('kasbon-baru').onclick = async () => {
-      if (!d.saya && !d.pengelola) { alert('Akun ini belum ditautkan ke data karyawan.'); return; }
+      if (!d.saya && !d.pengelola) { beritahu('Akun ini belum ditautkan ke data karyawan.'); return; }
       bukaDialog(`<form id="form-kasbon"><h2>Ajukan kasbon</h2>${await pilihanKaryawan(d)}
         <div class="baris"><label>Jumlah (Rp)<input name="jumlah" type="number" min="1" required></label><label>Cicilan per gajian (Rp)<input name="cicilan" type="number" min="0" placeholder="0 = dipotong sekaligus"></label></div>
         <label>Keperluan<input name="alasan" required minlength="3" maxlength="200"></label>
@@ -51,7 +51,7 @@ HAL.kasbon = {
           tambahan: `<label>Kalau disetujui, uang dikeluarkan dari akun<select name="akun_id">${pilihanAkunKas(akun)}</select></label>`,
           kumpulkan: (f) => ({ akun_id: f.akun_id.value }),
         });
-      } else if (t.batal && confirm('Batalkan pengajuan kasbon ini?')) { try { await api(`/kasbon/${t.batal}/batal`, { data: {} }); await muat(); } catch (err) { alert(err.message); } }
+      } else if (t.batal && await tanya('Batalkan pengajuan kasbon ini?', { ya: 'Batalkan', bahaya: true })) { try { await api(`/kasbon/${t.batal}/batal`, { data: {} }); await muat(); } catch (err) { beritahu(err.message); } }
     });
     await muat();
   },
@@ -141,13 +141,13 @@ HAL.penggajian = {
       const ulang = document.getElementById('ulang-gaji');
       if (ulang) ulang.onclick = () => jalankan('/penggajian', { bulan: p.bulan }, () => bukaPeriode(id));
       const hapus = document.getElementById('hapus-gaji');
-      if (hapus) hapus.onclick = () => { if (confirm('Hapus draf gaji bulan ini? Bonus dan potongan yang sudah diisi ikut hilang.')) jalankan(`/penggajian/${id}/hapus`, {}, muat); };
+      if (hapus) hapus.onclick = async () => { if (await tanya('Hapus draf gaji bulan ini? Bonus dan potongan yang sudah diisi ikut hilang.', { ya: 'Hapus', bahaya: true })) jalankan(`/penggajian/${id}/hapus`, {}, muat); };
       const buka = document.getElementById('buka-gaji');
-      if (buka) buka.onclick = () => { if (confirm('Buka lagi gaji bulan ini? Pengeluaran gajinya dibatalkan, uangnya kembali ke saldo akun, dan potongan kasbonnya dikembalikan.')) jalankan(`/penggajian/${id}/buka`, {}, () => bukaPeriode(id)); };
+      if (buka) buka.onclick = async () => { if (await tanya('Buka lagi gaji bulan ini? Pengeluaran gajinya dibatalkan, uangnya kembali ke saldo akun, dan potongan kasbonnya dikembalikan.', { ya: 'Buka lagi' })) jalankan(`/penggajian/${id}/buka`, {}, () => bukaPeriode(id)); };
       const final = document.getElementById('form-final');
-      if (final) final.onsubmit = (ev) => {
+      if (final) final.onsubmit = async (ev) => {
         ev.preventDefault();
-        if (!confirm(`Finalkan gaji ${p.nama_bulan}? ${rp(t.bersih)} akan keluar dari Kas & Bank.`)) return;
+        if (!await tanya(`Finalkan gaji ${p.nama_bulan}? ${rp(t.bersih)} akan keluar dari Kas & Bank.`, { ya: 'Finalkan' })) return;
         final.querySelector('button').disabled = true;
         jalankan(`/penggajian/${id}/final`, { tanggal: final.tanggal.value, akun_id: final.akun_id.value }, () => bukaPeriode(id));
       };

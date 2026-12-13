@@ -117,10 +117,10 @@ HAL.perusahaan = {
         } catch (err) { galatDiDialog(err); }
       };
     };
-    tabel.addEventListener('click', (e) => {
+    tabel.addEventListener('click', async (e) => {
       const t = e.target;
       if (t.dataset.profil) { formProfil(daftarP.find((p) => String(p.id) === t.dataset.profil)); return; }
-      if (t.dataset.nama) { const nama = prompt('Nama perusahaan yang baru:', t.dataset.lama); if (nama) coba(() => api(`/perusahaan/${t.dataset.nama}`, { data: { nama } })); }
+      if (t.dataset.nama) { const nama = await minta('Nama perusahaan yang baru:', { judul: 'Ganti nama perusahaan', nilai: t.dataset.lama, wajib: true }); if (nama) coba(() => api(`/perusahaan/${t.dataset.nama}`, { data: { nama } })); }
       else if (t.dataset.aktif) coba(() => api(`/perusahaan/${t.dataset.aktif}`, { data: { aktif: t.dataset.nilai === '1' } }));
     });
     const form = document.getElementById('form-perusahaan');
